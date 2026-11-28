@@ -785,6 +785,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (!file.type.startsWith('image/')) {
+        showToast(
+          language === 'ka' ? 'გთხოვთ აირჩიოთ მხოლოდ სურათი' : 'Please select an image',
+          'error'
+        );
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        showToast(
+          language === 'ka' ? 'ფაილის ზომა აღემატება 5MB-ს' : 'File size exceeds 5MB',
+          'error'
+        );
+        return;
+      }
+
       setIsSaving(true);
       try {
         const userId = user?.uid || 'guest';
