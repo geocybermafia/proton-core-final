@@ -643,7 +643,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           notificationsEnabled: userProfile.notificationsEnabled !== false,
           phoneNumber: userProfile.phoneNumber || '',
           avatar: userProfile.avatar || '',
-          role: userProfile.role || 'System Architect',
           showCommercialHub: !!userProfile.showCommercialHub,
           aiSettings: sanitizedAiSettings
         }, { merge: true });
