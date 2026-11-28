@@ -10,7 +10,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { auth, googleProvider, db } from '../firebase';
 import { translations } from '../translations';
 import { motion } from 'framer-motion';
-import { Zap, Loader2, ChevronLeft } from 'lucide-react';
+import { Zap, Loader2, ChevronLeft, Eye, EyeOff } from 'lucide-react';
 import { trackEvent } from '../utils/analytics';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from '../utils/marketAnalyticsClient';
 
@@ -51,6 +51,8 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [subscribeNews, setSubscribeNews] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -90,6 +92,8 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
     }
     setIsResetting(false);
     setIsLogin(nextIsLogin);
+    setShowPassword(false);
+    setShowConfirmPassword(false);
     setError('');
     setSuccess('');
   };
@@ -172,6 +176,8 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
           },
           language: currentLang,
           onSuccess: (message) => {
+            setShowPassword(false);
+            setShowConfirmPassword(false);
             setRegistrationSucceeded(true);
             setSuccess(message);
           },
@@ -289,6 +295,8 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
                     onClick={() => {
                       if (!canSubmitAuthForm(loading, registrationSucceeded)) return;
                       setIsResetting(true);
+                      setShowPassword(false);
+                      setShowConfirmPassword(false);
                       setError('');
                       setSuccess('');
                     }}
@@ -298,14 +306,33 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
                   </button>
                 )}
               </div>
-              <input 
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-4 py-2 bg-proton-bg border border-proton-border rounded-lg outline-none focus:ring-2 focus:ring-proton-accent/20 transition-all text-proton-text text-base md:text-sm"
-                placeholder="••••••••"
-                required
-              />
+              <div className="relative">
+                <input 
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-4 pr-11 py-2 bg-proton-bg border border-proton-border rounded-lg outline-none focus:ring-2 focus:ring-proton-accent/20 transition-all text-proton-text text-base md:text-sm"
+                  placeholder="••••••••"
+                  required
+                />
+                <button
+                  type="button"
+                  disabled={!canSubmitAuthForm(loading, registrationSucceeded)}
+                  onClick={() => {
+                    if (!canSubmitAuthForm(loading, registrationSucceeded)) return;
+                    setShowPassword((prev) => !prev);
+                  }}
+                  aria-pressed={showPassword}
+                  aria-label={
+                    showPassword
+                      ? (currentLang === 'ka' ? 'პაროლის დამალვა' : 'Hide password')
+                      : (currentLang === 'ka' ? 'პაროლის ჩვენება' : 'Show password')
+                  }
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] w-9 h-9 flex items-center justify-center rounded-md text-proton-muted hover:text-proton-text focus:outline-none focus:ring-2 focus:ring-proton-accent/20 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                </button>
+              </div>
             </div>
           )}
 
@@ -313,14 +340,33 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
             <>
               <div className="space-y-1">
                 <label className="text-sm font-medium text-proton-text">{t.confirm_password}</label>
-                <input 
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full px-4 py-2 bg-proton-bg border border-proton-border rounded-lg outline-none focus:ring-2 focus:ring-proton-accent/20 transition-all text-proton-text text-base md:text-sm"
-                  placeholder="••••••••"
-                  required
-                />
+                <div className="relative">
+                  <input 
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full pl-4 pr-11 py-2 bg-proton-bg border border-proton-border rounded-lg outline-none focus:ring-2 focus:ring-proton-accent/20 transition-all text-proton-text text-base md:text-sm"
+                    placeholder="••••••••"
+                    required
+                  />
+                  <button
+                    type="button"
+                    disabled={!canSubmitAuthForm(loading, registrationSucceeded)}
+                    onClick={() => {
+                      if (!canSubmitAuthForm(loading, registrationSucceeded)) return;
+                      setShowConfirmPassword((prev) => !prev);
+                    }}
+                    aria-pressed={showConfirmPassword}
+                    aria-label={
+                      showConfirmPassword
+                        ? (currentLang === 'ka' ? 'დადასტურების პაროლის დამალვა' : 'Hide confirm password')
+                        : (currentLang === 'ka' ? 'დადასტურების პაროლის ჩვენება' : 'Show confirm password')
+                    }
+                    className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] w-9 h-9 flex items-center justify-center rounded-md text-proton-muted hover:text-proton-text focus:outline-none focus:ring-2 focus:ring-proton-accent/20 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {showConfirmPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-3 pt-2">
@@ -401,6 +447,8 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
               onClick={() => {
                 if (!canSubmitAuthForm(loading, registrationSucceeded)) return;
                 setIsResetting(false);
+                setShowPassword(false);
+                setShowConfirmPassword(false);
                 setError('');
                 setSuccess('');
               }}
