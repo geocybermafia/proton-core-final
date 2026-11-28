@@ -825,6 +825,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const handleSettingsLanguageChange = async (newLang: 'en' | 'ka') => {
+    if (language === newLang) return;
+    setLanguage(newLang);
+    setUserProfile(prev => {
+      if (prev.language === newLang) return prev;
+      return { ...prev, language: newLang };
+    });
+
+    if (user) {
+      try {
+        const userDocRef = doc(db, 'users', user.uid);
+        await setDoc(userDocRef, { language: newLang }, { merge: true });
+        showToast(
+          newLang === 'ka' ? 'ინტერფეისის ენა შეიცვალა ქართულად!' : 'Language changed to English successfully!',
+          'success'
+        );
+      } catch (err: any) {
+        console.error("Error writing language to Firestore:", err);
+        showToast(
+          newLang === 'ka' ? 'ენის შენახვის შეცდომა Firestore-ში' : 'Error saving language to Firestore',
+          'error'
+        );
+      }
+    } else {
+      showToast(
+        newLang === 'ka' ? 'ინტერფეისის ენა შეიცვალა ქართულად!' : 'Language changed to English successfully!',
+        'success'
+      );
+    }
+  };
+
   const executeResetWorkspace = async (grantId?: string) => {
     let serverResetProfile: Record<string, any> | undefined;
 
@@ -1744,15 +1775,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <div className="flex bg-proton-bg border border-proton-border/50 rounded-2xl p-1 max-w-sm">
                         <button 
                           type="button"
-                          onClick={() => {
-                            if (language !== 'en') {
-                              setLanguage('en');
-                              setUserProfile(prev => ({ ...prev, language: 'en' }));
-                              setTimeout(() => {
-                                showToast('Language changed to English successfully!', 'success');
-                              }, 100);
-                            }
-                          }}
+                          onClick={() => handleSettingsLanguageChange('en')}
                           className={cn(
                             "flex-1 py-3 text-xs font-black rounded-xl transition-all uppercase tracking-widest",
                             language === 'en' ? "bg-proton-accent text-proton-bg shadow-lg shadow-proton-accent/10" : "text-proton-muted hover:text-proton-text"
@@ -1762,15 +1785,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </button>
                         <button 
                           type="button"
-                          onClick={() => {
-                            if (language !== 'ka') {
-                              setLanguage('ka');
-                              setUserProfile(prev => ({ ...prev, language: 'ka' }));
-                              setTimeout(() => {
-                                showToast('ინტერფეისის ენა შეიცვალა ქართულად!', 'success');
-                              }, 100);
-                            }
-                          }}
+                          onClick={() => handleSettingsLanguageChange('ka')}
                           className={cn(
                             "flex-1 py-3 text-xs font-black rounded-xl transition-all uppercase tracking-widest",
                             language === 'ka' ? "bg-proton-accent text-proton-bg shadow-lg shadow-proton-accent/10" : "text-proton-muted hover:text-proton-text"
