@@ -80,6 +80,19 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
     }
     onBackRef.current?.();
   };
+
+  const handleModeSwitch = (nextIsLogin: boolean) => {
+    if (!canSubmitAuthForm(loading, registrationSucceeded)) {
+      return;
+    }
+    if (isLogin === nextIsLogin && !isResetting) {
+      return;
+    }
+    setIsResetting(false);
+    setIsLogin(nextIsLogin);
+    setError('');
+    setSuccess('');
+  };
   
   const currentLang = (language === 'ka' || language === 'en') ? language : 'en';
   const t = translations[currentLang].auth;
@@ -199,7 +212,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md bg-proton-card rounded-2xl shadow-xl border border-proton-border p-8"
       >
-        <div className="text-center mb-8">
+        <div className="text-center mb-6">
           <div className="w-12 h-12 bg-proton-accent rounded-xl mx-auto flex items-center justify-center text-proton-on-accent mb-4">
             <Zap size={24} fill="currentColor" />
           </div>
@@ -210,6 +223,43 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
             {language === 'ka' ? 'თქვენი კრეატიული და ბიზნეს სამუშაო სივრცე' : 'Your creative & business workspace'}
           </p>
         </div>
+
+        {!isResetting && (
+          <div
+            role="tablist"
+            aria-label={isLogin ? t.login : t.signup}
+            className="grid grid-cols-2 gap-1.5 p-1.5 mb-6 rounded-xl bg-proton-bg border border-proton-border"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isLogin}
+              disabled={!canSubmitAuthForm(loading, registrationSucceeded)}
+              onClick={() => handleModeSwitch(true)}
+              className={`min-h-[44px] w-full px-3 py-2 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed truncate ${
+                isLogin
+                  ? 'bg-proton-accent text-proton-on-accent shadow-sm'
+                  : 'text-proton-muted hover:text-proton-text hover:bg-proton-card/60'
+              }`}
+            >
+              {t.login}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isLogin}
+              disabled={!canSubmitAuthForm(loading, registrationSucceeded)}
+              onClick={() => handleModeSwitch(false)}
+              className={`min-h-[44px] w-full px-3 py-2 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed truncate ${
+                !isLogin
+                  ? 'bg-proton-accent text-proton-on-accent shadow-sm'
+                  : 'text-proton-muted hover:text-proton-text hover:bg-proton-card/60'
+              }`}
+            >
+              {t.signup}
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-1">
@@ -235,8 +285,14 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
                 {isLogin && (
                   <button 
                     type="button"
-                    onClick={() => setIsResetting(true)}
-                    className="text-xs text-proton-accent hover:underline"
+                    disabled={!canSubmitAuthForm(loading, registrationSucceeded)}
+                    onClick={() => {
+                      if (!canSubmitAuthForm(loading, registrationSucceeded)) return;
+                      setIsResetting(true);
+                      setError('');
+                      setSuccess('');
+                    }}
+                    className="text-xs text-proton-accent hover:underline disabled:opacity-50"
                   >
                     {t.forgot_password}
                   </button>
@@ -337,20 +393,23 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
           </>
         )}
 
-        <div className="mt-8 text-center">
-          <button 
-            type="button"
-            disabled={!canSubmitAuthForm(loading, registrationSucceeded)}
-            onClick={() => {
-              if (!canSubmitAuthForm(loading, registrationSucceeded)) return;
-              if (isResetting) setIsResetting(false);
-              else setIsLogin(!isLogin);
-            }}
-            className="text-sm text-proton-muted hover:text-proton-accent transition-colors disabled:opacity-50"
-          >
-            {isResetting ? t.back_to_login : (isLogin ? t.dont_have_account : t.already_have_account)}
-          </button>
-        </div>
+        {isResetting && (
+          <div className="mt-8 text-center">
+            <button 
+              type="button"
+              disabled={!canSubmitAuthForm(loading, registrationSucceeded)}
+              onClick={() => {
+                if (!canSubmitAuthForm(loading, registrationSucceeded)) return;
+                setIsResetting(false);
+                setError('');
+                setSuccess('');
+              }}
+              className="min-h-[44px] px-4 py-2 text-sm text-proton-muted hover:text-proton-accent transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {t.back_to_login}
+            </button>
+          </div>
+        )}
       </motion.div>
     </div>
   );
