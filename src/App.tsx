@@ -2583,7 +2583,7 @@ export default function App() {
             preferredCurrency: userProfile.preferredCurrency || 'USD',
             theme: (safeStorage.get('proton_theme') as Theme) || 'enterprise'
           };
-          await setDoc(docRef, sanitizeForFirestore(defaultProfile)).catch(e => {
+          await setDoc(docRef, sanitizeForFirestore(defaultProfile), { merge: true }).catch(e => {
             if (e.code !== 'unavailable') {
               console.warn("Could not create profile, might be offline or permissions issue", e);
             }
