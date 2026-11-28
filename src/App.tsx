@@ -2755,6 +2755,8 @@ export default function App() {
   const handleSignOut = async () => {
     try {
       addLog('info', 'User signing out');
+      safeStorage.remove('user-profile');
+      safeStorage.remove('proton_ai_settings');
       await logout();
     } catch (e) {
       addLog('error', 'Sign out error', e);
