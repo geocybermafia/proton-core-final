@@ -141,7 +141,8 @@ ${globalInstruction ? `\n\n${globalInstruction}` : ''}`.trim();
     const tools: any[] = [];
     if (includeSearch) {
       tools.push({ googleSearch: {} });
-    } else if (includeMaps) {
+    }
+    if (includeMaps) {
       tools.push({ googleMaps: {} });
     }
 
