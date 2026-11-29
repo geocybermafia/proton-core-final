@@ -2308,6 +2308,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     )} onClick={() => {
                       const next = !userProfile.showCommercialHub;
                       setUserProfile(prev => ({ ...prev, showCommercialHub: next }));
+                      if (user) {
+                        const userDocRef = doc(db, 'users', user.uid);
+                        setDoc(userDocRef, { showCommercialHub: next }, { merge: true }).catch(err => {
+                          console.warn("Failed to sync showCommercialHub to Firestore:", err);
+                        });
+                      }
                       showToast(
                         next 
                           ? (language === 'ka' ? 'ბიზნეს კალკულატორი გამოჩნდა გვერდითა მენიუში!' : 'Business tools activated in sidebar!') 
