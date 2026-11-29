@@ -12,8 +12,14 @@ import { createRequire } from 'node:module';
 import {
   classifyBearerToken,
   createApiKeyAuthMiddleware,
+  createInMemoryApiKeyRateLimitStore,
+  deriveNonReversibleRateLimitKeyId,
   hashProtonApiKey,
+  validateExpressTrustProxy,
   verifyProtonApiKeyToken,
+  type ApiKeyRateLimitRecord,
+  type ApiKeyRateLimitStore,
+  type TrustProxyValidationResult,
 } from '../src/lib/apiKeyAuth.ts';
 import { createApiApp } from '../src/serverApp.ts';
 
@@ -29,6 +35,7 @@ const {
   handleVerifyStepUpPin,
   handleUpdateSecurityPin,
   handleResetUserWorkspace,
+  handleUpdateUserEmail,
 } = serverMod;
 
 const FIELD_DELETE_SENTINEL = { __fieldDelete: true };
@@ -814,7 +821,7 @@ describe('PROTON Server-Managed API Access Keys — Comprehensive Security & Fun
       }
     }
 
-    // Express middleware test: valid auth + rate limit (429 on 4th request)
+    // Express middleware test: separated valid per-key limit (rateLimitMax=2) & stricter failed limit (failedAuthRateLimitMax=2)
     env.setNow(1_750_000_000_000);
     const scopedKey = await handleCreateAccessKey(
       { auth: { uid }, data: { label: 'HTTP Middleware Key', expiresInDays: 30, scopes: ['read:profile'] } },
@@ -828,7 +835,9 @@ describe('PROTON Server-Managed API Access Keys — Comprehensive Security & Fun
         requiredScopes: ['read:profile'],
         nowMs: env.deps.nowMs,
         rateLimitWindowMs: 60_000,
-        rateLimitMax: 3,
+        rateLimitMax: 2,
+        failedAuthRateLimitWindowMs: 60_000,
+        failedAuthRateLimitMax: 2,
       }),
       (req, res) => {
         res.json({ ok: true, auth: (req as any).apiAuth });
@@ -837,6 +846,7 @@ describe('PROTON Server-Managed API Access Keys — Comprehensive Security & Fun
 
     const mwServer = await startTestServer(mwApp);
     try {
+      // Valid #1 -> 200
       const r1 = await fetch(`${mwServer.url}/external/profile`, {
         headers: { Authorization: `Bearer ${scopedKey.plaintextToken}` },
       });
@@ -845,6 +855,7 @@ describe('PROTON Server-Managed API Access Keys — Comprehensive Security & Fun
       assert.equal(b1.auth.authType, 'api_key');
       assert.equal(b1.auth.uid, uid);
 
+      // Invalid & missing auth failures (#1, #2 -> 401; #3 -> 429) do NOT burn valid key quota before lockout
       const r2 = await fetch(`${mwServer.url}/external/profile`, {
         headers: { Authorization: `Bearer ${unknownToken}` },
       });
@@ -853,10 +864,10 @@ describe('PROTON Server-Managed API Access Keys — Comprehensive Security & Fun
       const r3 = await fetch(`${mwServer.url}/external/profile`);
       assert.equal(r3.status, 401);
 
-      const r4 = await fetch(`${mwServer.url}/external/profile`, {
-        headers: { Authorization: `Bearer ${scopedKey.plaintextToken}` },
+      const r4FailLocked = await fetch(`${mwServer.url}/external/profile`, {
+        headers: { Authorization: `Bearer ${unknownToken}` },
       });
-      assert.equal(r4.status, 429);
+      assert.equal(r4FailLocked.status, 429);
     } finally {
       await mwServer.close();
     }
@@ -880,6 +891,409 @@ describe('PROTON Server-Managed API Access Keys — Comprehensive Security & Fun
     } finally {
       await mainServer.close();
     }
+  });
+
+  it('Step-Up grantId hardening: rejects invalid formats, path traversal, and missing grantIds before Firestore path construction', async () => {
+    const env = createTransactionalFirestoreEnv();
+    const uid = 'uid-grant-validation';
+    const docPathsConstructed: string[] = [];
+
+    // Spy wrapper around firestore.collection(...).doc(...) to verify malformed grantIds NEVER reach doc path construction
+    const originalCollection = env.firestore.collection.bind(env.firestore);
+    const wrapDocRef = (ref: any): any => ({
+      ...ref,
+      collection(subName: string) {
+        return wrapColRef(ref.collection(subName));
+      },
+    });
+    const wrapColRef = (colRef: any): any => ({
+      ...colRef,
+      doc(id: string) {
+        docPathsConstructed.push(`${colRef.path}/${id}`);
+        return wrapDocRef(colRef.doc(id));
+      },
+    });
+    const spiedFirestore = {
+      ...env.firestore,
+      collection(name: string) {
+        return wrapColRef(originalCollection(name));
+      },
+    };
+    const spiedDeps = {
+      ...env.deps,
+      firestore: spiedFirestore,
+      auth: {
+        async getUser(u: string) {
+          return { uid: u, email: 'grant@proton.internal' };
+        },
+        async updateUser(u: string, props: { email?: string }) {
+          return { uid: u, email: props.email };
+        },
+      },
+      fieldValueDelete: env.deps.deleteFieldSentinel,
+    };
+
+    env.docs.set(`users/${uid}`, { email: 'grant@proton.internal', securityPinEnabled: false });
+    await handleUpdateSecurityPin({ auth: { uid }, data: { newPin: '1357' } }, spiedDeps);
+
+    const keyCreated = await handleCreateAccessKey(
+      {
+        auth: { uid },
+        data: {
+          label: 'Grant Guard Key',
+          grantId: (await handleVerifyStepUpPin({ auth: { uid }, data: { pin: '1357', scope: 'manageAccessKeys' } }, spiedDeps)).grantId,
+        },
+      },
+      spiedDeps
+    );
+
+    const invalidGrantCandidates: unknown[] = [
+      'short-grant',
+      'A'.repeat(64), // uppercase hex must be rejected
+      'g'.repeat(64), // non-hex character
+      '0'.repeat(63), // too short
+      '0'.repeat(65), // too long
+      ` ${'a'.repeat(64)} `, // whitespace padding
+      '../otherDoc',
+      'a/b',
+      'a/b/c',
+      'grant/../../users/victim/security/grant_x',
+      './grant',
+      12345,
+      { toString: () => 'a'.repeat(64) },
+    ];
+
+    docPathsConstructed.length = 0;
+
+    for (const badGrant of invalidGrantCandidates) {
+      await assert.rejects(
+        () =>
+          handleCreateAccessKey(
+            { auth: { uid }, data: { label: 'Malformed Grant Key', grantId: badGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'invalid-argument'
+      );
+      await assert.rejects(
+        () =>
+          handleRevokeAccessKey(
+            { auth: { uid }, data: { keyId: keyCreated.key.keyId, grantId: badGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'invalid-argument'
+      );
+      await assert.rejects(
+        () =>
+          handleUpdateSecurityPin(
+            { auth: { uid }, data: { newPin: '2468', grantId: badGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'invalid-argument'
+      );
+      await assert.rejects(
+        () =>
+          handleResetUserWorkspace(
+            { auth: { uid, token: { email: 'grant@proton.internal' } }, data: { grantId: badGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'invalid-argument'
+      );
+      await assert.rejects(
+        () =>
+          handleUpdateUserEmail(
+            { auth: { uid }, data: { newEmail: 'new-grant@proton.internal', grantId: badGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'invalid-argument'
+      );
+    }
+
+    // Missing / empty grantId rejection across all Step-Up protected handlers
+    for (const missingGrant of [undefined, null, '']) {
+      await assert.rejects(
+        () =>
+          handleCreateAccessKey(
+            { auth: { uid }, data: { label: 'Missing Grant Key', grantId: missingGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'permission-denied' && /STEP_UP_REQUIRED/.test(err.message)
+      );
+      await assert.rejects(
+        () =>
+          handleRevokeAccessKey(
+            { auth: { uid }, data: { keyId: keyCreated.key.keyId, grantId: missingGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'permission-denied' && /STEP_UP_REQUIRED/.test(err.message)
+      );
+      await assert.rejects(
+        () =>
+          handleUpdateSecurityPin(
+            { auth: { uid }, data: { newPin: '2468', grantId: missingGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'permission-denied'
+      );
+      await assert.rejects(
+        () =>
+          handleResetUserWorkspace(
+            { auth: { uid, token: { email: 'grant@proton.internal' } }, data: { grantId: missingGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'permission-denied' && /STEP_UP_REQUIRED/.test(err.message)
+      );
+      await assert.rejects(
+        () =>
+          handleUpdateUserEmail(
+            { auth: { uid }, data: { newEmail: 'new-grant@proton.internal', grantId: missingGrant as any } },
+            spiedDeps
+          ),
+        (err: any) => err.code === 'permission-denied' && /STEP_UP_REQUIRED/.test(err.message)
+      );
+    }
+
+    // Confirm ZERO malformed/missing grant document paths were ever constructed in Firestore
+    const grantPaths = docPathsConstructed.filter((p) => p.includes('/security/grant_'));
+    assert.deepEqual(grantPaths, []);
+  });
+
+  it('Rate limiting hardening: separation, stricter invalid throttling, non-reversible per-key limits, shared store adapter, trust proxy validation, and Firebase fallback compatibility', async () => {
+    const env = createTransactionalFirestoreEnv();
+    const uid = 'uid-rl-hardening';
+    env.docs.set(`users/${uid}`, { email: 'rl@proton.internal', securityPinEnabled: false });
+
+    const keyA = await handleCreateAccessKey(
+      { auth: { uid }, data: { label: 'Key A', expiresInDays: 30, scopes: ['read:profile'] } },
+      env.deps
+    );
+    const keyB = await handleCreateAccessKey(
+      { auth: { uid }, data: { label: 'Key B', expiresInDays: 30, scopes: ['read:profile'] } },
+      env.deps
+    );
+    const unknownToken = `proton_sk_${crypto.randomBytes(8).toString('hex')}_${crypto.randomBytes(32).toString('base64url')}`;
+
+    // Verify default in-memory store declares localOnly: true explicitly
+    const localStore = createInMemoryApiKeyRateLimitStore({ nowMs: env.deps.nowMs });
+    assert.equal(localStore.localOnly, true);
+
+    // 1. Track store keys and Firestore lookups to assert non-reversible key IDs & zero DB DoS on 429
+    let firestoreLookups = 0;
+    const trackedFirestore = {
+      ...env.firestore,
+      collection(name: string) {
+        const col = env.firestore.collection(name);
+        if (name !== 'access_key_hashes') return col;
+        return {
+          ...col,
+          doc(id: string) {
+            const d = col.doc(id);
+            return {
+              ...d,
+              async get() {
+                firestoreLookups += 1;
+                return d.get();
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const recordedKeys = new Set<string>();
+    const backingStore = createInMemoryApiKeyRateLimitStore({ nowMs: env.deps.nowMs });
+    const spySharedStore: ApiKeyRateLimitStore = {
+      localOnly: false,
+      get(key) {
+        recordedKeys.add(key);
+        return backingStore.get!(key);
+      },
+      increment(key, windowMs) {
+        recordedKeys.add(key);
+        return backingStore.increment(key, windowMs);
+      },
+      resetKey(key) {
+        return backingStore.resetKey!(key);
+      },
+    };
+
+    // Mount TWO separate Express instances sharing `spySharedStore`
+    const makeTestApp = (withTrustProxy: number | boolean = 1, onWarn?: (r: TrustProxyValidationResult) => void) => {
+      const app = express();
+      if (withTrustProxy !== false) {
+        app.set('trust proxy', withTrustProxy);
+      }
+      app.get(
+        '/api/data',
+        ...createApiKeyAuthMiddleware({
+          getFirestore: async () => trackedFirestore,
+          requiredScopes: ['read:profile'],
+          nowMs: env.deps.nowMs,
+          rateLimitWindowMs: 60_000,
+          rateLimitMax: 4,
+          failedAuthRateLimitWindowMs: 60_000,
+          failedAuthRateLimitMax: 2,
+          rateLimitStore: spySharedStore,
+          allowFirebaseFallback: true,
+          onTrustProxyWarning: onWarn,
+          verifyFirebaseBearer: async (req) => {
+            const auth = req.headers.authorization || '';
+            if (auth === 'Bearer fbHeader.fbPayload.fbSig') {
+              return { uid: 'fb-user-1', email: 'fb@proton.internal' };
+            }
+            return { error: 'Unauthorized: Invalid Firebase ID token', status: 401, code: 'auth/invalid-id-token' };
+          },
+        }),
+        (req, res) => {
+          res.json({ ok: true, auth: (req as any).apiAuth });
+        }
+      );
+      return app;
+    };
+
+    const s1 = await startTestServer(makeTestApp(1));
+    const s2 = await startTestServer(makeTestApp(1));
+
+    try {
+      // A. Non-exhausted invalid attempt from IP 10.0.0.1 does NOT reduce valid Key A's 4-request quota
+      const badBelowCap = await fetch(`${s1.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.1', Authorization: `Bearer ${unknownToken}` },
+      });
+      assert.equal(badBelowCap.status, 401);
+
+      // B. Valid Key A across TWO separate server instances shares the 4-req limit (2 on s1, 2 on s2 -> 5th is 429)
+      for (const targetUrl of [s1.url, s1.url, s2.url, s2.url]) {
+        const res = await fetch(`${targetUrl}/api/data`, {
+          headers: { 'X-Forwarded-For': '10.0.0.1', Authorization: `Bearer ${keyA.plaintextToken}` },
+        });
+        assert.equal(res.status, 200);
+      }
+
+      const lookupsBeforeKeyAThrottled = firestoreLookups;
+      const keyAThrottled = await fetch(`${s2.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.1', Authorization: `Bearer ${keyA.plaintextToken}` },
+      });
+      assert.equal(keyAThrottled.status, 429);
+      assert.equal(keyAThrottled.headers.get('ratelimit-remaining'), '0');
+      assert.ok(keyAThrottled.headers.get('retry-after'));
+      // Already-throttled key short-circuits BEFORE hitting Firestore
+      assert.equal(firestoreLookups, lookupsBeforeKeyAThrottled);
+
+      // C. Valid Key B from the SAME IP 10.0.0.1 is completely unaffected when Key A is throttled
+      const keyBRes = await fetch(`${s1.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.1', Authorization: `Bearer ${keyB.plaintextToken}` },
+      });
+      assert.equal(keyBRes.status, 200);
+
+      // D. Stricter invalid-key throttling on attacker IP 10.0.0.2 (max=2):
+      // 1st unknown already fails -> 2nd missing -> 3rd+ returns 429 with zero extra Firestore reads!
+      const atk1 = await fetch(`${s1.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.2', Authorization: `Bearer ${unknownToken}` },
+      });
+      assert.equal(atk1.status, 401);
+      const atk2 = await fetch(`${s2.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.2' },
+      });
+      assert.equal(atk2.status, 401);
+
+      const lookupsBeforeAttackerLocked = firestoreLookups;
+      const atk3 = await fetch(`${s1.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.2', Authorization: `Bearer ${unknownToken}` },
+      });
+      assert.equal(atk3.status, 429);
+      assert.equal(firestoreLookups, lookupsBeforeAttackerLocked);
+
+      // Meanwhile Key B from clean IP 10.0.0.3 continues unaffected
+      const cleanIpKeyB = await fetch(`${s2.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.3', Authorization: `Bearer ${keyB.plaintextToken}` },
+      });
+      assert.equal(cleanIpKeyB.status, 200);
+
+      // E. Firebase ID-token fallback compatibility: valid JWT passes without consuming API-key limits; bad JWT preserves 401/auth code
+      const fbValid = await fetch(`${s1.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.4', Authorization: 'Bearer fbHeader.fbPayload.fbSig' },
+      });
+      assert.equal(fbValid.status, 200);
+      const fbValidBody = await fbValid.json();
+      assert.equal(fbValidBody.auth.authType, 'firebase');
+      assert.equal(fbValidBody.auth.uid, 'fb-user-1');
+
+      const fbInvalid = await fetch(`${s1.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.4', Authorization: 'Bearer bad.jwt.token' },
+      });
+      assert.equal(fbInvalid.status, 401);
+      const fbInvalidBody = await fbInvalid.json();
+      assert.equal(fbInvalidBody.code, 'auth/invalid-id-token');
+
+      // F. Verify store bucket keys NEVER contain plaintext secrets or raw access_key_hashes document IDs
+      const expectedKeyBucket = deriveNonReversibleRateLimitKeyId(keyA.plaintextToken);
+      const rawHashA = hashProtonApiKey(keyA.plaintextToken);
+      assert.equal(recordedKeys.has(`api_key:valid:${expectedKeyBucket}`), true);
+      for (const storedKey of recordedKeys) {
+        assert.equal(storedKey.includes(keyA.plaintextToken), false);
+        assert.equal(storedKey.includes(rawHashA), false);
+      }
+
+      // G. Window expiry restores Key A quota deterministically
+      env.setNow(env.getNow() + 61_000);
+      const postWindowRes = await fetch(`${s1.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '10.0.0.1', Authorization: `Bearer ${keyA.plaintextToken}` },
+      });
+      assert.equal(postWindowRes.status, 200);
+    } finally {
+      await s1.close();
+      await s2.close();
+    }
+
+    // 2. Trust-proxy validation tests:
+    // Permissive `trust proxy: true` MUST fail-closed (500) rather than trusting spoofed X-Forwarded-For
+    const permissiveWarnings: TrustProxyValidationResult[] = [];
+    const permissiveServer = await startTestServer(makeTestApp(true, (w) => permissiveWarnings.push(w)));
+    try {
+      const res = await fetch(`${permissiveServer.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '203.0.113.99', Authorization: `Bearer ${keyA.plaintextToken}` },
+      });
+      assert.equal(res.status, 500);
+      const body = await res.json();
+      assert.equal(body.code, 'auth/invalid-trust-proxy-config');
+      assert.equal(permissiveWarnings.length, 1);
+      assert.equal(permissiveWarnings[0].valid, false);
+      assert.equal(permissiveWarnings[0].mode, 'permissive_boolean');
+    } finally {
+      await permissiveServer.close();
+    }
+
+    // Disabled `trust proxy` with X-Forwarded-For ignores spoofed header, emits warning once, and limits by real socket IP
+    const disabledProxyWarnings: TrustProxyValidationResult[] = [];
+    const disabledProxyServer = await startTestServer(makeTestApp(false, (w) => disabledProxyWarnings.push(w)));
+    try {
+      // Spoofing different X-Forwarded-For values cannot bypass failedAuthMax=2 on the same socket
+      const d1 = await fetch(`${disabledProxyServer.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '198.51.100.1', Authorization: `Bearer ${unknownToken}` },
+      });
+      assert.equal(d1.status, 401);
+      const d2 = await fetch(`${disabledProxyServer.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '198.51.100.2', Authorization: `Bearer ${unknownToken}` },
+      });
+      assert.equal(d2.status, 401);
+      const d3 = await fetch(`${disabledProxyServer.url}/api/data`, {
+        headers: { 'X-Forwarded-For': '198.51.100.3', Authorization: `Bearer ${unknownToken}` },
+      });
+      assert.equal(d3.status, 429);
+      assert.equal(disabledProxyWarnings.length, 1);
+      assert.ok(disabledProxyWarnings[0].warning);
+    } finally {
+      await disabledProxyServer.close();
+    }
+
+    // Direct helper unit check for trust proxy modes
+    assert.equal(
+      validateExpressTrustProxy({ app: { get: () => 1 }, headers: {}, socket: { remoteAddress: '127.0.0.1' }, ip: '10.0.0.1' } as any).valid,
+      true
+    );
+    assert.equal(
+      validateExpressTrustProxy({ app: { get: () => true }, headers: {}, socket: { remoteAddress: '127.0.0.1' }, ip: '10.0.0.1' } as any).valid,
+      false
+    );
   });
 
   it('Firestore rules contract: owner-only metadata reads, zero client writes, server-only hash & security collections', () => {

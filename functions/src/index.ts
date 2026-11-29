@@ -275,6 +275,29 @@ function verifyPinAgainstLegacy(pin: string, legacyPin: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+const STEP_UP_GRANT_ID_REGEX = /^[a-f0-9]{64}$/;
+
+function assertValidOptionalStepUpGrantIdFormat(grantId: unknown): void {
+  if (grantId === undefined || grantId === null || grantId === '') {
+    return;
+  }
+  if (typeof grantId !== 'string' || !STEP_UP_GRANT_ID_REGEX.test(grantId)) {
+    throw new HttpsError("invalid-argument", "Invalid step-up authorization grant format.");
+  }
+}
+
+function assertValidRequiredStepUpGrantId(
+  grantId: unknown,
+  missingMessage: string
+): asserts grantId is string {
+  if (grantId === undefined || grantId === null || grantId === '') {
+    throw new HttpsError("permission-denied", missingMessage);
+  }
+  if (typeof grantId !== 'string' || !STEP_UP_GRANT_ID_REGEX.test(grantId)) {
+    throw new HttpsError("invalid-argument", "Invalid step-up authorization grant format.");
+  }
+}
+
 async function consumeScopedStepUpGrant(
   firestore: any,
   userRef: any,
@@ -284,9 +307,7 @@ async function consumeScopedStepUpGrant(
   now: number,
   missingMessage: string
 ): Promise<void> {
-  if (!grantId || typeof grantId !== 'string') {
-    throw new HttpsError("permission-denied", missingMessage);
-  }
+  assertValidRequiredStepUpGrantId(grantId, missingMessage);
 
   const grantRef = userRef.collection('security').doc(`grant_${grantId}`);
 
@@ -482,6 +503,7 @@ export async function handleUpdateSecurityPin(
 
   const uid = request.auth.uid;
   const { newPin, disable, grantId } = request.data || {};
+  assertValidOptionalStepUpGrantIdFormat(grantId);
   const now = deps.nowMs ? deps.nowMs() : Date.now();
 
   const userRef = deps.firestore.collection('users').doc(uid);
@@ -587,6 +609,7 @@ export async function handleResetUserWorkspace(
 
   const uid = request.auth.uid;
   const { grantId } = request.data || {};
+  assertValidOptionalStepUpGrantIdFormat(grantId);
   const now = deps.nowMs ? deps.nowMs() : Date.now();
 
   const userRef = deps.firestore.collection('users').doc(uid);
@@ -720,6 +743,7 @@ export async function handleUpdateUserEmail(
   const uid = request.auth.uid;
   const rawEmail = request.data?.newEmail;
   const grantId = request.data?.grantId;
+  assertValidOptionalStepUpGrantIdFormat(grantId);
   const now = deps.nowMs ? deps.nowMs() : Date.now();
 
   if (!rawEmail || typeof rawEmail !== 'string') {
@@ -1000,6 +1024,7 @@ export async function handleCreateAccessKey(
   }
 
   const grantId = request.data?.grantId;
+  assertValidOptionalStepUpGrantIdFormat(grantId);
   const userRef = deps.firestore.collection('users').doc(uid);
   const accessKeysCol = userRef.collection('accessKeys');
   const indexRef = userRef.collection('security').doc('accessKeysIndex');
@@ -1034,12 +1059,10 @@ export async function handleCreateAccessKey(
 
     let grantRef: any = null;
     if (pinActive) {
-      if (!grantId || typeof grantId !== 'string') {
-        throw new HttpsError(
-          "permission-denied",
-          "STEP_UP_REQUIRED: Step-up verification required to create an API access key."
-        );
-      }
+      assertValidRequiredStepUpGrantId(
+        grantId,
+        "STEP_UP_REQUIRED: Step-up verification required to create an API access key."
+      );
       grantRef = userRef.collection('security').doc(`grant_${grantId}`);
       const grantSnap = await tx.get(grantRef);
       validateGrantInsideTransaction(grantSnap, uid, 'manageAccessKeys', now);
@@ -1145,6 +1168,7 @@ export async function handleRevokeAccessKey(
   }
   const keyId = rawKeyId.trim();
   const grantId = request.data?.grantId;
+  assertValidOptionalStepUpGrantIdFormat(grantId);
   const now = deps.nowMs ? deps.nowMs() : Date.now();
 
   const userRef = deps.firestore.collection('users').doc(uid);
@@ -1162,12 +1186,10 @@ export async function handleRevokeAccessKey(
 
     let grantRef: any = null;
     if (pinActive) {
-      if (!grantId || typeof grantId !== 'string') {
-        throw new HttpsError(
-          "permission-denied",
-          "STEP_UP_REQUIRED: Step-up verification required to revoke an API access key."
-        );
-      }
+      assertValidRequiredStepUpGrantId(
+        grantId,
+        "STEP_UP_REQUIRED: Step-up verification required to revoke an API access key."
+      );
       grantRef = userRef.collection('security').doc(`grant_${grantId}`);
       const grantSnap = await tx.get(grantRef);
       validateGrantInsideTransaction(grantSnap, uid, 'manageAccessKeys', now);
