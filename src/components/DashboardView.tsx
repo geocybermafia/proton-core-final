@@ -10,8 +10,6 @@ import {
   Palette,
   Workflow as WorkflowIcon,
   Store,
-  Compass,
-  CornerDownRight,
   Calendar,
   Target
 } from 'lucide-react';
@@ -34,27 +32,6 @@ export interface DashboardViewProps {
   onOpenOrganizerFocus?: () => void;
 }
 
-const isRealTask = (t: any): boolean => {
-  if (!t || !t.id) return false;
-  const id = String(t.id).toLowerCase();
-  const content = (t.content || '').toLowerCase();
-  if (
-    id.includes('982145') ||
-    id.includes('982146') ||
-    id.startsWith('demo') ||
-    id.startsWith('mock') ||
-    id.startsWith('sample') ||
-    content.includes('fulfill order #') ||
-    content.includes('982145') ||
-    content.includes('982146') ||
-    t.isDemo === true ||
-    t.isMock === true
-  ) {
-    return false;
-  }
-  return true;
-};
-
 const formatRelativeTime = (timestamp: number, language: 'en' | 'ka'): string => {
   const diffSec = Math.floor((Date.now() - timestamp) / 1000);
   if (diffSec < 60) return language === 'ka' ? 'ახლახან' : 'just now';
@@ -75,7 +52,6 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
 }) => {
   const isKa = language === 'ka';
   const { user } = useAuth();
-  const { sellerOrders } = useSeller();
   const opportunities = useOpportunities(language);
 
   // ---------------------------------------------------------------------------
@@ -175,19 +151,14 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         month: 'long'
       });
 
-      let periodLabel = isKa ? 'დღე' : 'Day';
       let PeriodIcon = Sun;
       if (hours >= 5 && hours < 12) {
-        periodLabel = isKa ? 'დილა' : 'Morning';
         PeriodIcon = Sun;
       } else if (hours >= 12 && hours < 18) {
-        periodLabel = isKa ? 'შუადღე' : 'Afternoon';
         PeriodIcon = Sun;
       } else if (hours >= 18 && hours < 22) {
-        periodLabel = isKa ? 'საღამო' : 'Evening';
         PeriodIcon = Sunset;
       } else {
-        periodLabel = isKa ? 'ღამე' : 'Night';
         PeriodIcon = Moon;
       }
 
@@ -195,7 +166,6 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         timeStr,
         dayStr,
         dateStr,
-        periodLabel,
         PeriodIcon
       };
     } catch {
@@ -203,7 +173,6 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         timeStr: '',
         dayStr: '',
         dateStr: '',
-        periodLabel: '',
         PeriodIcon: Sun
       };
     }
@@ -234,7 +203,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   }, [user, isKa]);
 
   // ---------------------------------------------------------------------------
-  // 3. REAL USER ARTIFACTS (SECONDARY LIVING ARTIFACTS, 0 FAKE DATA)
+  // 3. REAL USER ARTIFACTS (SECONDARY LIVING ARTIFACTس, 0 FAKE DATA)
   // ---------------------------------------------------------------------------
   const latestImage = useMemo(() => {
     try {
@@ -293,26 +262,21 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   const hasAnyArtifacts = Boolean(latestImage || latestChat);
 
   return (
-    <div className="w-full min-h-0 md:min-h-[calc(100vh-4rem)] flex flex-col justify-between pt-2 pb-6 sm:py-10 px-0 sm:px-8 lg:px-14 select-none animate-in fade-in duration-300">
-      <div className="max-w-[1280px] w-full mx-auto space-y-12 sm:space-y-16">
+    <div className="w-full min-h-0 md:min-h-[calc(100vh-4rem)] flex flex-col justify-between py-6 sm:py-8 px-4 sm:px-8 lg:px-12 select-none animate-in fade-in duration-300">
+      <div className="max-w-[1280px] w-full mx-auto space-y-8 sm:space-y-10">
 
         {/* ========================================================================= */}
-        {/* 1. TOP SANCTUARY BAR (IDENTITY & CALM ENVIRONMENT)                         */}
+        {/* 1. TOP SANCTUARY CONTEXT BAR                                              */}
         {/* ========================================================================= */}
-        <div className="flex items-center justify-between gap-4 border-b border-white/5 pb-6">
-          <div className="flex items-center gap-3">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-400/20 to-amber-500/5 border border-amber-400/30 flex items-center justify-center text-amber-400 font-mono text-xs font-black shadow-[0_0_12px_rgba(245,158,11,0.2)]">
-              P
-            </div>
-            <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
-              <span className="font-bold text-white tracking-widest">PROTON</span>
-              <span className="text-zinc-600">/</span>
-              <span className="text-zinc-400">{isKa ? 'ციფრული სახლი' : 'Digital Home'}</span>
-            </div>
+        <div className="flex items-center justify-between gap-4 border-b border-white/[0.06] pb-4">
+          <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
+            <span className="font-bold text-white tracking-widest">PROTON</span>
+            <span className="text-zinc-600">/</span>
+            <span className="text-zinc-300">{isKa ? 'ციფრული სახლი' : 'Digital Home'}</span>
           </div>
 
           <div className="flex items-center gap-3 text-xs font-mono text-zinc-400">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.03] border border-white/10 text-zinc-300">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-900/60 border border-white/[0.08] text-zinc-300 shadow-sm">
               {React.createElement(timeEnvironment.PeriodIcon, { size: 14, className: "text-amber-400" })}
               <span className="text-white font-bold">{timeEnvironment.timeStr}</span>
               <span className="text-zinc-600 hidden sm:inline">·</span>
@@ -324,29 +288,29 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         {/* ========================================================================= */}
         {/* 2. THE LIVING SANCTUARY HERO (CENTRAL VISUAL COMPOSITION)                  */}
         {/* ========================================================================= */}
-        <div className="relative pt-4 sm:pt-8 pb-4 text-center sm:text-left space-y-8">
+        <div className="relative pt-2 pb-2 space-y-6">
           
           {/* Subtle Ambient Radial Lighting Behind Welcome */}
-          <div className="absolute top-1/2 left-1/2 sm:left-1/4 -translate-x-1/2 -translate-y-1/2 w-full max-w-[380px] sm:max-w-[600px] h-[240px] bg-gradient-to-r from-amber-500/10 via-purple-500/5 to-cyan-500/5 rounded-full blur-3xl pointer-events-none -z-10" />
+          <div className="absolute top-1/2 left-1/4 -translate-x-1/2 -translate-y-1/2 w-full max-w-[500px] h-[200px] bg-gradient-to-r from-amber-500/10 via-purple-500/5 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
 
           {/* Emotional Welcome Statement */}
-          <div className="space-y-4 max-w-3xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/10 text-amber-300/90 text-xs font-mono tracking-wider">
+          <div className="space-y-3 max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900/60 border border-white/[0.08] text-amber-300/90 text-xs font-mono tracking-wider shadow-sm">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
               <span>{isKa ? 'ეს შენი პირადი სივრცეა' : 'This is your private space'}</span>
             </div>
 
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.15] break-words">
+            <h1 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-[1.15] break-words">
               {isKa ? (
                 <>
-                  კეთილი იყოს შენი მობრძანება,<br className="hidden sm:inline" />{' '}
+                  კეთილი იყოს შენი მობრძანება,{' '}
                   <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-zinc-100 to-zinc-400">
                     {userName}
                   </span>.
                 </>
               ) : (
                 <>
-                  Welcome home,<br className="hidden sm:inline" />{' '}
+                  Welcome home,{' '}
                   <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-zinc-100 to-zinc-400">
                     {userName}
                   </span>.
@@ -354,7 +318,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
               )}
             </h1>
 
-            <p className="text-base sm:text-xl text-zinc-400 font-light max-w-2xl leading-relaxed">
+            <p className="text-sm sm:text-base text-zinc-400 font-light max-w-2xl leading-relaxed">
               {isKa 
                 ? 'შენი იდეები, შენი ინტელექტი, შენი დამოუკიდებელი ციფრული გარემო.' 
                 : 'Your ideas, your creative sanctuary, your sovereign digital home.'}
@@ -365,9 +329,9 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           {/* 2.5 DAILY ANCHOR TASK (SOVEREIGN SANCTUARY FOCUS)                       */}
           {/* ======================================================================= */}
           {dailyAnchorTask && anchorTaskTitle && (
-            <div className="max-w-4xl p-4 sm:p-5 rounded-lg bg-white/[0.02] border border-white/10 hover:border-emerald-500/30 transition-all duration-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="max-w-4xl p-4 sm:p-5 rounded-xl bg-zinc-900/60 backdrop-blur-md border border-white/[0.08] hover:border-emerald-500/30 transition-all duration-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl shadow-black/40">
               <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                <div className="p-2 rounded-md bg-emerald-500/10 text-emerald-400 shrink-0 mt-0.5 sm:mt-0">
+                <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0 mt-0.5 sm:mt-0">
                   <Target size={18} />
                 </div>
                 <div className="min-w-0 space-y-1">
@@ -381,7 +345,6 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                 </div>
               </div>
               <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto flex-wrap">
-                {/* Action B: Direct Focus Session */}
                 <button
                   type="button"
                   onClick={() => {
@@ -393,13 +356,11 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                     }
                   }}
                   className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 hover:text-emerald-200 border border-emerald-500/40 hover:border-emerald-500/60 text-xs font-mono font-bold tracking-wider transition-all cursor-pointer shadow-sm shadow-emerald-500/10"
-                  title={isKa ? 'გადასვლა Focus რეჟიმში' : 'Jump to Focus Session'}
                 >
                   <Target size={13} className="text-emerald-400" />
                   <span>{isKa ? 'ფოკუსირება' : 'Focus'}</span>
                 </button>
 
-                {/* Action A: Standard Organizer Open */}
                 <button
                   type="button"
                   onClick={() => {
@@ -407,7 +368,6 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                     setActiveView('organizer');
                   }}
                   className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 hover:text-white border border-white/10 hover:border-white/20 text-xs font-mono font-bold tracking-wider transition-all cursor-pointer"
-                  title={isKa ? 'სამუშაო სივრცის ორგანიზატორის გახსნა' : 'Open Workspace Organizer'}
                 >
                   <span>{isKa ? 'ორგანიზატორში გახსნა' : 'Open Organizer'}</span>
                   <ArrowUpRight size={13} className="text-zinc-400" />
@@ -417,138 +377,146 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           )}
 
           {/* ======================================================================= */}
-          {/* 3. REFINED DIRECT DOORWAYS (QUIET INGRESS INTO PROTON)                  */}
+          {/* 3. ASYMMETRIC BENTO 5-DOORWAY COMPOSITION                                */}
           {/* ======================================================================= */}
-          <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4 max-w-6xl">
+          <div className="pt-2 space-y-4 max-w-6xl">
             
-            {/* Create Doorway */}
-            <button
-              type="button"
-              onClick={() => {
-                setUiMode('creative', 'creative-studio');
-                setActiveView('creative-studio');
-              }}
-              className="group p-4 sm:p-5 rounded-lg bg-white/[0.02] hover:bg-white/[0.05] border border-white/10 hover:border-cyan-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-cyan-400"
-            >
-              <div className="space-y-2">
-                <div className="p-2 rounded-md bg-cyan-500/10 text-cyan-400 inline-block">
-                  <Palette size={18} />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-white group-hover:text-cyan-300 transition-colors">
-                    {isKa ? 'კრეატიული სტუდია' : 'Creative Studio'}
+            {/* ROW 1: Two Prominent Feature Cards (Side by Side on Tablet & Desktop) */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+              
+              {/* 1. Creative Studio */}
+              <button
+                type="button"
+                onClick={() => {
+                  setUiMode('creative', 'creative-studio');
+                  setActiveView('creative-studio');
+                }}
+                className="group md:col-span-6 p-6 sm:p-7 rounded-xl bg-gradient-to-br from-zinc-900/80 via-zinc-900/50 to-zinc-950 backdrop-blur-md border border-white/[0.08] hover:border-cyan-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-cyan-400 shadow-xl shadow-black/40 hover:-translate-y-1"
+              >
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl bg-cyan-500/10 text-cyan-400 inline-block border border-cyan-500/20">
+                    <Palette size={22} />
                   </div>
-                  <div className="text-xs text-zinc-400 font-mono">
-                    {isKa ? 'ხელოვნება & კონტენტი' : 'Art & content tools'}
+                  <div className="space-y-1">
+                    <div className="text-base font-bold text-white group-hover:text-cyan-300 transition-colors">
+                      {isKa ? 'კრეატიული სტუდია' : 'Creative Studio'}
+                    </div>
+                    <div className="text-xs text-zinc-400 font-sans leading-relaxed">
+                      {isKa ? 'ხელოვნება, ვიზუალური გენერაცია და კონტენტის შექმნა' : 'Art generation, visual tools, and content suite'}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <ArrowUpRight size={16} className="text-zinc-600 group-hover:text-cyan-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
-            </button>
+                <ArrowUpRight size={18} className="text-zinc-600 group-hover:text-cyan-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0 mt-1" />
+              </button>
 
-            {/* Think Doorway */}
-            <button
-              type="button"
-              onClick={() => {
-                setUiMode('business', 'personas');
-                setActiveView('personas');
-              }}
-              className="group p-4 sm:p-5 rounded-lg bg-white/[0.02] hover:bg-white/[0.05] border border-white/10 hover:border-indigo-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-indigo-400"
-            >
-              <div className="space-y-2">
-                <div className="p-2 rounded-md bg-indigo-500/10 text-indigo-400 inline-block">
-                  <Sparkles size={18} />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-white group-hover:text-indigo-300 transition-colors">
-                    {isKa ? 'AI ასისტენტები' : 'AI Assistants'}
+              {/* 2. AI Assistants */}
+              <button
+                type="button"
+                onClick={() => {
+                  setUiMode('business', 'personas');
+                  setActiveView('personas');
+                }}
+                className="group md:col-span-6 p-6 sm:p-7 rounded-xl bg-gradient-to-br from-zinc-900/80 via-zinc-900/50 to-zinc-950 backdrop-blur-md border border-white/[0.08] hover:border-indigo-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-indigo-400 shadow-xl shadow-black/40 hover:-translate-y-1"
+              >
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl bg-indigo-500/10 text-indigo-400 inline-block border border-indigo-500/20">
+                    <Sparkles size={22} />
                   </div>
-                  <div className="text-xs text-zinc-400 font-mono">
-                    {isKa ? 'სტრატეგია & დიალოგი' : 'Strategy & conversation'}
+                  <div className="space-y-1">
+                    <div className="text-base font-bold text-white group-hover:text-indigo-300 transition-colors">
+                      {isKa ? 'AI ასისტენტები' : 'AI Assistants'}
+                    </div>
+                    <div className="text-xs text-zinc-400 font-sans leading-relaxed">
+                      {isKa ? 'სტრატეგია, ექსპერტები და ინტელექტუალური დიალოგი' : 'Strategy, expert Personas, and interactive dialogues'}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <ArrowUpRight size={16} className="text-zinc-600 group-hover:text-indigo-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
-            </button>
+                <ArrowUpRight size={18} className="text-zinc-600 group-hover:text-indigo-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0 mt-1" />
+              </button>
+            </div>
 
-            {/* Build Doorway */}
-            <button
-              type="button"
-              onClick={() => {
-                setUiMode('business', 'blueprints');
-                setActiveView('blueprints');
-              }}
-              className="group p-4 sm:p-5 rounded-lg bg-white/[0.02] hover:bg-white/[0.05] border border-white/10 hover:border-purple-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-purple-400"
-            >
-              <div className="space-y-2">
-                <div className="p-2 rounded-md bg-purple-500/10 text-purple-400 inline-block">
-                  <WorkflowIcon size={18} />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-white group-hover:text-purple-300 transition-colors">
-                    {isKa ? 'სამუშაო პროცესები' : 'Workflows'}
+            {/* ROW 2: Three Compact Access Cards (3-up on Tablet/Desktop) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+              
+              {/* 3. Workflows */}
+              <button
+                type="button"
+                onClick={() => {
+                  setUiMode('business', 'blueprints');
+                  setActiveView('blueprints');
+                }}
+                className="group p-4 sm:p-5 rounded-xl bg-zinc-900/40 backdrop-blur-md border border-white/[0.08] hover:border-purple-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-purple-400 shadow-xl shadow-black/40 hover:-translate-y-1"
+              >
+                <div className="space-y-2.5">
+                  <div className="p-2.5 rounded-lg bg-purple-500/10 text-purple-400 inline-block border border-purple-500/20">
+                    <WorkflowIcon size={18} />
                   </div>
-                  <div className="text-xs text-zinc-400 font-mono">
-                    {isKa ? 'ავტომატიზაცია' : 'Automated processes'}
+                  <div>
+                    <div className="text-sm font-bold text-white group-hover:text-purple-300 transition-colors">
+                      {isKa ? 'სამუშაო პროცესები' : 'Workflows'}
+                    </div>
+                    <div className="text-xs text-zinc-400 font-sans mt-0.5">
+                      {isKa ? 'ავტომატიზაცია' : 'Automated processes'}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <ArrowUpRight size={16} className="text-zinc-600 group-hover:text-purple-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
-            </button>
+                <ArrowUpRight size={16} className="text-zinc-600 group-hover:text-purple-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+              </button>
 
-            {/* Organizer Doorway */}
-            <button
-              type="button"
-              onClick={() => {
-                setUiMode('business', 'organizer');
-                setActiveView('organizer');
-              }}
-              className="group p-4 sm:p-5 rounded-lg bg-white/[0.02] hover:bg-white/[0.05] border border-white/10 hover:border-emerald-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-emerald-400"
-            >
-              <div className="space-y-2">
-                <div className="p-2 rounded-md bg-emerald-500/10 text-emerald-400 inline-block">
-                  <Calendar size={18} />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-white group-hover:text-emerald-300 transition-colors">
-                    {isKa ? 'სამუშაო სივრცის ორგანიზატორი' : 'Workspace Organizer'}
+              {/* 4. Workspace Organizer */}
+              <button
+                type="button"
+                onClick={() => {
+                  setUiMode('business', 'organizer');
+                  setActiveView('organizer');
+                }}
+                className="group p-4 sm:p-5 rounded-xl bg-zinc-900/40 backdrop-blur-md border border-white/[0.08] hover:border-emerald-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-emerald-400 shadow-xl shadow-black/40 hover:-translate-y-1"
+              >
+                <div className="space-y-2.5">
+                  <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 inline-block border border-emerald-500/20">
+                    <Calendar size={18} />
                   </div>
-                  <div className="text-xs text-zinc-400 font-mono">
-                    {isKa ? 'დღის გეგმა და დავალებები' : 'Daily plan and tasks'}
+                  <div>
+                    <div className="text-sm font-bold text-white group-hover:text-emerald-300 transition-colors">
+                      {isKa ? 'სამუშაო სივრცის ორგანიზატორი' : 'Workspace Organizer'}
+                    </div>
+                    <div className="text-xs text-zinc-400 font-sans mt-0.5">
+                      {isKa ? 'დღის გეგმა და დავალებები' : 'Daily plan and tasks'}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <ArrowUpRight size={16} className="text-zinc-600 group-hover:text-emerald-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
-            </button>
+                <ArrowUpRight size={16} className="text-zinc-600 group-hover:text-emerald-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+              </button>
 
-            {/* Market Doorway */}
-            <button
-              type="button"
-              onClick={() => {
-                setUiMode('market', 'market-hub');
-                setActiveView('market-hub');
-              }}
-              className="group p-4 sm:p-5 rounded-lg bg-white/[0.02] hover:bg-white/[0.05] border border-white/10 hover:border-amber-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-amber-400"
-            >
-              <div className="space-y-2">
-                <div className="p-2 rounded-md bg-amber-500/10 text-amber-400 inline-block">
-                  <Store size={18} />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-white group-hover:text-amber-300 transition-colors">
-                    {isKa ? 'მარკეტი' : 'Marketplace'}
+              {/* 5. Marketplace */}
+              <button
+                type="button"
+                onClick={() => {
+                  setUiMode('market', 'market-hub');
+                  setActiveView('market-hub');
+                }}
+                className="group p-4 sm:p-5 rounded-xl bg-zinc-900/40 backdrop-blur-md border border-white/[0.08] hover:border-amber-500/40 transition-all duration-200 text-left flex items-start justify-between focus:outline-none focus:ring-1 focus:ring-amber-400 shadow-xl shadow-black/40 hover:-translate-y-1 sm:col-span-2 md:col-span-1"
+              >
+                <div className="space-y-2.5">
+                  <div className="p-2.5 rounded-lg bg-amber-500/10 text-amber-400 inline-block border border-amber-500/20">
+                    <Store size={18} />
                   </div>
-                  <div className="text-xs text-zinc-400 font-mono">
-                    {isKa ? 'პროდუქტები & ვაჭრობა' : 'Products & commerce'}
+                  <div>
+                    <div className="text-sm font-bold text-white group-hover:text-amber-300 transition-colors">
+                      {isKa ? 'მარკეტი' : 'Marketplace'}
+                    </div>
+                    <div className="text-xs text-zinc-400 font-sans mt-0.5">
+                      {isKa ? 'პროდუქტები & ვაჭრობა' : 'Products & commerce'}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <ArrowUpRight size={16} className="text-zinc-600 group-hover:text-amber-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
-            </button>
+                <ArrowUpRight size={16} className="text-zinc-600 group-hover:text-amber-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+              </button>
+            </div>
           </div>
 
           {/* ======================================================================= */}
-          {/* 3.5 OPEN OPPORTUNITIES (ACTIVE MOMENTUM & LOW STOCK)                    */}
+          {/* 3.5 OPEN OPPORTUNITIES                                                  */}
           {/* ======================================================================= */}
           <OpportunitiesWidget
             opportunities={opportunities}
@@ -557,13 +525,14 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           />
 
           {/* ======================================================================= */}
-          {/* 4. LIVING ARTIFACTS (SHOWN ONLY WHEN GENUINE USER ARTIFACTS EXIST)       */}
+          {/* 4. LIVING TRACES (WITH POLISHED EMPTY STATE)                            */}
           {/* ======================================================================= */}
-          {hasAnyArtifacts && (
-            <div className="pt-4 border-t border-white/5 space-y-3 max-w-4xl">
-              <div className="text-[11px] font-mono uppercase tracking-widest text-zinc-400">
-                {isKa ? 'ბოლო შემოქმედებითი კვალი' : 'Recent Living Traces'}
-              </div>
+          <div className="pt-6 border-t border-white/[0.06] space-y-3 max-w-5xl">
+            <div className="text-[11px] font-mono uppercase tracking-widest text-zinc-400 font-bold">
+              {isKa ? 'ბოლო შემოქმედებითი კვალი' : 'Recent Living Traces'}
+            </div>
+            
+            {hasAnyArtifacts ? (
               <div className="flex flex-wrap gap-3">
                 {latestImage && (
                   <button
@@ -572,7 +541,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                       setUiMode('creative', 'creative-studio');
                       setActiveView('creative-studio');
                     }}
-                    className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-white/[0.03] border border-white/10 hover:border-cyan-500/40 text-xs text-zinc-300 hover:text-white transition-colors"
+                    className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-zinc-900/40 backdrop-blur-md border border-white/[0.08] hover:border-cyan-500/40 text-xs text-zinc-300 hover:text-white transition-colors shadow-sm"
                   >
                     <ImageIcon size={14} className="text-cyan-400 shrink-0" />
                     <span className="truncate max-w-[220px] sm:max-w-[320px]">„{latestImage.prompt}“</span>
@@ -586,7 +555,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                       setUiMode('business', 'personas');
                       setActiveView('personas');
                     }}
-                    className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-white/[0.03] border border-white/10 hover:border-indigo-500/40 text-xs text-zinc-300 hover:text-white transition-colors"
+                    className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-zinc-900/40 backdrop-blur-md border border-white/[0.08] hover:border-indigo-500/40 text-xs text-zinc-300 hover:text-white transition-colors shadow-sm"
                   >
                     <MessageSquare size={14} className="text-indigo-400 shrink-0" />
                     <span className="font-bold text-indigo-300">{latestChat.personaName}:</span>
@@ -595,8 +564,17 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                   </button>
                 )}
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="p-4 rounded-xl bg-zinc-900/30 border border-white/[0.05] text-xs text-zinc-400 font-sans flex items-center gap-2.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-zinc-600" />
+                <span>
+                  {isKa 
+                    ? 'თქვენი შემოქმედებითი კვალი (გენერირებული სურათები და AI დიალოგები) აქ გამოჩნდება შექმნისთანავე.'
+                    : 'Your creative traces (generated images and AI dialogues) will appear here as you create.'}
+                </span>
+              </div>
+            )}
+          </div>
 
         </div>
 
@@ -605,7 +583,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
       {/* ========================================================================= */}
       {/* 5. MINIMAL SOVEREIGN SIGNATURE                                            */}
       {/* ========================================================================= */}
-      <footer className="max-w-[1280px] w-full mx-auto pt-6 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono text-zinc-400">
+      <footer className="max-w-[1280px] w-full mx-auto pt-6 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono text-zinc-400">
         <div className="flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full bg-amber-400/80" />
           <span className="text-zinc-400 font-medium">{isKa ? 'PROTON' : 'PROTON Workspace'}</span>
@@ -619,4 +597,5 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
     </div>
   );
 });
+
 DashboardView.displayName = 'DashboardView';
