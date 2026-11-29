@@ -4147,9 +4147,8 @@ export default function App() {
                     <SystemStatusBadge
                       status={systemHealth.status}
                       latency={systemHealth.latency}
+                      lastChecked={systemHealth.lastChecked}
                       language={language}
-                      size="sm"
-                      showLatency={false}
                       onClick={() => systemHealth.checkHealth()}
                     />
                   </div>
