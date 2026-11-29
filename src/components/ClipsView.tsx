@@ -988,7 +988,13 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
             buyerId: currentUser.uid,
             fallbackTitle: checkoutClip.productInfo?.title || 'Shoppable Item',
             buyerInstructions: checkoutDeliveryNotes ? checkoutDeliveryNotes.trim() : 'Shoppable Clip Order Request',
-            shippingDetails: null,
+            shippingDetails: checkoutDeliveryNotes ? {
+              recipientName: currentUser.displayName || 'Customer',
+              phone: '',
+              city: '',
+              address: checkoutDeliveryNotes,
+              notes: checkoutDeliveryNotes
+            } : null,
             fallbackBuyerName: currentUser.displayName || null,
             createdAt: serverTimestamp()
           });
@@ -1022,30 +1028,17 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
           )));
         }
       } else {
-        // Preset / Demo showcase checkout
+        // Preset / Demo showcase checkout (simulated locally without attempting forbidden Firestore writes on non-existent listings)
         finalOrderStatus = 'pending';
         finalOrderType = 'product';
         finalOrderAmount = checkoutClip.productInfo.price * checkoutQuantity;
-        const orderData = {
-          listingId: productId,
-          buyerId: currentUser.uid,
-          sellerId: checkoutClip.creatorId || 'artisan-merchant',
-          amount: checkoutClip.productInfo.price,
-          currency: 'USD',
-          itemTitle: checkoutClip.productInfo.title,
-          status: 'pending',
-          orderType: 'product',
-          buyerInstructions: checkoutDeliveryNotes ? checkoutDeliveryNotes.trim() : 'Demo Shoppable Clip Order Request',
-          createdAt: serverTimestamp()
-        };
-
-        const newOrderRef = doc(collection(db, 'orders'));
-        committedOrderId = newOrderRef.id;
-        try {
-          await addDoc(collection(db, 'orders'), orderData);
-        } catch {
-          // Preset order fallback
-        }
+        committedOrderId = `demo-${Date.now()}`;
+        showToast(
+          language === 'ka'
+            ? 'დემო კლიპის შეკვეთა წარმატებით სიმულირებულია!'
+            : 'Demo preset clip order simulated successfully!',
+          'success'
+        );
       }
 
       setCheckoutSuccessOrder({

@@ -51,6 +51,7 @@ export interface CreateOrderPayload {
   buyerInstructions?: string;
   source?: string;
   clipId?: string;
+  shippingDetails?: any;
 }
 
 export interface SellerContextType {
@@ -727,7 +728,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           buyerId: user.uid,
           fallbackTitle: payload.itemTitle || 'Marketplace Item',
           buyerInstructions: (payload.buyerInstructions || '').substring(0, 500),
-          shippingDetails: null,
+          shippingDetails: payload.shippingDetails || null,
           fallbackBuyerName: user.displayName || null,
           createdAt: serverTimestamp()
         });
