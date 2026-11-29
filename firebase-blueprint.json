@@ -486,6 +486,37 @@
         "recordedAt": { "type": "number" }
       },
       "required": ["messageId", "conversationId", "senderId", "recipientId", "createdAt", "recordedAt"]
+    },
+    "UserAccessKey": {
+      "title": "User API Access Key Metadata",
+      "description": "Non-secret API access key metadata readable only by the owning user and written exclusively by Cloud Functions / Admin SDK",
+      "type": "object",
+      "properties": {
+        "keyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "prefix": { "type": "string", "maxLength": 64 },
+        "scopes": { "type": "array" },
+        "createdAt": { "type": "number" },
+        "expiresAt": { "type": "number" },
+        "lastUsedAt": { "type": "number" },
+        "revokedAt": { "type": "number" }
+      },
+      "required": ["keyId", "label", "prefix", "scopes", "createdAt"]
+    },
+    "AccessKeyHash": {
+      "title": "Server-Only API Access Key Hash Lookup",
+      "description": "Server-only SHA-256 token hash lookup document (zero client read/write access; plaintext token is never persisted)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "keyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scopes": { "type": "array" },
+        "createdAt": { "type": "number" },
+        "expiresAt": { "type": "number" },
+        "revokedAt": { "type": "number" },
+        "lastUsedAt": { "type": "number" }
+      },
+      "required": ["uid", "keyId", "scopes", "createdAt"]
     }
   },
   "firestore": {
@@ -592,6 +623,14 @@
     "/analytics_verified_markers/{markerId}": {
       "schema": "AnalyticsVerifiedMarker",
       "description": "Server-only verified funnel idempotency markers for orders and contacts (zero client read/write)"
+    },
+    "/users/{userId}/accessKeys/{keyId}": {
+      "schema": "UserAccessKey",
+      "description": "Owner read-only non-secret API access key metadata (writes via Cloud Functions Admin SDK only)"
+    },
+    "/access_key_hashes/{hash}": {
+      "schema": "AccessKeyHash",
+      "description": "Server-only SHA-256 hash lookup for API access key verification (zero client read/write)"
     }
   }
 }

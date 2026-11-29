@@ -3088,7 +3088,8 @@ ${globalInstruction}` : ""}`.trim();
     const tools = [];
     if (includeSearch) {
       tools.push({ googleSearch: {} });
-    } else if (includeMaps) {
+    }
+    if (includeMaps) {
       tools.push({ googleMaps: {} });
     }
     const ai = getAi(apiKeyOverride);

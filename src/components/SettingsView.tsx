@@ -70,7 +70,33 @@ import {
   ProtonBadge, 
   ProtonAvatar 
 } from '../ui';
-import { updateSecurityPinCall, resetUserWorkspaceCall, updateUserEmailCall } from '../services/cloudFunctionsService';
+import {
+  updateSecurityPinCall,
+  resetUserWorkspaceCall,
+  updateUserEmailCall,
+  createAccessKeyCall,
+  listAccessKeysCall,
+  revokeAccessKeyCall,
+  AccessKeyMetadata,
+  AccessKeyScope
+} from '../services/cloudFunctionsService';
+
+const MAX_ACTIVE_ACCESS_KEYS = 5;
+
+const ACCESS_KEY_SCOPE_OPTIONS: { id: AccessKeyScope; labelEn: string; labelKa: string }[] = [
+  { id: 'read:profile', labelEn: 'Read Profile', labelKa: 'პროფილის წაკითხვა' },
+  { id: 'read:analytics', labelEn: 'Read Analytics', labelKa: 'ანალიტიკის წაკითხვა' },
+  { id: 'read:listings', labelEn: 'Read Listings', labelKa: 'განცხადებების წაკითხვა' },
+  { id: 'ai:generate', labelEn: 'AI Generate', labelKa: 'AI გენერაცია' },
+];
+
+const ACCESS_KEY_EXPIRATION_OPTIONS: { value: string; days: 7 | 30 | 90 | 365 | null; labelEn: string; labelKa: string }[] = [
+  { value: '7', days: 7, labelEn: '7 days', labelKa: '7 დღე' },
+  { value: '30', days: 30, labelEn: '30 days', labelKa: '30 დღე' },
+  { value: '90', days: 90, labelEn: '90 days (Recommended)', labelKa: '90 დღე (რეკომენდებული)' },
+  { value: '365', days: 365, labelEn: '1 year', labelKa: '1 წელი' },
+  { value: 'never', days: null, labelEn: 'No expiration', labelKa: 'უვადო' },
+];
 
 interface SettingsViewProps {
   userProfile: UserProfile;
@@ -308,9 +334,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isStatsLoading, setIsStatsLoading] = useState<boolean>(true);
 
   const [showResetModal, setShowResetModal] = useState(false);
-  const [isGeneratingKey, setIsGeneratingKey] = useState(false);
-  const [generatedKey, setGeneratedKey] = useState('');
-  const [keyProgress, setKeyProgress] = useState(0);
+  const [accessKeys, setAccessKeys] = useState<AccessKeyMetadata[]>([]);
+  const [isLoadingAccessKeys, setIsLoadingAccessKeys] = useState(false);
+  const [accessKeysError, setAccessKeysError] = useState<string | null>(null);
+  const [isCreatingAccessKey, setIsCreatingAccessKey] = useState(false);
+  const [revokingKeyId, setRevokingKeyId] = useState<string | null>(null);
+  const [confirmRevokeKeyId, setConfirmRevokeKeyId] = useState<string | null>(null);
+  const [keyLabelInput, setKeyLabelInput] = useState('');
+  const [keyExpiryDays, setKeyExpiryDays] = useState<7 | 30 | 90 | 365 | null>(90);
+  const [selectedKeyScopes, setSelectedKeyScopes] = useState<AccessKeyScope[]>(['read:profile']);
+  const [revealedAccessKey, setRevealedAccessKey] = useState<{
+    plaintextToken: string;
+    label: string;
+    keyId: string;
+  } | null>(null);
+  const [copiedAccessKey, setCopiedAccessKey] = useState(false);
   const [isIntegrityChecking, setIsIntegrityChecking] = useState(false);
   const [integrityLogs, setIntegrityLogs] = useState<string[]>([]);
 
@@ -318,7 +356,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [stepUpState, setStepUpState] = useState<{
     isOpen: boolean;
     actionTitle: string;
-    scope?: 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'generalStepUp';
+    scope?: 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'manageAccessKeys' | 'generalStepUp';
     onConfirm: (grantId?: string) => void;
   }>({
     isOpen: false,
@@ -338,7 +376,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const requestStepUpVerification = (
     actionTitle: string,
     onVerifiedAction: (grantId?: string) => void,
-    scope: 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'generalStepUp' = 'generalStepUp'
+    scope: 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'manageAccessKeys' | 'generalStepUp' = 'generalStepUp'
   ) => {
     setStepUpState({
       isOpen: true,
@@ -489,15 +527,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const passkeyTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const integrityTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     return () => {
-      if (passkeyTimerRef.current) clearInterval(passkeyTimerRef.current);
       if (integrityTimerRef.current) clearInterval(integrityTimerRef.current);
+      setRevealedAccessKey(null);
     };
   }, []);
+
+  const loadAccessKeys = useCallback(async () => {
+    if (!user) {
+      setAccessKeys([]);
+      setAccessKeysError(null);
+      setRevealedAccessKey(null);
+      setConfirmRevokeKeyId(null);
+      return;
+    }
+    setIsLoadingAccessKeys(true);
+    setAccessKeysError(null);
+    try {
+      const res = await listAccessKeysCall();
+      setAccessKeys(Array.isArray(res?.keys) ? res.keys : []);
+    } catch (err: any) {
+      setAccessKeysError(
+        err?.message ||
+          (language === 'ka'
+            ? 'API გასაღებების ჩატვირთვა ვერ მოხერხდა'
+            : 'Failed to load API access keys')
+      );
+    } finally {
+      setIsLoadingAccessKeys(false);
+    }
+  }, [user, language]);
+
+  useEffect(() => {
+    if (activeTab === 'security') {
+      loadAccessKeys();
+    } else {
+      // Wipe one-time secret from React state as soon as user leaves Security tab
+      setRevealedAccessKey(null);
+      setCopiedAccessKey(false);
+      setConfirmRevokeKeyId(null);
+    }
+  }, [activeTab, loadAccessKeys]);
 
   useEffect(() => {
     if (!user) return;
@@ -941,47 +1014,236 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     );
   };
 
-  const generateCryptoPasskey = () => {
-    if (passkeyTimerRef.current) {
-      clearInterval(passkeyTimerRef.current);
-      passkeyTimerRef.current = null;
-    }
-    setIsGeneratingKey(true);
-    setKeyProgress(0);
-    setGeneratedKey('');
-    
-    passkeyTimerRef.current = setInterval(() => {
-      setKeyProgress(prev => {
-        if (prev >= 100) {
-          if (passkeyTimerRef.current) {
-            clearInterval(passkeyTimerRef.current);
-            passkeyTimerRef.current = null;
-          }
-          const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-          const randomBytes = new Uint8Array(24);
-          if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
-            window.crypto.getRandomValues(randomBytes);
-          } else {
-            for (let i = 0; i < 24; i++) {
-              randomBytes[i] = Math.floor(Math.random() * 256);
-            }
-          }
-          let result = 'SEC-X3-';
-          for (let i = 0; i < 24; i++) {
-            result += chars.charAt(randomBytes[i] % chars.length);
-            if ((i + 1) % 6 === 0 && i < 23) result += '-';
-          }
-          setGeneratedKey(result);
-          setIsGeneratingKey(false);
-          showToast(
-            language === 'ka' ? 'სესიის უსაფრთხოების გასაღები გენერირებულია!' : 'Cryptographic session passkey generated successfully!',
-            'success'
-          );
-          return 100;
-        }
-        return prev + 20;
+  const activeAccessKeysCount = accessKeys.filter((k) => k.status === 'active').length;
+
+  const toggleAccessKeyScope = (scopeId: AccessKeyScope) => {
+    setSelectedKeyScopes((prev) => {
+      if (prev.includes(scopeId)) {
+        if (prev.length === 1) return prev; // Keep at least one scope selected
+        return prev.filter((s) => s !== scopeId);
+      }
+      return [...prev, scopeId];
+    });
+  };
+
+  const executeCreateAccessKey = async (
+    label: string,
+    expiresInDays: 7 | 30 | 90 | 365 | null,
+    scopes: AccessKeyScope[],
+    grantId?: string
+  ) => {
+    if (isCreatingAccessKey) return;
+    setIsCreatingAccessKey(true);
+    try {
+      const res = await createAccessKeyCall({
+        label,
+        expiresInDays,
+        scopes,
+        ...(grantId ? { grantId } : {}),
       });
-    }, 200);
+      if (!res?.success || !res?.key || !res?.plaintextToken) {
+        throw new Error(
+          language === 'ka'
+            ? 'API გასაღების შექმნა ვერ მოხერხდა'
+            : 'Failed to create API access key'
+        );
+      }
+
+      setAccessKeys((prev) => [res.key, ...prev.filter((k) => k.keyId !== res.key.keyId)]);
+      setRevealedAccessKey({
+        plaintextToken: res.plaintextToken,
+        label: res.key.label,
+        keyId: res.key.keyId,
+      });
+      setCopiedAccessKey(false);
+      setKeyLabelInput('');
+      setAccessKeysError(null);
+
+      showToast(
+        language === 'ka'
+          ? 'API გასაღები შეიქმნა — შეინახეთ ახლავე, ის მხოლოდ ერთხელ ჩანს!'
+          : 'API access key generated! Save it now — it will only be shown once.',
+        'success'
+      );
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (msg.includes('STEP_UP_REQUIRED')) {
+        setUserProfile((prev) => ({ ...prev, securityPinEnabled: true }));
+        requestStepUpVerification(
+          language === 'ka' ? 'API გასაღების შექმნა' : 'Create API Access Key',
+          (stepUpGrantId) => executeCreateAccessKey(label, expiresInDays, scopes, stepUpGrantId),
+          'manageAccessKeys'
+        );
+        return;
+      }
+      showToast(
+        err?.message ||
+          (language === 'ka'
+            ? 'API გასაღების შექმნა ვერ მოხერხდა'
+            : 'Failed to generate API access key'),
+        'error'
+      );
+    } finally {
+      setIsCreatingAccessKey(false);
+    }
+  };
+
+  const handleCreateAccessKey = async () => {
+    if (!user) {
+      showToast(
+        language === 'ka'
+          ? 'API გასაღების შესაქმნელად საჭიროა ავტორიზაცია'
+          : 'Please sign in to create an API access key',
+        'error'
+      );
+      return;
+    }
+
+    const trimmedLabel = keyLabelInput.trim();
+    if (!trimmedLabel || trimmedLabel.length > 64) {
+      showToast(
+        language === 'ka'
+          ? 'გთხოვთ შეიყვანოთ გასაღების დასახელება (1–64 სიმბოლო)'
+          : 'Please enter a key label between 1 and 64 characters',
+        'error'
+      );
+      return;
+    }
+
+    if (selectedKeyScopes.length === 0) {
+      showToast(
+        language === 'ka'
+          ? 'აირჩიეთ მინიმუმ ერთი წვდომის უფლება'
+          : 'Select at least one access scope',
+        'error'
+      );
+      return;
+    }
+
+    if (activeAccessKeysCount >= MAX_ACTIVE_ACCESS_KEYS) {
+      showToast(
+        language === 'ka'
+          ? `მიღწეულია მაქსიმალური ლიმიტი (${MAX_ACTIVE_ACCESS_KEYS} აქტიური გასაღები). ჯერ გააუქმეთ ძველი გასაღები.`
+          : `Maximum of ${MAX_ACTIVE_ACCESS_KEYS} active API keys reached. Revoke an existing key first.`,
+        'error'
+      );
+      return;
+    }
+
+    const scopesSnapshot = [...selectedKeyScopes];
+    const expirySnapshot = keyExpiryDays;
+
+    if (userProfile.securityPinEnabled) {
+      requestStepUpVerification(
+        language === 'ka' ? 'API გასაღების შექმნა' : 'Create API Access Key',
+        (grantId) => executeCreateAccessKey(trimmedLabel, expirySnapshot, scopesSnapshot, grantId),
+        'manageAccessKeys'
+      );
+      return;
+    }
+
+    await executeCreateAccessKey(trimmedLabel, expirySnapshot, scopesSnapshot);
+  };
+
+  const executeRevokeAccessKey = async (keyId: string, grantId?: string) => {
+    if (revokingKeyId) return;
+    setRevokingKeyId(keyId);
+    try {
+      const res = await revokeAccessKeyCall({
+        keyId,
+        ...(grantId ? { grantId } : {}),
+      });
+      if (!res?.success) {
+        throw new Error(
+          language === 'ka'
+            ? 'API გასაღების გაუქმება ვერ მოხერხდა'
+            : 'Failed to revoke API access key'
+        );
+      }
+
+      setAccessKeys((prev) =>
+        prev.map((k) =>
+          k.keyId === keyId
+            ? { ...k, status: 'revoked', revokedAt: res.revokedAt || Date.now() }
+            : k
+        )
+      );
+      setRevealedAccessKey((prev) => (prev?.keyId === keyId ? null : prev));
+      setConfirmRevokeKeyId(null);
+
+      showToast(
+        language === 'ka' ? 'API გასაღები გაუქმებულია' : 'API access key revoked',
+        'success'
+      );
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (msg.includes('STEP_UP_REQUIRED')) {
+        setUserProfile((prev) => ({ ...prev, securityPinEnabled: true }));
+        requestStepUpVerification(
+          language === 'ka' ? 'API გასაღების გაუქმება' : 'Revoke API Access Key',
+          (stepUpGrantId) => executeRevokeAccessKey(keyId, stepUpGrantId),
+          'manageAccessKeys'
+        );
+        return;
+      }
+      showToast(
+        err?.message ||
+          (language === 'ka'
+            ? 'API გასაღების გაუქმება ვერ მოხერხდა'
+            : 'Failed to revoke API access key'),
+        'error'
+      );
+    } finally {
+      setRevokingKeyId(null);
+    }
+  };
+
+  const handleConfirmRevokeAccessKey = async (keyId: string) => {
+    if (!user) return;
+    if (userProfile.securityPinEnabled) {
+      requestStepUpVerification(
+        language === 'ka' ? 'API გასაღების გაუქმება' : 'Revoke API Access Key',
+        (grantId) => executeRevokeAccessKey(keyId, grantId),
+        'manageAccessKeys'
+      );
+      return;
+    }
+    await executeRevokeAccessKey(keyId);
+  };
+
+  const handleCopyRevealedAccessKey = async () => {
+    if (!revealedAccessKey?.plaintextToken) return;
+    try {
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(revealedAccessKey.plaintextToken);
+      setCopiedAccessKey(true);
+      showToast(
+        language === 'ka' ? 'API გასაღები დაკოპირდა!' : 'API access key copied to clipboard!',
+        'success'
+      );
+    } catch {
+      showToast(
+        language === 'ka'
+          ? 'ავტომატური კოპირება ვერ მოხერხდა — გთხოვთ მონიშნოთ და დააკოპიროთ ხელით'
+          : 'Could not copy automatically — please select and copy the key manually.',
+        'error'
+      );
+    }
+  };
+
+  const formatAccessKeyDate = (ts: number | null) => {
+    if (!ts) return language === 'ka' ? 'არასდროს' : 'Never';
+    try {
+      return new Date(ts).toLocaleDateString(language === 'ka' ? 'ka-GE' : 'en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+    } catch {
+      return '—';
+    }
   };
 
   const runIntegrityDiagnostics = () => {
@@ -2582,59 +2844,368 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Cryptographic Key Generator */}
-                    <div className="p-6 bg-proton-secondary/5 border border-proton-border/30 rounded-2xl space-y-4">
-                      <div className="flex items-center gap-3">
-                        <Fingerprint size={18} className="text-proton-accent" />
-                        <span className="text-[10px] font-black uppercase tracking-widest text-proton-text">
-                          {language === 'ka' ? 'უსაფრთხოების კოდის შექმნა' : 'Generate Secure Access Key'}
-                        </span>
+                    {/* Server-Managed API Access Keys */}
+                    <div id="api-access-keys-section" className="p-6 bg-proton-secondary/5 border border-proton-border/30 rounded-2xl space-y-5 text-left">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <Fingerprint size={18} className="text-proton-accent shrink-0" />
+                          <div>
+                            <span className="text-[10px] font-black uppercase tracking-widest text-proton-text block">
+                              {language === 'ka' ? 'API წვდომის გასაღებები' : 'API Access Keys'}
+                            </span>
+                            <span className="text-[9px] text-proton-muted font-bold uppercase tracking-tight block mt-0.5">
+                              {language === 'ka'
+                                ? 'სერვერული დაშიფრული ტოკენები გარე ინტეგრაციებისთვის'
+                                : 'Server-generated, SHA-256 hashed credentials'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {user && (
+                            <span className={cn(
+                              "text-[9px] font-black uppercase tracking-wider px-2.5 py-1 rounded-md border",
+                              activeAccessKeysCount >= MAX_ACTIVE_ACCESS_KEYS
+                                ? "text-amber-400 bg-amber-500/10 border-amber-500/20"
+                                : "text-proton-accent bg-proton-accent/10 border-proton-accent/20"
+                            )}>
+                              {activeAccessKeysCount} / {MAX_ACTIVE_ACCESS_KEYS}{' '}
+                              {language === 'ka' ? 'აქტიური' : 'Active'}
+                            </span>
+                          )}
+                          {user && (
+                            <button
+                              type="button"
+                              onClick={loadAccessKeys}
+                              disabled={isLoadingAccessKeys}
+                              aria-label={language === 'ka' ? 'გასაღებების განახლება' : 'Refresh API keys'}
+                              className="p-2 rounded-xl bg-proton-secondary/20 border border-proton-border/50 text-proton-muted hover:text-proton-text transition-all cursor-pointer disabled:opacity-50"
+                            >
+                              <RefreshCw size={13} className={cn(isLoadingAccessKeys && "animate-spin")} />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <p className="text-[10px] text-proton-muted leading-relaxed uppercase font-bold tracking-tight text-left">
-                        {language === 'ka' 
-                          ? 'შექმენით უნიკალური საიდუმლო კოდი სხვადასხვა ხელსაწყოებისა და სერვისების უსაფრთხო კავშირისთვის.' 
-                          : 'Generate a unique secret code to securely connect your website with creative tools.'}
+
+                      <p className="text-[10px] text-proton-muted leading-relaxed font-bold tracking-tight">
+                        {language === 'ka'
+                          ? 'შექმენით სერვერული API გასაღები გარე სერვისებთან ავთენტიფიკაციისთვის. სრული საიდუმლო კოდი ნაჩვენები იქნება მხოლოდ ერთხელ შექმნის მომენტში.'
+                          : 'Create server-managed API access keys for external integrations. Full secret keys are shown only once at creation time and cannot be retrieved again.'}
                       </p>
 
-                      {isGeneratingKey ? (
-                        <div className="space-y-2 py-2">
-                          <div className="w-full h-2 bg-proton-secondary/20 rounded-full overflow-hidden border border-proton-border/30">
-                            <div className="h-full bg-proton-accent transition-all duration-200" style={{ width: `${keyProgress}%` }} />
-                          </div>
-                          <span className="text-[9px] font-mono font-bold text-proton-accent uppercase tracking-widest animate-pulse block text-left">
-                            {language === 'ka' ? `კოდი იქმნება... ${keyProgress}%` : `Generating secure key... ${keyProgress}%`}
+                      {!user ? (
+                        <div className="p-4 bg-proton-bg/60 border border-proton-border/40 rounded-2xl flex items-center gap-3 text-proton-muted">
+                          <Lock size={16} className="text-proton-accent shrink-0" />
+                          <span className="text-xs font-bold">
+                            {language === 'ka'
+                              ? 'API გასაღებების შესაქმნელად და სამართავად გთხოვთ გაიაროთ ავტორიზაცია.'
+                              : 'Sign in with a verified account to generate and manage API access keys.'}
                           </span>
                         </div>
-                      ) : generatedKey ? (
-                        <div className="p-4 bg-proton-bg border border-proton-accent/40 rounded-2xl flex items-center justify-between gap-3 animate-in fade-in duration-300">
-                          <code className="text-xs font-mono font-bold text-proton-accent select-all break-all tracking-wider">{generatedKey}</code>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(generatedKey);
-                              showToast(
-                                language === 'ka' ? 'კოდი წარმატებით დაკოპირდა!' : 'Access key copied to clipboard!',
-                                'success'
-                              );
-                            }}
-                            className="p-2.5 rounded-lg bg-proton-accent/10 border border-proton-accent/20 text-proton-accent hover:bg-proton-accent hover:text-proton-bg transition-all"
-                          >
-                            <Copy size={14} />
-                          </button>
-                        </div>
-                      ) : null}
+                      ) : (
+                        <>
+                          {/* One-time plaintext secret reveal banner */}
+                          {revealedAccessKey && (
+                            <div
+                              role="status"
+                              aria-live="polite"
+                              className="p-4 bg-amber-500/10 border border-amber-500/40 rounded-2xl space-y-3"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-start gap-2.5">
+                                  <AlertTriangle size={16} className="text-amber-400 shrink-0 mt-0.5" />
+                                  <div>
+                                    <p className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                                      {language === 'ka'
+                                        ? `შეინახეთ გასაღები „${revealedAccessKey.label}“ ახლავე`
+                                        : `Copy key "${revealedAccessKey.label}" now`}
+                                    </p>
+                                    <p className="text-[10px] font-semibold text-proton-text/80 mt-0.5 leading-relaxed">
+                                      {language === 'ka'
+                                        ? 'უსაფრთხოების მიზნით ეს გასაღები აღარასდროს გამოჩნდება დახურვის ან გვერდის დატოვების შემდეგ.'
+                                        : 'For security, this secret key will never be shown again once you dismiss this notice or leave this tab.'}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
 
-                      {!isGeneratingKey && (
-                        <div className="text-left">
-                          <button
-                            type="button"
-                            onClick={generateCryptoPasskey}
-                            className="px-4 py-2 bg-proton-accent/10 border border-proton-accent/30 hover:bg-proton-accent hover:text-proton-bg text-proton-accent text-[9px] font-black uppercase tracking-widest rounded-xl transition-all active:scale-95 flex items-center gap-2"
-                          >
-                            <Key size={12} />
-                            {language === 'ka' ? 'კოდის შექმნა' : 'Generate Key'}
-                          </button>
-                        </div>
+                              <div className="p-3 bg-proton-bg border border-proton-accent/40 rounded-xl flex items-center justify-between gap-3">
+                                <code
+                                  data-testid="revealed-access-key"
+                                  className="text-xs font-mono font-bold text-proton-accent select-all break-all tracking-wider"
+                                >
+                                  {revealedAccessKey.plaintextToken}
+                                </code>
+                                <button
+                                  type="button"
+                                  onClick={handleCopyRevealedAccessKey}
+                                  aria-label={language === 'ka' ? 'API გასაღების კოპირება' : 'Copy API access key'}
+                                  className="px-3 py-2 rounded-lg bg-proton-accent/15 border border-proton-accent/30 text-proton-accent hover:bg-proton-accent hover:text-proton-bg transition-all flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer"
+                                >
+                                  {copiedAccessKey ? <Check size={13} /> : <Copy size={13} />}
+                                  {copiedAccessKey
+                                    ? (language === 'ka' ? 'დაკოპირდა' : 'Copied')
+                                    : (language === 'ka' ? 'კოპირება' : 'Copy')}
+                                </button>
+                              </div>
+
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRevealedAccessKey(null);
+                                    setCopiedAccessKey(false);
+                                  }}
+                                  className="px-3.5 py-1.5 rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:bg-proton-secondary/30 text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                                >
+                                  {language === 'ka' ? 'დასრულება / გასაღები შენახულია' : "Done / I've Saved This Key"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Create new API key form */}
+                          <div className="p-4 bg-proton-bg/40 border border-proton-border/40 rounded-2xl space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label
+                                  htmlFor="api-key-label-input"
+                                  className="text-[9px] font-black uppercase tracking-widest text-proton-muted block mb-1.5"
+                                >
+                                  {language === 'ka' ? 'გასაღების დასახელება' : 'Key Label'}
+                                </label>
+                                <input
+                                  id="api-key-label-input"
+                                  type="text"
+                                  maxLength={64}
+                                  value={keyLabelInput}
+                                  onChange={(e) => setKeyLabelInput(e.target.value)}
+                                  disabled={isCreatingAccessKey || activeAccessKeysCount >= MAX_ACTIVE_ACCESS_KEYS}
+                                  placeholder={language === 'ka' ? 'მაგ: Production Webhook' : 'e.g. Production Integration'}
+                                  className="w-full px-3.5 py-2.5 bg-proton-bg border border-proton-border rounded-xl text-xs font-semibold text-proton-text focus:outline-none focus:border-proton-accent disabled:opacity-50"
+                                />
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor="api-key-expiry-select"
+                                  className="text-[9px] font-black uppercase tracking-widest text-proton-muted block mb-1.5"
+                                >
+                                  {language === 'ka' ? 'მოქმედების ვადა' : 'Expiration'}
+                                </label>
+                                <select
+                                  id="api-key-expiry-select"
+                                  value={keyExpiryDays === null ? 'never' : String(keyExpiryDays)}
+                                  onChange={(e) => {
+                                    const opt = ACCESS_KEY_EXPIRATION_OPTIONS.find((o) => o.value === e.target.value);
+                                    if (opt) setKeyExpiryDays(opt.days);
+                                  }}
+                                  disabled={isCreatingAccessKey || activeAccessKeysCount >= MAX_ACTIVE_ACCESS_KEYS}
+                                  className="w-full px-3.5 py-2.5 bg-proton-bg border border-proton-border rounded-xl text-xs font-semibold text-proton-text focus:outline-none focus:border-proton-accent disabled:opacity-50"
+                                >
+                                  {ACCESS_KEY_EXPIRATION_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {language === 'ka' ? opt.labelKa : opt.labelEn}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            <div>
+                              <span className="text-[9px] font-black uppercase tracking-widest text-proton-muted block mb-2">
+                                {language === 'ka' ? 'წვდომის უფლებები (Scopes)' : 'Access Scopes'}
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                {ACCESS_KEY_SCOPE_OPTIONS.map((scopeOpt) => {
+                                  const isSelected = selectedKeyScopes.includes(scopeOpt.id);
+                                  return (
+                                    <button
+                                      key={scopeOpt.id}
+                                      type="button"
+                                      aria-pressed={isSelected}
+                                      onClick={() => toggleAccessKeyScope(scopeOpt.id)}
+                                      disabled={isCreatingAccessKey || activeAccessKeysCount >= MAX_ACTIVE_ACCESS_KEYS}
+                                      className={cn(
+                                        "px-3 py-1.5 rounded-xl text-[10px] font-bold border transition-all cursor-pointer disabled:opacity-50",
+                                        isSelected
+                                          ? "bg-proton-accent/15 border-proton-accent text-proton-accent"
+                                          : "bg-proton-bg border-proton-border/60 text-proton-muted hover:text-proton-text"
+                                      )}
+                                    >
+                                      {language === 'ka' ? scopeOpt.labelKa : scopeOpt.labelEn}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                              <button
+                                id="btn-create-access-key"
+                                type="button"
+                                onClick={handleCreateAccessKey}
+                                disabled={
+                                  isCreatingAccessKey ||
+                                  !keyLabelInput.trim() ||
+                                  selectedKeyScopes.length === 0 ||
+                                  activeAccessKeysCount >= MAX_ACTIVE_ACCESS_KEYS
+                                }
+                                className="px-4 py-2.5 bg-proton-accent text-proton-bg hover:bg-white text-[10px] font-black uppercase tracking-widest rounded-xl transition-all active:scale-95 flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {isCreatingAccessKey ? (
+                                  <RefreshCw size={13} className="animate-spin" />
+                                ) : (
+                                  <Key size={13} />
+                                )}
+                                {isCreatingAccessKey
+                                  ? (language === 'ka' ? 'იქმნება...' : 'Generating Key...')
+                                  : (language === 'ka' ? 'უსაფრთხოების გასაღების შექმნა' : 'Generate Secure Access Key')}
+                              </button>
+
+                              {activeAccessKeysCount >= MAX_ACTIVE_ACCESS_KEYS && (
+                                <span className="text-[10px] font-bold text-amber-400">
+                                  {language === 'ka'
+                                    ? `მიღწეულია ${MAX_ACTIVE_ACCESS_KEYS} აქტიური გასაღების ლიმიტი`
+                                    : `Limit of ${MAX_ACTIVE_ACCESS_KEYS} active keys reached`}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Existing Keys List */}
+                          <div className="space-y-2.5">
+                            {accessKeysError ? (
+                              <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-2xl flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2 text-red-400 text-xs font-bold">
+                                  <AlertCircle size={15} className="shrink-0" />
+                                  <span>{accessKeysError}</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={loadAccessKeys}
+                                  className="px-3 py-1.5 rounded-lg bg-red-500/20 text-red-300 text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                                >
+                                  {language === 'ka' ? 'თავიდან' : 'Retry'}
+                                </button>
+                              </div>
+                            ) : isLoadingAccessKeys && accessKeys.length === 0 ? (
+                              <div className="p-4 bg-proton-bg/30 border border-proton-border/30 rounded-2xl flex items-center gap-2.5 text-xs text-proton-muted font-bold">
+                                <RefreshCw size={14} className="animate-spin text-proton-accent" />
+                                <span>{language === 'ka' ? 'იტვირთება API გასაღებები...' : 'Loading API access keys...'}</span>
+                              </div>
+                            ) : accessKeys.length === 0 ? (
+                              <div className="p-4 bg-proton-bg/30 border border-proton-border/30 rounded-2xl text-xs text-proton-muted font-semibold">
+                                {language === 'ka'
+                                  ? 'აქტიური ან შენახული API გასაღებები ჯერ არ არის.'
+                                  : 'No API access keys have been created yet.'}
+                              </div>
+                            ) : (
+                              accessKeys.map((keyItem) => {
+                                const isActive = keyItem.status === 'active';
+                                const isRevoked = keyItem.status === 'revoked';
+                                const isConfirmingRevoke = confirmRevokeKeyId === keyItem.keyId;
+                                const isRevokingThis = revokingKeyId === keyItem.keyId;
+
+                                return (
+                                  <div
+                                    key={keyItem.keyId}
+                                    data-testid={`access-key-row-${keyItem.keyId}`}
+                                    className="p-4 bg-proton-bg/50 border border-proton-border/40 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                  >
+                                    <div className="space-y-1.5 min-w-0">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-xs font-black text-proton-text truncate">
+                                          {keyItem.label}
+                                        </span>
+                                        <span className={cn(
+                                          "text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border",
+                                          isActive
+                                            ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
+                                            : isRevoked
+                                            ? "text-red-400 bg-red-500/10 border-red-500/20"
+                                            : "text-amber-400 bg-amber-500/10 border-amber-500/20"
+                                        )}>
+                                          {isActive
+                                            ? (language === 'ka' ? 'აქტიური' : 'Active')
+                                            : isRevoked
+                                            ? (language === 'ka' ? 'გაუქმებული' : 'Revoked')
+                                            : (language === 'ka' ? 'ვადაგასული' : 'Expired')}
+                                        </span>
+                                      </div>
+
+                                      <div className="text-[11px] font-mono text-proton-muted break-all">
+                                        {keyItem.prefix}
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {keyItem.scopes.map((sc) => (
+                                          <span
+                                            key={sc}
+                                            className="px-2 py-0.5 rounded-md bg-proton-secondary/20 border border-proton-border/40 text-[9px] font-mono text-proton-text/80"
+                                          >
+                                            {sc}
+                                          </span>
+                                        ))}
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-proton-muted font-medium">
+                                        <span>
+                                          {language === 'ka' ? 'შექმნილია:' : 'Created:'} {formatAccessKeyDate(keyItem.createdAt)}
+                                        </span>
+                                        <span>
+                                          {language === 'ka' ? 'ვადა:' : 'Expires:'}{' '}
+                                          {keyItem.expiresAt === null
+                                            ? (language === 'ka' ? 'უვადო' : 'Never')
+                                            : formatAccessKeyDate(keyItem.expiresAt)}
+                                        </span>
+                                        <span>
+                                          {language === 'ka' ? 'ბოლო გამოყენება:' : 'Last used:'} {formatAccessKeyDate(keyItem.lastUsedAt)}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    {isActive && (
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        {isConfirmingRevoke ? (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleConfirmRevokeAccessKey(keyItem.keyId)}
+                                              disabled={isRevokingThis}
+                                              className="px-3 py-1.5 rounded-xl bg-red-500 text-white hover:bg-red-600 text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                                            >
+                                              {isRevokingThis
+                                                ? (language === 'ka' ? 'უქმდება...' : 'Revoking...')
+                                                : (language === 'ka' ? 'დადასტურება' : 'Confirm Revoke')}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setConfirmRevokeKeyId(null)}
+                                              disabled={isRevokingThis}
+                                              className="px-3 py-1.5 rounded-xl bg-proton-secondary/20 border border-proton-border text-proton-muted hover:text-proton-text text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                                            >
+                                              {language === 'ka' ? 'გაუქმება' : 'Cancel'}
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => setConfirmRevokeKeyId(keyItem.keyId)}
+                                            aria-label={language === 'ka' ? `გასაღების გაუქმება: ${keyItem.label}` : `Revoke key ${keyItem.label}`}
+                                            className="px-3 py-1.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500 hover:text-white text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer"
+                                          >
+                                            <Trash2 size={12} />
+                                            {language === 'ka' ? 'გაუქმება' : 'Revoke'}
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        </>
                       )}
                     </div>
 

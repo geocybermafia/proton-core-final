@@ -87,6 +87,21 @@ async function buildSettingsHarnessBundle(): Promise<string> {
           }
           export async function executeSecureTransaction() { return { success: true }; }
           export async function markMarketConversationReadCall() { return { success: true }; }
+          export async function listAccessKeysCall() {
+            return window.__TEST_MOCKS__.listAccessKeysCall
+              ? window.__TEST_MOCKS__.listAccessKeysCall()
+              : { keys: [] };
+          }
+          export async function createAccessKeyCall(params) {
+            return window.__TEST_MOCKS__.createAccessKeyCall
+              ? window.__TEST_MOCKS__.createAccessKeyCall(params)
+              : { success: true, key: {}, plaintextToken: '' };
+          }
+          export async function revokeAccessKeyCall(params) {
+            return window.__TEST_MOCKS__.revokeAccessKeyCall
+              ? window.__TEST_MOCKS__.revokeAccessKeyCall(params)
+              : { success: true, keyId: params.keyId, revokedAt: Date.now() };
+          }
         `,
         loader: 'js',
       }));

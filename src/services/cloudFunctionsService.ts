@@ -35,7 +35,7 @@ export async function executeSecureTransaction(params: SecureTransactionParams):
 
 export interface VerifyStepUpPinParams {
   pin: string;
-  scope?: 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'generalStepUp';
+  scope?: 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'manageAccessKeys' | 'generalStepUp';
 }
 
 export interface VerifyStepUpPinResponse {
@@ -155,4 +155,85 @@ export async function markMarketConversationReadCall(
   return result.data;
 }
 
+export type AccessKeyScope = 'read:profile' | 'read:analytics' | 'read:listings' | 'ai:generate';
+export type AccessKeyStatus = 'active' | 'expired' | 'revoked';
 
+export interface AccessKeyMetadata {
+  keyId: string;
+  label: string;
+  prefix: string;
+  scopes: AccessKeyScope[];
+  createdAt: number;
+  expiresAt: number | null;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+  status: AccessKeyStatus;
+}
+
+export interface CreateAccessKeyParams {
+  label: string;
+  expiresInDays?: 7 | 30 | 90 | 365 | null;
+  scopes?: AccessKeyScope[];
+  grantId?: string;
+}
+
+export interface CreateAccessKeyResponse {
+  success: boolean;
+  key: AccessKeyMetadata;
+  plaintextToken: string;
+}
+
+export interface ListAccessKeysResponse {
+  keys: AccessKeyMetadata[];
+}
+
+export interface RevokeAccessKeyParams {
+  keyId: string;
+  grantId?: string;
+}
+
+export interface RevokeAccessKeyResponse {
+  success: boolean;
+  keyId: string;
+  revokedAt: number;
+  alreadyRevoked?: boolean;
+}
+
+/**
+ * Creates a server-generated API access key and returns the plaintext token once.
+ */
+export async function createAccessKeyCall(params: CreateAccessKeyParams): Promise<CreateAccessKeyResponse> {
+  const callable = httpsCallable<CreateAccessKeyParams, CreateAccessKeyResponse>(
+    functions,
+    'createAccessKey'
+  );
+
+  const result = await callable(params);
+  return result.data;
+}
+
+/**
+ * Lists non-secret metadata for the authenticated user's API access keys.
+ */
+export async function listAccessKeysCall(): Promise<ListAccessKeysResponse> {
+  const callable = httpsCallable<void, ListAccessKeysResponse>(
+    functions,
+    'listAccessKeys'
+  );
+
+  const result = await callable();
+  return result.data;
+}
+
+/**
+ * Atomically revokes an API access key owned by the authenticated user.
+ */
+export async function revokeAccessKeyCall(params: RevokeAccessKeyParams): Promise<RevokeAccessKeyResponse> {
+  const callable = httpsCallable<RevokeAccessKeyParams, RevokeAccessKeyResponse>(
+    functions,
+    'revokeAccessKey'
+  );
+
+  const result = await callable(params);
+  return result.data;
+}

@@ -36,6 +36,14 @@ import { inferListingType, normalizeExplicitListingType } from "./lib/listingCla
 import { MAX_LISTING_PHOTOS, resolveListingPrimaryAndGalleryImages } from "./lib/listingPhotos.js";
 import { validateAndNormalizeListingPrice } from "./lib/listingPricing.js";
 import { resolveCanonicalOrigin, resolveLegacyPublicRedirect } from "./lib/seo.js";
+import {
+  classifyBearerToken,
+  createApiKeyAuthMiddleware,
+  verifyProtonApiKeyToken,
+  type CreateApiKeyAuthMiddlewareOptions
+} from "./lib/apiKeyAuth.js";
+
+export { createApiKeyAuthMiddleware, verifyProtonApiKeyToken, classifyBearerToken };
 
 // Lazy dynamic initialization of Firebase Admin for server-side token authentication
 const _adminAuthMap = new Map<string, any>();
@@ -221,6 +229,16 @@ async function verifyBearerTokenFromRequest(
     }
   }
 
+  const tokenKind = classifyBearerToken(idToken);
+  if (tokenKind === 'api_key') {
+    return {
+      error: "Unauthorized: This endpoint requires a Firebase ID token rather than a PROTON API access key",
+      status: 401,
+      code: "auth/invalid-id-token",
+      reason: "API access keys are not accepted on interactive Firebase routes."
+    };
+  }
+
   const tokenParts = idToken.split(".");
   if (tokenParts.length !== 3) {
     return {
@@ -295,6 +313,17 @@ export interface CreateApiAppOptions {
 export function createApiApp(options?: CreateApiAppOptions): express.Express {
   const app = express();
   const analyticsService = options?.analyticsService || new MarketAnalyticsService();
+  const resolveFirestore = options?.getAdminFirestore || getAdminFirestoreInstance;
+
+  // Reusable API-key auth middleware factory for future external integration endpoints.
+  // Existing interactive routes continue to enforce Firebase ID token authentication exclusively.
+  app.locals.createApiKeyAuth = (
+    overrideOptions?: Partial<Omit<CreateApiKeyAuthMiddlewareOptions, 'getFirestore'>>
+  ) =>
+    createApiKeyAuthMiddleware({
+      getFirestore: resolveFirestore,
+      ...overrideOptions,
+    });
 
   // Set trust proxy to trust the proxy headers in front of Cloud Run and Vercel Edge
   app.set("trust proxy", 1);

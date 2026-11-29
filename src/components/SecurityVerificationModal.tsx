@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { SecurityPinMeta } from '../lib/securityUtils';
 import { verifyStepUpPinCall } from '../services/cloudFunctionsService';
 
-export type SecurityModalScope = 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'generalStepUp';
+export type SecurityModalScope = 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'manageAccessKeys' | 'generalStepUp';
 
 export interface SecurityVerificationModalProps {
   isOpen: boolean;

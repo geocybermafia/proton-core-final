@@ -214,6 +214,12 @@ service cloud.firestore {
       match /security/{docId} {
         allow read, write: if false; // Admin SDK only
       }
+      // API Access Keys: Non-secret metadata only (owner read-only, server Admin SDK writes only)
+      match /accessKeys/{keyId} {
+        allow get: if isOwner(userId) && isValidId(keyId);
+        allow list: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
     }
 
     match /profiles/{userId} {
@@ -693,6 +699,13 @@ service cloud.firestore {
 
     match /analytics_verified_markers/{markerId} {
       allow read, write: if false; // Strictly server Admin SDK only; verified idempotency markers
+    }
+
+    // ======================================================
+    // 12. SERVER-ONLY API ACCESS KEY HASH LOOKUP
+    // ======================================================
+    match /access_key_hashes/{hash} {
+      allow read, write: if false; // Strictly server Admin SDK only; stores SHA-256 hash lookup
     }
   }
 }

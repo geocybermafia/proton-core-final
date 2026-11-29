@@ -200,12 +200,13 @@ export const processSecureTransaction = onCall<SecureTransactionRequest>(async (
 // ZERO-TRUST STEP-UP VERIFICATION & PIN FUNCTIONS
 // =======================================================
 
-export type StepUpScope = 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'generalStepUp';
+export type StepUpScope = 'updateSecurityPin' | 'resetUserWorkspace' | 'changeEmail' | 'manageAccessKeys' | 'generalStepUp';
 
 const ALLOWED_STEP_UP_SCOPES: readonly StepUpScope[] = [
   'updateSecurityPin',
   'resetUserWorkspace',
   'changeEmail',
+  'manageAccessKeys',
   'generalStepUp',
 ];
 
@@ -610,7 +611,28 @@ export async function handleResetUserWorkspace(
     assertRecentFirebaseReauth(request.auth, now);
   }
 
-  // Server-side batch deletion of all user workspace subcollections (including projects)
+  // Server-side batch deletion of all user workspace subcollections (including projects & accessKeys)
+  const accessKeysSnap = await userRef.collection('accessKeys').get();
+  if (!accessKeysSnap.empty) {
+    for (const keyDoc of accessKeysSnap.docs) {
+      const keyId = keyDoc.id;
+      const hashMapRef = userRef.collection('security').doc(`keyHash_${keyId}`);
+      const hashMapSnap = await hashMapRef.get();
+      const tokenHash = hashMapSnap.exists ? hashMapSnap.data()?.hash : null;
+      const batch = deps.firestore.batch();
+      batch.delete(keyDoc.ref);
+      if (hashMapSnap.exists) {
+        batch.delete(hashMapRef);
+      }
+      if (typeof tokenHash === 'string' && tokenHash.length > 0) {
+        batch.delete(deps.firestore.collection('access_key_hashes').doc(tokenHash));
+      }
+      await batch.commit();
+    }
+    const indexRef = userRef.collection('security').doc('accessKeysIndex');
+    await indexRef.set({ activeCount: 0, updatedAt: now }, { merge: true });
+  }
+
   const subcollections = ['workflows', 'personas', 'chatHistory', 'tasks', 'projects', 'customAvatars'];
 
   for (const sub of subcollections) {
@@ -785,6 +807,416 @@ export async function handleUpdateUserEmail(
  */
 export const updateUserEmail = onCall<UpdateUserEmailRequest, Promise<UpdateUserEmailResponse>>(async (request) => {
   return handleUpdateUserEmail(request, defaultPinDeps);
+});
+
+// =======================================================
+// SERVER-MANAGED API ACCESS KEYS (ZERO-TRUST LIFECYCLE)
+// =======================================================
+
+export const MAX_ACTIVE_ACCESS_KEYS = 5;
+
+export const ALLOWED_ACCESS_KEY_SCOPES = [
+  'read:profile',
+  'read:analytics',
+  'read:listings',
+  'ai:generate',
+] as const;
+
+export type AccessKeyScope = (typeof ALLOWED_ACCESS_KEY_SCOPES)[number];
+
+export const ALLOWED_EXPIRATION_DAYS = [7, 30, 90, 365] as const;
+
+export interface AccessKeyMetadataRecord {
+  keyId: string;
+  label: string;
+  prefix: string;
+  scopes: AccessKeyScope[];
+  createdAt: number;
+  expiresAt: number | null;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+  status: 'active' | 'expired' | 'revoked';
+}
+
+export interface CreateAccessKeyRequest {
+  label: string;
+  expiresInDays?: number | null;
+  scopes?: string[];
+  grantId?: string;
+}
+
+export interface CreateAccessKeyResponse {
+  success: boolean;
+  key: AccessKeyMetadataRecord;
+  plaintextToken: string;
+}
+
+export interface ListAccessKeysResponse {
+  keys: AccessKeyMetadataRecord[];
+}
+
+export interface RevokeAccessKeyRequest {
+  keyId: string;
+  grantId?: string;
+}
+
+export interface RevokeAccessKeyResponse {
+  success: boolean;
+  keyId: string;
+  revokedAt: number;
+  alreadyRevoked?: boolean;
+}
+
+export interface AccessKeyDependencies {
+  firestore: any;
+  nowMs?: () => number;
+  randomBytes?: (size: number) => Buffer;
+}
+
+const defaultAccessKeyDeps: AccessKeyDependencies = {
+  firestore: db,
+  nowMs: () => Date.now(),
+  randomBytes: (size: number) => crypto.randomBytes(size),
+};
+
+function computeAccessKeyStatus(
+  record: { revokedAt?: number | null; expiresAt?: number | null },
+  now: number
+): 'active' | 'expired' | 'revoked' {
+  if (typeof record.revokedAt === 'number' && record.revokedAt > 0) {
+    return 'revoked';
+  }
+  if (typeof record.expiresAt === 'number' && record.expiresAt <= now) {
+    return 'expired';
+  }
+  return 'active';
+}
+
+function sanitizeAccessKeyMetadata(
+  raw: Record<string, any>,
+  now: number
+): AccessKeyMetadataRecord {
+  const scopes = Array.isArray(raw.scopes)
+    ? raw.scopes.filter((s): s is AccessKeyScope => (ALLOWED_ACCESS_KEY_SCOPES as readonly string[]).includes(s))
+    : ['read:profile' as AccessKeyScope];
+
+  const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : now;
+  const expiresAt = typeof raw.expiresAt === 'number' ? raw.expiresAt : null;
+  const lastUsedAt = typeof raw.lastUsedAt === 'number' ? raw.lastUsedAt : null;
+  const revokedAt = typeof raw.revokedAt === 'number' ? raw.revokedAt : null;
+
+  return {
+    keyId: String(raw.keyId || ''),
+    label: String(raw.label || ''),
+    prefix: String(raw.prefix || ''),
+    scopes,
+    createdAt,
+    expiresAt,
+    lastUsedAt,
+    revokedAt,
+    status: computeAccessKeyStatus({ revokedAt, expiresAt }, now),
+  };
+}
+
+function hashAccessKeyToken(plaintextToken: string): string {
+  return crypto.createHash('sha256').update(plaintextToken, 'utf8').digest('hex');
+}
+
+function validateGrantInsideTransaction(
+  grantSnap: any,
+  uid: string,
+  expectedScope: StepUpScope,
+  now: number
+): void {
+  if (!grantSnap.exists) {
+    throw new HttpsError("permission-denied", "Invalid or expired step-up authorization grant.");
+  }
+  const grant = grantSnap.data()!;
+  if (
+    grant.consumed ||
+    grant.uid !== uid ||
+    grant.expiresAt <= now ||
+    grant.scope !== expectedScope
+  ) {
+    throw new HttpsError("permission-denied", "Step-up grant is expired, consumed, or invalid for this scope.");
+  }
+}
+
+export async function handleCreateAccessKey(
+  request: { auth?: { uid: string; token?: Record<string, any> } | null; data?: CreateAccessKeyRequest },
+  deps: AccessKeyDependencies = defaultAccessKeyDeps
+): Promise<CreateAccessKeyResponse> {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError("unauthenticated", "Authentication required to create an API access key.");
+  }
+
+  const uid = request.auth.uid;
+  const now = deps.nowMs ? deps.nowMs() : Date.now();
+  const genBytes = deps.randomBytes || ((size: number) => crypto.randomBytes(size));
+
+  // 1. Validate label
+  const rawLabel = request.data?.label;
+  if (typeof rawLabel !== 'string') {
+    throw new HttpsError("invalid-argument", "Access key label is required.");
+  }
+  const label = rawLabel.trim();
+  if (label.length < 1 || label.length > 64) {
+    throw new HttpsError("invalid-argument", "Access key label must be between 1 and 64 characters.");
+  }
+
+  // 2. Validate expiration
+  let expiresAt: number | null = null;
+  const rawExpires = request.data?.expiresInDays;
+  if (rawExpires === undefined) {
+    expiresAt = now + 90 * 24 * 60 * 60 * 1000;
+  } else if (rawExpires === null) {
+    expiresAt = null;
+  } else if (
+    typeof rawExpires === 'number' &&
+    Number.isInteger(rawExpires) &&
+    (ALLOWED_EXPIRATION_DAYS as readonly number[]).includes(rawExpires)
+  ) {
+    expiresAt = now + rawExpires * 24 * 60 * 60 * 1000;
+  } else {
+    throw new HttpsError(
+      "invalid-argument",
+      "expiresInDays must be null or one of 7, 30, 90, or 365 days."
+    );
+  }
+
+  // 3. Validate scopes
+  let scopes: AccessKeyScope[] = ['read:profile'];
+  if (request.data?.scopes !== undefined) {
+    if (!Array.isArray(request.data.scopes) || request.data.scopes.length === 0) {
+      throw new HttpsError("invalid-argument", "scopes must be a non-empty array of valid access scopes.");
+    }
+    const deduped = Array.from(new Set(request.data.scopes));
+    for (const s of deduped) {
+      if (typeof s !== 'string' || !(ALLOWED_ACCESS_KEY_SCOPES as readonly string[]).includes(s)) {
+        throw new HttpsError("invalid-argument", `Invalid access key scope requested.`);
+      }
+    }
+    scopes = deduped as AccessKeyScope[];
+  }
+
+  const grantId = request.data?.grantId;
+  const userRef = deps.firestore.collection('users').doc(uid);
+  const accessKeysCol = userRef.collection('accessKeys');
+  const indexRef = userRef.collection('security').doc('accessKeysIndex');
+
+  // 4. Generate cryptographically secure token using Node crypto.randomBytes (no Math.random, no modulo bias)
+  const keyId = genBytes(8).toString('hex'); // 16 hex chars, matches ^[a-zA-Z0-9_-]+$
+  const secret = genBytes(32).toString('base64url'); // 256-bit uniform URL-safe entropy (43 chars)
+  const plaintextToken = `proton_sk_${keyId}_${secret}`;
+  const prefix = `proton_sk_${keyId}_${secret.slice(0, 4)}••••••••`;
+  const tokenHash = hashAccessKeyToken(plaintextToken);
+
+  const accessKeyRef = accessKeysCol.doc(keyId);
+  const keyHashMapRef = userRef.collection('security').doc(`keyHash_${keyId}`);
+  const hashLookupRef = deps.firestore.collection('access_key_hashes').doc(tokenHash);
+
+  const storedMetadata = {
+    keyId,
+    label,
+    prefix,
+    scopes,
+    createdAt: now,
+    expiresAt,
+    lastUsedAt: null as number | null,
+    revokedAt: null as number | null,
+  };
+
+  await deps.firestore.runTransaction(async (tx: any) => {
+    // All reads must precede writes inside Firestore transactions
+    const userSnap = await tx.get(userRef);
+    const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+    const pinActive = isUserPinActive(userData);
+
+    let grantRef: any = null;
+    if (pinActive) {
+      if (!grantId || typeof grantId !== 'string') {
+        throw new HttpsError(
+          "permission-denied",
+          "STEP_UP_REQUIRED: Step-up verification required to create an API access key."
+        );
+      }
+      grantRef = userRef.collection('security').doc(`grant_${grantId}`);
+      const grantSnap = await tx.get(grantRef);
+      validateGrantInsideTransaction(grantSnap, uid, 'manageAccessKeys', now);
+    }
+
+    // Read lock document + existing keys atomically to prevent concurrent bypass of the 5-key cap
+    await tx.get(indexRef);
+    const existingSnap = await tx.get(accessKeysCol);
+    const activeCount = (existingSnap?.docs || []).reduce((count: number, docSnap: any) => {
+      const data = typeof docSnap.data === 'function' ? docSnap.data() : docSnap;
+      return computeAccessKeyStatus(data || {}, now) === 'active' ? count + 1 : count;
+    }, 0);
+
+    if (activeCount >= MAX_ACTIVE_ACCESS_KEYS) {
+      throw new HttpsError(
+        "resource-exhausted",
+        `Maximum of ${MAX_ACTIVE_ACCESS_KEYS} active API access keys reached. Revoke an existing key before creating a new one.`
+      );
+    }
+
+    // Write non-secret metadata to user-readable subcollection
+    tx.set(accessKeyRef, storedMetadata);
+    // Write hash reference to server-only user security subcollection (never client-readable)
+    tx.set(keyHashMapRef, {
+      uid,
+      keyId,
+      hash: tokenHash,
+      createdAt: now,
+    });
+    // Write lookup record keyed strictly by SHA-256 hash in server-only root collection
+    tx.set(hashLookupRef, {
+      uid,
+      keyId,
+      scopes,
+      createdAt: now,
+      expiresAt,
+      revokedAt: null,
+      lastUsedAt: null,
+    });
+    tx.set(indexRef, {
+      activeCount: activeCount + 1,
+      updatedAt: now,
+    }, { merge: true });
+
+    if (pinActive && grantRef) {
+      tx.update(grantRef, { consumed: true, consumedAt: now });
+    }
+  });
+
+  return {
+    success: true,
+    key: sanitizeAccessKeyMetadata(storedMetadata, now),
+    plaintextToken,
+  };
+}
+
+export const createAccessKey = onCall<CreateAccessKeyRequest, Promise<CreateAccessKeyResponse>>(async (request) => {
+  return handleCreateAccessKey(request, defaultAccessKeyDeps);
+});
+
+export async function handleListAccessKeys(
+  request: { auth?: { uid: string; token?: Record<string, any> } | null },
+  deps: AccessKeyDependencies = defaultAccessKeyDeps
+): Promise<ListAccessKeysResponse> {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError("unauthenticated", "Authentication required to list API access keys.");
+  }
+
+  const uid = request.auth.uid;
+  const now = deps.nowMs ? deps.nowMs() : Date.now();
+  const accessKeysSnap = await deps.firestore
+    .collection('users')
+    .doc(uid)
+    .collection('accessKeys')
+    .get();
+
+  const keys: AccessKeyMetadataRecord[] = (accessKeysSnap?.docs || [])
+    .map((d: any) => {
+      const raw = typeof d.data === 'function' ? d.data() : d;
+      return sanitizeAccessKeyMetadata({ ...raw, keyId: raw?.keyId || d.id }, now);
+    })
+    .sort((a: AccessKeyMetadataRecord, b: AccessKeyMetadataRecord) => b.createdAt - a.createdAt);
+
+  return { keys };
+}
+
+export const listAccessKeys = onCall<void, Promise<ListAccessKeysResponse>>(async (request) => {
+  return handleListAccessKeys(request, defaultAccessKeyDeps);
+});
+
+export async function handleRevokeAccessKey(
+  request: { auth?: { uid: string; token?: Record<string, any> } | null; data?: RevokeAccessKeyRequest },
+  deps: AccessKeyDependencies = defaultAccessKeyDeps
+): Promise<RevokeAccessKeyResponse> {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError("unauthenticated", "Authentication required to revoke an API access key.");
+  }
+
+  const uid = request.auth.uid;
+  const rawKeyId = request.data?.keyId;
+  if (typeof rawKeyId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(rawKeyId.trim())) {
+    throw new HttpsError("invalid-argument", "A valid access key ID is required.");
+  }
+  const keyId = rawKeyId.trim();
+  const grantId = request.data?.grantId;
+  const now = deps.nowMs ? deps.nowMs() : Date.now();
+
+  const userRef = deps.firestore.collection('users').doc(uid);
+  const accessKeyRef = userRef.collection('accessKeys').doc(keyId);
+  const keyHashMapRef = userRef.collection('security').doc(`keyHash_${keyId}`);
+  const indexRef = userRef.collection('security').doc('accessKeysIndex');
+
+  let resultRevokedAt = now;
+  let alreadyRevoked = false;
+
+  await deps.firestore.runTransaction(async (tx: any) => {
+    const userSnap = await tx.get(userRef);
+    const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+    const pinActive = isUserPinActive(userData);
+
+    let grantRef: any = null;
+    if (pinActive) {
+      if (!grantId || typeof grantId !== 'string') {
+        throw new HttpsError(
+          "permission-denied",
+          "STEP_UP_REQUIRED: Step-up verification required to revoke an API access key."
+        );
+      }
+      grantRef = userRef.collection('security').doc(`grant_${grantId}`);
+      const grantSnap = await tx.get(grantRef);
+      validateGrantInsideTransaction(grantSnap, uid, 'manageAccessKeys', now);
+    }
+
+    const accessKeySnap = await tx.get(accessKeyRef);
+    if (!accessKeySnap.exists) {
+      throw new HttpsError("not-found", "Access key not found.");
+    }
+
+    const keyData = accessKeySnap.data() || {};
+    const keyHashMapSnap = await tx.get(keyHashMapRef);
+    const tokenHash = keyHashMapSnap.exists ? keyHashMapSnap.data()?.hash : null;
+    const hashLookupRef = typeof tokenHash === 'string' && tokenHash.length > 0
+      ? deps.firestore.collection('access_key_hashes').doc(tokenHash)
+      : null;
+    const hashLookupSnap = hashLookupRef ? await tx.get(hashLookupRef) : null;
+    await tx.get(indexRef);
+
+    if (typeof keyData.revokedAt === 'number' && keyData.revokedAt > 0) {
+      resultRevokedAt = keyData.revokedAt;
+      alreadyRevoked = true;
+      if (pinActive && grantRef) {
+        tx.update(grantRef, { consumed: true, consumedAt: now });
+      }
+      return;
+    }
+
+    tx.update(accessKeyRef, { revokedAt: now });
+    if (hashLookupRef && hashLookupSnap?.exists) {
+      tx.update(hashLookupRef, { revokedAt: now });
+    }
+    tx.set(indexRef, { updatedAt: now }, { merge: true });
+
+    if (pinActive && grantRef) {
+      tx.update(grantRef, { consumed: true, consumedAt: now });
+    }
+  });
+
+  return {
+    success: true,
+    keyId,
+    revokedAt: resultRevokedAt,
+    ...(alreadyRevoked ? { alreadyRevoked: true } : {}),
+  };
+}
+
+export const revokeAccessKey = onCall<RevokeAccessKeyRequest, Promise<RevokeAccessKeyResponse>>(async (request) => {
+  return handleRevokeAccessKey(request, defaultAccessKeyDeps);
 });
 
 /**
