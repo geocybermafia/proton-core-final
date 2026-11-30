@@ -5,6 +5,7 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
+  const [volume, setVolumeState] = useState(0.85);
 
   // Keep a mapping of index -> HTMLVideoElement
   const videoRefs = useRef<{ [key: number]: HTMLVideoElement | null }>({});
@@ -16,12 +17,14 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
   // Safely register video element references
   const registerVideoRef = useCallback((index: number, el: HTMLVideoElement | null) => {
     if (el) {
+      el.muted = isMuted;
+      el.volume = volume;
       videoRefs.current[index] = el;
     } else {
       delete videoRefs.current[index];
       delete playPromises.current[index];
     }
-  }, []);
+  }, [isMuted, volume]);
 
   const safePlay = useCallback(async (video: HTMLVideoElement, idx: number) => {
     try {
@@ -95,17 +98,34 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
   }, [currentIndex, containerRef, safePause, safePlay]);
 
   const toggleMute = useCallback(() => {
-    setIsMuted(prev => !prev);
-  }, []);
+    setIsMuted(prev => {
+      const nextMuted = !prev;
+      if (!nextMuted && volume === 0) {
+        setVolumeState(0.75);
+      }
+      return nextMuted;
+    });
+  }, [volume]);
 
-  // Sync mute state changes to all video elements dynamically
+  const setVideoVolume = useCallback((nextVolume: number) => {
+    const clamped = Math.min(1, Math.max(0, Number.isFinite(nextVolume) ? nextVolume : 0.85));
+    setVolumeState(clamped);
+    if (clamped === 0) {
+      setIsMuted(true);
+    } else if (isMuted) {
+      setIsMuted(false);
+    }
+  }, [isMuted]);
+
+  // Sync mute and volume state changes to all video elements dynamically
   useEffect(() => {
     Object.values(videoRefs.current).forEach(video => {
       if (video) {
         video.muted = isMuted;
+        video.volume = volume;
       }
     });
-  }, [isMuted]);
+  }, [isMuted, volume]);
 
   // Manage active index playback, pause inactive ones, and handle play-pause promise collisions safely
   useEffect(() => {
@@ -201,6 +221,8 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
     setIsPlaying,
     isMuted,
     setIsMuted,
+    volume,
+    setVideoVolume,
     videoRefs,
     registerVideoRef,
     togglePlay,

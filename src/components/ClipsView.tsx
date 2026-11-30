@@ -389,6 +389,9 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     currentIndex,
     isPlaying,
     isMuted,
+    volume,
+    setVideoVolume,
+    videoRefs,
     togglePlay,
     toggleMute,
     registerVideoRef,
@@ -397,8 +400,29 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     setIsPlaying
   } = useClipPlayback(filteredClips, containerRef);
 
+  const fullscreenTogglesRef = useRef<{ [idx: number]: (() => void) | null }>({});
+  const soundOverlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerSoundOverlay = useCallback((muted: boolean) => {
+    setSoundOverlay({ visible: true, muted });
+    if (soundOverlayTimerRef.current) {
+      clearTimeout(soundOverlayTimerRef.current);
+    }
+    soundOverlayTimerRef.current = setTimeout(() => {
+      setSoundOverlay({ visible: false, muted });
+    }, 1100);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (soundOverlayTimerRef.current) {
+        clearTimeout(soundOverlayTimerRef.current);
+      }
+    };
+  }, []);
+
   // Scroll to index helper
-  const scrollToIndex = (idx: number) => {
+  const scrollToIndex = useCallback((idx: number) => {
     if (containerRef.current) {
       containerRef.current.scrollTo({
         top: idx * containerRef.current.clientHeight,
@@ -407,7 +431,84 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       setCurrentIndex(idx);
       setIsPlaying(true);
     }
-  };
+  }, [setCurrentIndex, setIsPlaying]);
+
+  // Desktop Keyboard Playback & Navigation Shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (filteredClips.length === 0) return;
+      const anyModalOpen =
+        isCommentsOpen ||
+        isCreateOpen ||
+        showAutoFixDialog ||
+        Boolean(taggingClip) ||
+        Boolean(checkoutClip) ||
+        showFeaturesModal ||
+        showAuthModalPrompt ||
+        Boolean(clipToDelete);
+      if (anyModalOpen) return;
+
+      const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+      const isEditable =
+        activeTag === 'input' ||
+        activeTag === 'textarea' ||
+        activeTag === 'select' ||
+        (document.activeElement as HTMLElement | null)?.isContentEditable;
+      if (isEditable) return;
+
+      if (e.code === 'Space' || e.key === 'k' || e.key === 'K') {
+        e.preventDefault();
+        togglePlay(currentIndex);
+      } else if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        const nextMuted = !isMuted;
+        toggleMute();
+        triggerSoundOverlay(nextMuted);
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        fullscreenTogglesRef.current[currentIndex]?.();
+      } else if (e.key === 'ArrowDown' || e.key === 'j' || e.key === 'J') {
+        e.preventDefault();
+        if (currentIndex < filteredClips.length - 1) {
+          scrollToIndex(currentIndex + 1);
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (currentIndex > 0) {
+          scrollToIndex(currentIndex - 1);
+        }
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const video = videoRefs.current[currentIndex];
+        const activeClip = filteredClips[currentIndex];
+        if (!video || !activeClip || !Number.isFinite(video.duration)) return;
+        e.preventDefault();
+        const start = Math.max(0, activeClip.trimStart || 0);
+        const end = Math.min(video.duration, activeClip.trimEnd || video.duration);
+        const delta = e.key === 'ArrowLeft' ? -5 : 5;
+        video.currentTime = Math.min(end, Math.max(start, video.currentTime + delta));
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    filteredClips,
+    currentIndex,
+    isMuted,
+    isCommentsOpen,
+    isCreateOpen,
+    showAutoFixDialog,
+    taggingClip,
+    checkoutClip,
+    showFeaturesModal,
+    showAuthModalPrompt,
+    clipToDelete,
+    togglePlay,
+    toggleMute,
+    triggerSoundOverlay,
+    scrollToIndex,
+    videoRefs
+  ]);
 
   // Handle Thumbnail Generation for uploaded/selected video
   useEffect(() => {
@@ -1076,52 +1177,65 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
   };
 
   return (
-    <div className="relative w-full h-full flex-1 bg-zinc-950 flex flex-col items-center justify-center overflow-hidden select-none">
-      
-      {/* TOP HEADER CONTROLS */}
-      <div className="absolute top-2 sm:top-3 left-2.5 sm:left-4 right-2.5 sm:right-4 z-40 flex items-center justify-between pointer-events-none gap-1.5 sm:gap-2">
-        
-        {/* Search / Tag Chips */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto min-w-0 max-w-[58%] xs:max-w-[65%] sm:max-w-none overflow-x-auto custom-scrollbar py-1">
-          <div className="relative flex items-center shrink min-w-0">
-            <Search size={13} className="absolute left-2.5 sm:left-3 text-proton-muted shrink-0" />
+    <div
+      data-testid="clips-view"
+      className="relative w-full h-full flex-1 bg-zinc-950 flex flex-col overflow-hidden select-none"
+    >
+      {/* DEDICATED NON-OVERLAPPING TOP CINEMA BAR */}
+      <header className="shrink-0 w-full z-30 px-3 sm:px-5 py-1.5 sm:py-2 border-b border-white/[0.07] bg-zinc-950/95 backdrop-blur-md flex items-center justify-between gap-2 min-w-0">
+        {/* Search & Active Tag Filter */}
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto scrollbar-none">
+          <div className="relative flex items-center flex-1 max-w-[200px] sm:max-w-[260px] min-w-[110px]">
+            <Search size={14} className="absolute left-3 text-zinc-400 pointer-events-none shrink-0" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={language === 'ka' ? 'ძიება...' : 'Search...'}
-              className="bg-black/60 backdrop-blur-md border border-white/10 rounded-full pl-7 sm:pl-8 pr-6 sm:pr-3 py-1 sm:py-1.5 text-[11px] sm:text-xs text-white placeholder:text-proton-muted focus:border-purple-500/50 outline-none w-24 xs:w-36 sm:w-48 transition-all"
+              placeholder={language === 'ka' ? 'ძიება...' : 'Search clips...'}
+              className="w-full min-h-[38px] bg-white/[0.05] border border-white/[0.09] focus:border-proton-accent/60 rounded-full pl-8 pr-8 py-1.5 text-xs text-white placeholder:text-zinc-400 outline-none transition-colors"
             />
             {searchQuery && (
-              <button onClick={() => setSearchQuery('')} className="absolute right-2 text-gray-400 hover:text-white cursor-pointer" aria-label="Clear search">
-                <X size={12} />
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-1 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X size={13} />
               </button>
             )}
           </div>
 
           {selectedTag && (
-            <div className="flex items-center gap-1 px-2 py-0.5 sm:px-3 sm:py-1 rounded-full bg-purple-600 text-white text-[10px] sm:text-xs font-bold shadow-lg shadow-purple-600/30 shrink-0">
-              <span className="truncate max-w-[70px] xs:max-w-[100px] sm:max-w-none">{selectedTag}</span>
-              <button onClick={() => setSelectedTag(null)} className="hover:text-purple-200 cursor-pointer" aria-label="Clear tag">
-                <X size={11} />
+            <div className="flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-proton-accent/15 border border-proton-accent/40 text-proton-accent text-xs font-medium shrink-0">
+              <span className="truncate max-w-[90px] sm:max-w-[150px]">{selectedTag}</span>
+              <button
+                type="button"
+                onClick={() => setSelectedTag(null)}
+                className="min-w-[26px] min-h-[26px] flex items-center justify-center rounded-full hover:bg-proton-accent/20 cursor-pointer"
+                aria-label="Clear tag"
+              >
+                <X size={12} />
               </button>
             </div>
           )}
         </div>
 
-        {/* Action Controls: Features & Create Clip */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
+        {/* Action Controls: Guide & Create */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
+            type="button"
             onClick={() => setShowFeaturesModal(true)}
-            className="p-1.5 sm:px-3 sm:py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-proton-muted hover:text-white transition-all text-xs font-bold flex items-center gap-1.5 shadow-lg cursor-pointer"
-            title="Clips Info"
+            className="min-w-[44px] min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-zinc-200 hover:text-white transition-colors text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+            title={language === 'ka' ? 'შესაძლებლობები' : 'Clips Guide'}
             aria-label={language === 'ka' ? 'გიდი' : 'Guide'}
           >
-            <HelpCircle size={14} className="text-purple-400 shrink-0" />
+            <HelpCircle size={15} className="text-proton-accent shrink-0" />
             <span className="hidden sm:inline">{language === 'ka' ? 'გიდი' : 'Guide'}</span>
           </button>
 
           <button
+            type="button"
             onClick={() => {
               if (!currentUser) {
                 if (onOpenAuthModal) onOpenAuthModal();
@@ -1129,194 +1243,214 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
               }
               setIsCreateOpen(true);
             }}
-            className="px-2.5 sm:px-3.5 py-1.5 rounded-full bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 hover:opacity-90 text-white text-[11px] sm:text-xs font-black tracking-wide shadow-lg shadow-purple-600/30 flex items-center gap-1 sm:gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0"
+            className="min-w-[44px] min-h-[44px] sm:min-h-[38px] px-3 sm:px-4 rounded-full bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
             aria-label={language === 'ka' ? 'კლიპის შექმნა' : 'Create clip'}
           >
-            <Plus size={14} className="stroke-[3] shrink-0" />
+            <Plus size={15} strokeWidth={2.5} className="shrink-0" />
             <span className="hidden xs:inline">{language === 'ka' ? 'შექმნა' : 'Create'}</span>
           </button>
         </div>
+      </header>
 
-      </div>
-
-      {/* MAIN VERTICAL FEED CONTAINER */}
-      <div 
-        ref={containerRef}
-        onScroll={handleScroll}
-        className="w-full h-full overflow-y-scroll snap-y snap-mandatory scroll-smooth custom-scrollbar flex flex-col items-center justify-start"
-      >
-        {loading ? (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-center my-auto">
-            <div className="p-4 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400">
-              <svg className="animate-spin h-8 w-8 text-purple-400" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-              </svg>
-            </div>
-            <p className="text-xs font-bold text-white uppercase tracking-widest animate-pulse">
-              {language === 'ka' ? 'კლიპები იტვირთება...' : 'Loading Clips Feed...'}
-            </p>
-          </div>
-        ) : filteredClips.length === 0 ? (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-4 text-center p-6 my-auto">
-            <div className="p-5 rounded-3xl bg-white/5 border border-white/10 text-proton-muted">
-              <Video size={40} className="opacity-40" />
-            </div>
-            <div className="space-y-1 max-w-xs">
-              <h3 className="text-base font-bold text-white">
-                {language === 'ka' ? 'კლიპები ვერ მოიძებნა' : 'No Clips Found'}
-              </h3>
-              <p className="text-xs text-proton-muted">
-                {searchQuery || selectedTag 
-                  ? (language === 'ka' ? 'სცადეთ სხვა საძიებო სიტყვა ან მოხსენით ფილტრი.' : 'Try a different keyword or clear active tags.') 
-                  : (language === 'ka' ? 'იყავით პირველი, ვინც ატვირთავს მოკლე ვიდეოს!' : 'Be the first artisan or creator to publish a video reel!')}
+      {/* STAGE FEED VIEWPORT */}
+      <div className="relative flex-1 min-h-0 w-full overflow-hidden">
+        <div
+          id="clips-container"
+          ref={containerRef}
+          onScroll={handleScroll}
+          className="w-full h-full overflow-y-scroll snap-y snap-mandatory scroll-smooth scrollbar-none flex flex-col items-center justify-start"
+        >
+          {loading ? (
+            <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-center my-auto">
+              <div className="p-4 rounded-full bg-white/[0.05] border border-white/[0.1] text-proton-accent">
+                <svg className="animate-spin h-7 w-7" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3.5" />
+                  <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                </svg>
+              </div>
+              <p className="text-xs font-medium text-zinc-300 tracking-wide">
+                {language === 'ka' ? 'კლიპები იტვირთება...' : 'Loading Clips...'}
               </p>
             </div>
-            {(searchQuery || selectedTag) ? (
-              <button
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedTag(null);
+          ) : filteredClips.length === 0 ? (
+            <div className="w-full h-full flex flex-col items-center justify-center gap-4 text-center p-6 my-auto">
+              <div className="p-5 rounded-3xl bg-white/[0.04] border border-white/[0.08] text-zinc-400">
+                <Video size={36} className="opacity-60" />
+              </div>
+              <div className="space-y-1.5 max-w-xs">
+                <h3 className="text-base font-semibold text-white">
+                  {language === 'ka' ? 'კლიპები ვერ მოიძებნა' : 'No Clips Found'}
+                </h3>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  {searchQuery || selectedTag
+                    ? (language === 'ka' ? 'სცადეთ სხვა საძიებო სიტყვა ან მოხსენით ფილტრი.' : 'Try a different keyword or clear active tags.')
+                    : (language === 'ka' ? 'იყავით პირველი, ვინც ატვირთავს მოკლე ვიდეოს!' : 'Be the first creator to publish a video clip.')}
+                </p>
+              </div>
+              {(searchQuery || selectedTag) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedTag(null);
+                  }}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  {language === 'ka' ? 'ფილტრის გასუფთავება' : 'Clear Filters'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!currentUser && onOpenAuthModal) {
+                      onOpenAuthModal();
+                      return;
+                    }
+                    setIsCreateOpen(true);
+                  }}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer"
+                >
+                  <Plus size={16} />
+                  <span>{language === 'ka' ? 'ვიდეოს დამატება' : 'Add First Clip'}</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            filteredClips.map((clip, idx) => (
+              <ClipPlayer
+                key={clip.id}
+                clip={clip}
+                index={idx}
+                currentIndex={currentIndex}
+                totalClips={filteredClips.length}
+                isPlaying={isPlaying}
+                isMuted={isMuted}
+                volume={volume}
+                isBuffering={!!bufferingVideoIds[clip.id]}
+                isMounted={Math.abs(idx - currentIndex) <= 1}
+                activeFilter={activeFilter}
+                showFiltersPanel={showFiltersPanel}
+                soundOverlay={soundOverlay}
+                doubleTapHearts={doubleTapHearts}
+                loadedVideoIds={loadedVideoIds}
+                failedVideoIds={failedVideoIds}
+                dynamicPlaceholderThumbnails={dynamicPlaceholderThumbnails}
+                appliedFixes={appliedFixes}
+                expandedCaptions={expandedCaptions}
+                commentsCount={clip.commentsCount || (localComments[clip.id]?.length || 0)}
+                currentUser={currentUser}
+                hasSellerListings={sellerListings.length > 0}
+                language={language}
+                videoRefCallback={(index, el) => registerVideoRef(index, el)}
+                videoElement={videoRefs.current[idx] || null}
+                getClipVideoUrl={(c, i) => getClipVideoUrl(c, i)}
+                onTogglePlay={(index) => togglePlay(index)}
+                onDoubleTap={(c) => handleDoubleTap(c)}
+                onToggleMute={() => {
+                  const nextMuted = !isMuted;
+                  toggleMute();
+                  triggerSoundOverlay(nextMuted);
                 }}
-                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-all"
-              >
-                {language === 'ka' ? 'ფილტრის გასუფთავება' : 'Clear Filters'}
-              </button>
-            ) : (
-              <button
-                onClick={() => setIsCreateOpen(true)}
-                className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow-lg shadow-purple-600/30 transition-all flex items-center gap-2"
-              >
-                <Plus size={16} />
-                <span>{language === 'ka' ? 'ვიდეოს დამატება' : 'Add First Clip'}</span>
-              </button>
-            )}
-          </div>
-        ) : (
-          filteredClips.map((clip, idx) => (
-            <ClipPlayer
-              key={clip.id}
-              clip={clip}
-              index={idx}
-              currentIndex={currentIndex}
-              totalClips={filteredClips.length}
-              isPlaying={isPlaying}
-              isMuted={isMuted}
-              isBuffering={!!bufferingVideoIds[clip.id]}
-              isMounted={Math.abs(idx - currentIndex) <= 1}
-              activeFilter={activeFilter}
-              showFiltersPanel={showFiltersPanel}
-              soundOverlay={soundOverlay}
-              doubleTapHearts={doubleTapHearts}
-              loadedVideoIds={loadedVideoIds}
-              failedVideoIds={failedVideoIds}
-              dynamicPlaceholderThumbnails={dynamicPlaceholderThumbnails}
-              appliedFixes={appliedFixes}
-              expandedCaptions={expandedCaptions}
-              commentsCount={clip.commentsCount || (localComments[clip.id]?.length || 0)}
-              currentUser={currentUser}
-              hasSellerListings={sellerListings.length > 0}
-              language={language}
-              videoRefCallback={(index, el) => registerVideoRef(index, el)}
-              videoElement={null}
-              getClipVideoUrl={(c, i) => getClipVideoUrl(c, i)}
-              onTogglePlay={(index) => togglePlay(index)}
-              onDoubleTap={(c) => handleDoubleTap(c)}
-              onToggleMute={() => {
-                const nextMuted = !isMuted;
-                toggleMute();
-                setSoundOverlay({ visible: true, muted: nextMuted });
-                setTimeout(() => setSoundOverlay({ visible: false, muted: nextMuted }), 1200);
-              }}
-              onLikeToggle={(c) => handleLike(c)}
-              onOpenComments={() => handleOpenComments(clip)}
-              onShareClip={(c) => handleShareClip(c)}
-              onToggleFiltersPanel={() => setShowFiltersPanel(prev => !prev)}
-              onRunAutoFix={(c) => handleRunAutoFix(c)}
-              onOpenTagging={(c) => {
-                setTaggingClip(c);
-                setTaggingProductId(c.productId || '');
-              }}
-              onDeleteClip={(c) => handleDeleteClip(c)}
-              onOpenCreatorProfile={(id, name, avatar) => {
-                if (onOpenCreatorProfileProp) onOpenCreatorProfileProp(id, name, avatar);
-                setSearchQuery(`@${name}`);
-              }}
-              onHashtagClick={(tag) => setSelectedTag(tag)}
-              onToggleExpandCaption={(id) => setExpandedCaptions(prev => ({ ...prev, [id]: !prev[id] }))}
-              onOpenCheckout={(c) => {
-                setCheckoutClip(c);
-                setCheckoutQuantity(1);
-                setCheckoutSuccessOrder(null);
-                setIsPlaying(false);
-              }}
-              onVideoMetadataLoad={async (id, e) => {
-                const videoEl = e.currentTarget;
-                if (!clip.thumbnailUrl && !dynamicPlaceholderThumbnails[id]) {
-                  try {
-                    const thumb = await generateThumbnailFromVideoUrl(videoEl.src);
-                    setDynamicPlaceholderThumbnails(prev => ({ ...prev, [id]: thumb }));
-                  } catch {}
-                }
-              }}
-              onVideoPlayStateChange={(playing) => setIsPlaying(playing)}
-              onVideoBufferingStateChange={(buffering) => {
-                setBufferingVideoIds(prev => {
-                  if (prev[clip.id] === buffering) return prev;
-                  return { ...prev, [clip.id]: buffering };
-                });
-              }}
-              onVideoLoadSuccess={(id) => {
-                setLoadedVideoIds(prev => ({ ...prev, [id]: true }));
-                setBufferingVideoIds(prev => {
-                  if (!prev[id]) return prev;
-                  const next = { ...prev };
-                  delete next[id];
-                  return next;
-                });
-              }}
-              onRetryVideo={(id) => handleRetryVideo(id)}
-              onVideoFallback={(id, url) => {
-                setBufferingVideoIds(prev => {
-                  if (!prev[id]) return prev;
-                  const next = { ...prev };
-                  delete next[id];
-                  return next;
-                });
-                if (url) {
-                  setFallbackOverrideUrls(prev => ({ ...prev, [id]: url }));
-                  setFailedVideoIds(prev => {
+                onVolumeChange={(nextVol) => setVideoVolume(nextVol)}
+                onFullscreenRequestRef={(i, fn) => {
+                  fullscreenTogglesRef.current[i] = fn;
+                }}
+                onLikeToggle={(c) => handleLike(c)}
+                onOpenComments={() => handleOpenComments(clip)}
+                onShareClip={(c) => handleShareClip(c)}
+                onToggleFiltersPanel={() => setShowFiltersPanel(prev => !prev)}
+                onRunAutoFix={(c) => handleRunAutoFix(c)}
+                onOpenTagging={(c) => {
+                  setTaggingClip(c);
+                  setTaggingProductId(c.productId || '');
+                }}
+                onDeleteClip={(c) => handleDeleteClip(c)}
+                onOpenCreatorProfile={(id, name, avatar) => {
+                  if (onOpenCreatorProfileProp) onOpenCreatorProfileProp(id, name, avatar);
+                  setSearchQuery(`@${name}`);
+                }}
+                onHashtagClick={(tag) => setSelectedTag(tag)}
+                onToggleExpandCaption={(id) => setExpandedCaptions(prev => ({ ...prev, [id]: !prev[id] }))}
+                onOpenCheckout={(c) => {
+                  setCheckoutClip(c);
+                  setCheckoutQuantity(1);
+                  setCheckoutSuccessOrder(null);
+                  setIsPlaying(false);
+                }}
+                onVideoMetadataLoad={async (id, e) => {
+                  const videoEl = e.currentTarget;
+                  if (!clip.thumbnailUrl && !dynamicPlaceholderThumbnails[id]) {
+                    try {
+                      const thumb = await generateThumbnailFromVideoUrl(videoEl.src);
+                      setDynamicPlaceholderThumbnails(prev => ({ ...prev, [id]: thumb }));
+                    } catch {}
+                  }
+                }}
+                onVideoPlayStateChange={(playing) => setIsPlaying(playing)}
+                onVideoBufferingStateChange={(buffering) => {
+                  setBufferingVideoIds(prev => {
+                    if (prev[clip.id] === buffering) return prev;
+                    return { ...prev, [clip.id]: buffering };
+                  });
+                }}
+                onVideoLoadSuccess={(id) => {
+                  setLoadedVideoIds(prev => ({ ...prev, [id]: true }));
+                  setBufferingVideoIds(prev => {
+                    if (!prev[id]) return prev;
                     const next = { ...prev };
                     delete next[id];
                     return next;
                   });
-                } else {
-                  setFailedVideoIds(prev => ({ ...prev, [id]: true }));
-                }
-              }}
-            />
-          ))
-        )}
-      </div>
+                }}
+                onRetryVideo={(id) => handleRetryVideo(id)}
+                onVideoFallback={(id, url) => {
+                  setBufferingVideoIds(prev => {
+                    if (!prev[id]) return prev;
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                  });
+                  if (url) {
+                    setFallbackOverrideUrls(prev => ({ ...prev, [id]: url }));
+                    setFailedVideoIds(prev => {
+                      const next = { ...prev };
+                      delete next[id];
+                      return next;
+                    });
+                  } else {
+                    setFailedVideoIds(prev => ({ ...prev, [id]: true }));
+                  }
+                }}
+              />
+            ))
+          )}
+        </div>
 
-      {/* DESKTOP SIDE CONTROLS FOR UP / DOWN NAVIGATION */}
-      <div className="hidden lg:flex flex-col items-center gap-3 absolute right-8 top-1/2 -translate-y-1/2 z-30">
-        <button
-          onClick={() => scrollToIndex(Math.max(0, currentIndex - 1))}
-          disabled={currentIndex === 0}
-          className="p-3 rounded-full bg-black/60 hover:bg-black/85 disabled:opacity-30 disabled:pointer-events-none border border-white/15 text-white shadow-xl transition-all hover:scale-110 cursor-pointer"
-          title="Previous Reel"
-        >
-          <ChevronUp size={20} />
-        </button>
-        <button
-          onClick={() => scrollToIndex(Math.min(filteredClips.length - 1, currentIndex + 1))}
-          disabled={currentIndex >= filteredClips.length - 1}
-          className="p-3 rounded-full bg-black/60 hover:bg-black/85 disabled:opacity-30 disabled:pointer-events-none border border-white/15 text-white shadow-xl transition-all hover:scale-110 cursor-pointer"
-          title="Next Reel"
-        >
-          <ChevronDown size={20} />
-        </button>
+        {/* DESKTOP CINEMA STAGE UP / DOWN STEPPER */}
+        {filteredClips.length > 1 && (
+          <div className="hidden md:flex flex-col items-center gap-2 absolute right-3 lg:right-6 top-1/2 -translate-y-1/2 z-30">
+            <button
+              type="button"
+              onClick={() => scrollToIndex(Math.max(0, currentIndex - 1))}
+              disabled={currentIndex === 0}
+              aria-label={language === 'ka' ? 'წინა კლიპი' : 'Previous Clip'}
+              title={language === 'ka' ? 'წინა კლიპი (ArrowUp)' : 'Previous Clip (ArrowUp)'}
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-zinc-900/90 hover:bg-zinc-800 disabled:opacity-25 disabled:pointer-events-none border border-white/[0.1] text-white shadow-xl backdrop-blur-md transition-colors flex items-center justify-center cursor-pointer"
+            >
+              <ChevronUp size={20} />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToIndex(Math.min(filteredClips.length - 1, currentIndex + 1))}
+              disabled={currentIndex >= filteredClips.length - 1}
+              aria-label={language === 'ka' ? 'შემდეგი კლიპი' : 'Next Clip'}
+              title={language === 'ka' ? 'შემდეგი კლიპი (ArrowDown)' : 'Next Clip (ArrowDown)'}
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-zinc-900/90 hover:bg-zinc-800 disabled:opacity-25 disabled:pointer-events-none border border-white/[0.1] text-white shadow-xl backdrop-blur-md transition-colors flex items-center justify-center cursor-pointer"
+            >
+              <ChevronDown size={20} />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* EXTRACTED SUB-COMPONENTS */}
@@ -1468,10 +1602,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       <AnimatePresence>
         {showFiltersPanel && (
           <motion.div
-            initial={{ opacity: 0, y: 30 }}
+            initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 30 }}
-            className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 bg-zinc-900/90 backdrop-blur-xl border border-white/15 rounded-3xl p-3.5 shadow-2xl flex items-center gap-2"
+            exit={{ opacity: 0, y: 20 }}
+            className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100%-1.5rem)] overflow-x-auto scrollbar-none bg-zinc-950/95 backdrop-blur-xl border border-white/[0.12] rounded-2xl p-2 shadow-2xl flex items-center gap-1.5"
           >
             {[
               { id: 'none', labelEn: 'Normal', labelKa: 'ჩვეულებრივი' },
@@ -1482,20 +1616,23 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
             ].map((f) => (
               <button
                 key={f.id}
+                type="button"
                 onClick={() => setActiveFilter(f.id as any)}
                 className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer",
+                  'min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0',
                   activeFilter === f.id
-                    ? "bg-purple-600 text-white shadow-lg shadow-purple-600/30"
-                    : "bg-white/5 hover:bg-white/10 text-gray-300"
+                    ? 'bg-proton-accent text-proton-on-accent'
+                    : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200'
                 )}
               >
                 {language === 'ka' ? f.labelKa : f.labelEn}
               </button>
             ))}
             <button
+              type="button"
               onClick={() => setShowFiltersPanel(false)}
-              className="p-1 rounded-full text-gray-400 hover:text-white"
+              aria-label={language === 'ka' ? 'დახურვა' : 'Close filters'}
+              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X size={16} />
             </button>
@@ -1507,52 +1644,54 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       <AnimatePresence>
         {showAuthModalPrompt && (
           <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 select-none font-sans">
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowAuthModalPrompt(false)}
               className="absolute inset-0 bg-black/80 backdrop-blur-md"
             />
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0, y: 16 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.9, opacity: 0, y: 20 }}
-              transition={{ type: "spring", duration: 0.4, bounce: 0.15 }}
-              className="relative bg-[#121318] w-full max-w-md rounded-3xl border border-purple-500/30 shadow-[0_0_50px_rgba(168,85,247,0.2)] overflow-hidden p-6 sm:p-8 space-y-5 text-center"
+              exit={{ scale: 0.94, opacity: 0, y: 16 }}
+              transition={{ duration: 0.2 }}
+              className="relative bg-zinc-950 w-full max-w-md rounded-3xl border border-white/[0.12] shadow-2xl overflow-hidden p-6 sm:p-8 space-y-5 text-center"
             >
               <button
+                type="button"
                 onClick={() => setShowAuthModalPrompt(false)}
-                className="absolute top-4 right-4 p-2 rounded-full bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-all cursor-pointer"
+                aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
+                className="absolute top-4 right-4 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white transition-colors cursor-pointer"
               >
                 <X size={18} />
               </button>
 
               <div className="flex flex-col items-center justify-center space-y-3">
-                <div className="w-14 h-14 rounded-full bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400 shadow-inner">
-                  <LogIn size={26} className="animate-pulse" />
+                <div className="w-14 h-14 rounded-full bg-proton-accent/15 border border-proton-accent/30 flex items-center justify-center text-proton-accent">
+                  <LogIn size={24} />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black tracking-wide text-white uppercase">
+                  <h3 className="text-lg font-bold tracking-tight text-white">
                     {language === 'ka' ? 'ავტორიზაცია საჭიროა' : 'Sign In Required'}
                   </h3>
-                  <p className="text-xs text-purple-300 font-mono mt-1 font-bold">
+                  <p className="text-xs text-zinc-400 font-mono mt-1">
                     {language === 'ka' ? 'Proton Clips სესია' : 'Proton Clips Session'}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white/5 rounded-2xl p-4 border border-white/10 text-left space-y-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
+              <div className="bg-white/[0.04] rounded-2xl p-4 border border-white/[0.08] text-left space-y-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
                   <CheckCircle2 size={16} />
                   <span>
                     {language === 'ka' ? 'შენახული მოქმედება / მონახაზი' : 'Saved Action & Draft Safe'}
                   </span>
                 </div>
-                <p className="text-xs text-white/80 leading-relaxed font-sans">
+                <p className="text-xs text-zinc-300 leading-relaxed font-sans">
                   {pendingActionType === 'comment'
-                    ? (language === 'ka' 
-                        ? 'თქვენი კომენტარის ტექსტი უსაფრთხოდ შენახულია. სისტემაში შესვლისთანავე იგი ავტომატურად გამოქვეყნდება!' 
+                    ? (language === 'ka'
+                        ? 'თქვენი კომენტარის ტექსტი უსაფრთხოდ შენახულია. სისტემაში შესვლისთანავე იგი ავტომატურად გამოქვეყნდება!'
                         : 'Your comment draft is safely stored in your browser. As soon as you sign in, it will be automatically posted!')
                     : (language === 'ka'
                         ? 'თქვენი მოწონება შენახულია. შესვლისთანავე კლიპი ავტომატურად მოიწონება!'
@@ -1561,8 +1700,9 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 </p>
               </div>
 
-              <div className="space-y-3 pt-2">
+              <div className="space-y-2.5 pt-1">
                 <button
+                  type="button"
                   onClick={async () => {
                     try {
                       beginAuthVisitorLinkIntent('google_popup', auth.currentUser?.uid);
@@ -1570,25 +1710,26 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                       setShowAuthModalPrompt(false);
                     } catch (err: any) {
                       cancelAuthVisitorLinkIntent();
-                      console.warn("Sign in popup error:", err);
+                      console.warn('Sign in popup error:', err);
                       if (onOpenAuthModal) onOpenAuthModal();
                     }
                   }}
-                  className="w-full py-3.5 px-4 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-2xl font-bold text-xs uppercase tracking-wider shadow-lg shadow-purple-600/30 transition-all active:scale-98 flex items-center justify-center gap-2.5 cursor-pointer"
+                  className="w-full min-h-[44px] py-3 px-4 bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent rounded-2xl font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Sparkles size={16} />
                   <span>
-                    {language === 'ka' ? 'Google-ით შესვლა / ავტორიზაცია' : 'Sign in with Google'}
+                    {language === 'ka' ? 'Google-ით შესვლა' : 'Sign in with Google'}
                   </span>
                 </button>
 
                 {onOpenAuthModal && (
                   <button
+                    type="button"
                     onClick={() => {
                       setShowAuthModalPrompt(false);
                       onOpenAuthModal();
                     }}
-                    className="w-full py-2.5 px-4 bg-transparent hover:bg-white/5 text-white/60 hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+                    className="w-full min-h-[44px] py-2.5 px-4 bg-transparent hover:bg-white/[0.06] text-zinc-300 hover:text-white rounded-xl text-xs font-medium transition-colors cursor-pointer"
                   >
                     {language === 'ka' ? 'სხვა ავტორიზაციის მეთოდი' : 'Other Sign In Options'}
                   </button>
@@ -1607,62 +1748,65 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-zinc-900 border border-purple-500/30 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl relative"
+              className="bg-zinc-950 border border-white/[0.12] rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl relative"
             >
               <button
+                type="button"
                 onClick={() => setShowFeaturesModal(false)}
-                className="absolute top-4 right-4 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all"
+                aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
+                className="absolute top-4 right-4 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white transition-colors cursor-pointer"
               >
                 <X size={16} />
               </button>
 
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-purple-500/20 text-purple-400 border border-purple-500/30">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-proton-accent/15 text-proton-accent border border-proton-accent/30">
                   <TrendingUp size={20} />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-white text-base">
+                  <h3 className="font-bold text-white text-base">
                     {language === 'ka' ? 'Proton Clips შესაძლებლობები' : 'Proton Clips Capabilities'}
                   </h3>
-                  <p className="text-[10px] text-purple-300 font-mono">Next-Gen Decentralized Reels</p>
+                  <p className="text-[11px] text-zinc-400 font-mono">Cinema Stage Playback</p>
                 </div>
               </div>
 
-              <div className="space-y-2.5 text-xs text-gray-300">
-                <div className="p-3 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-                  <div className="font-bold text-white flex items-center gap-1.5">
-                    <Sparkles size={13} className="text-pink-400" />
+              <div className="space-y-2.5 text-xs text-zinc-300">
+                <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-1">
+                  <div className="font-semibold text-white flex items-center gap-2">
+                    <Sparkles size={14} className="text-proton-accent" />
                     <span>{language === 'ka' ? 'Shoppable ვიდეოები' : 'In-Video Instant Checkout'}</span>
                   </div>
-                  <p className="text-[11px] text-proton-muted">
+                  <p className="text-xs text-zinc-400 leading-relaxed">
                     {language === 'ka' ? 'პირდაპირი შეძენა ვიდეოდან 0% საკომისიოთი და უსაფრთხო დეპონირებით.' : 'Buy artisan products directly from reels with zero fees and escrow security.'}
                   </p>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-                  <div className="font-bold text-white flex items-center gap-1.5">
-                    <Scissors size={13} className="text-purple-400" />
+                <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-1">
+                  <div className="font-semibold text-white flex items-center gap-2">
+                    <Scissors size={14} className="text-proton-accent" />
                     <span>{language === 'ka' ? 'ვიდეოს მოჭრა & ციკლის კონტროლი' : 'Precision Video Trimmer & Loop Controls'}</span>
                   </div>
-                  <p className="text-[11px] text-proton-muted">
+                  <p className="text-xs text-zinc-400 leading-relaxed">
                     {language === 'ka' ? 'ინტრო/აუტრო მონაკვეთების მორგება, საწყისი და საბოლოო მარკერების შერჩევა, ვიდეოს სკრაბინგი და გლუვი ციკლური ჩვენება.' : 'Adjust intro/outro boundaries, scrub frames, set custom loop ranges, and persist creator trim settings.'}
                   </p>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-                  <div className="font-bold text-white flex items-center gap-1.5">
-                    <Sparkles size={13} className="text-emerald-400" />
+                <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-1">
+                  <div className="font-semibold text-white flex items-center gap-2">
+                    <Sparkles size={14} className="text-emerald-400" />
                     <span>{language === 'ka' ? 'IndexedDB ოფლაინ ქეშირება' : 'IndexedDB Offline Video Caching'}</span>
                   </div>
-                  <p className="text-[11px] text-proton-muted">
+                  <p className="text-xs text-zinc-400 leading-relaxed">
                     {language === 'ka' ? 'ვიდეოები ინახება ლოკალურად მომენტალური ჩატვირთვისთვის.' : 'Videos cache locally in browser IndexedDB for instant, zero-lag playback.'}
                   </p>
                 </div>
               </div>
 
               <button
+                type="button"
                 onClick={() => setShowFeaturesModal(false)}
-                className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition-all"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-semibold text-xs transition-colors cursor-pointer"
               >
                 {language === 'ka' ? 'გასაგებია' : 'Got it'}
               </button>

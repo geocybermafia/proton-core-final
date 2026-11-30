@@ -13,6 +13,23 @@
   
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --breakpoint-xs: 23.75rem;
+}
+
+@keyframes proton-marquee {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(-50%); }
+}
+
+@keyframes proton-glitch {
+  0%, 100% { transform: translate(0, 0); filter: hue-rotate(0deg); }
+  25% { transform: translate(-1px, 0.5px); filter: hue-rotate(8deg); }
+  50% { transform: translate(1px, -0.5px); filter: hue-rotate(-6deg); }
+  75% { transform: translate(-0.5px, 0); filter: hue-rotate(4deg); }
+}
+
+.animate-proton-glitch {
+  animation: proton-glitch 2.4s steps(2, end) infinite;
 }
 
 :root {
