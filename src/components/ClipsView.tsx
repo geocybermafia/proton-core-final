@@ -1198,6 +1198,28 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     }
   };
 
+  const lastWheelTimeRef = useRef(0);
+  const handleContainerWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (typeof window === 'undefined' || window.innerWidth < 768) {
+      clearProgrammaticScroll();
+      return;
+    }
+    if (filteredClips.length <= 1) return;
+    const now = Date.now();
+    if (now - lastWheelTimeRef.current < 450) {
+      e.preventDefault();
+      return;
+    }
+    if (Math.abs(e.deltaY) < 12) return;
+    e.preventDefault();
+    lastWheelTimeRef.current = now;
+    const direction = e.deltaY > 0 ? 1 : -1;
+    const nextIdx = Math.max(0, Math.min(filteredClips.length - 1, currentIndex + direction));
+    if (nextIdx !== currentIndex) {
+      scrollToIndex(nextIdx);
+    }
+  };
+
   return (
     <div
       data-testid="clips-view"
@@ -1280,7 +1302,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
           id="clips-container"
           ref={containerRef}
           onScroll={handleScroll}
-          onWheel={clearProgrammaticScroll}
+          onWheel={handleContainerWheel}
           onTouchStart={clearProgrammaticScroll}
           className="w-full h-full overflow-y-scroll snap-y snap-mandatory scroll-smooth scrollbar-none flex flex-col items-center justify-start"
         >

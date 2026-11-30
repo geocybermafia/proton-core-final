@@ -139,8 +139,8 @@ export const DynamicAttributesSection: React.FC<DynamicAttributesSectionProps> =
             />
           </div>
           {errorMsg && (
-            <p className="text-xs sm:text-[13px] font-semibold text-rose-500 flex items-center gap-1.5 ml-1">
-              <AlertCircle size={13} className="shrink-0" />
+            <p className="text-sm font-semibold text-rose-500 flex items-center gap-1.5 ml-1 leading-snug">
+              <AlertCircle size={14} className="shrink-0" />
               <span>{errorMsg}</span>
             </p>
           )}
@@ -181,8 +181,8 @@ export const DynamicAttributesSection: React.FC<DynamicAttributesSectionProps> =
             />
           </div>
           {errorMsg && (
-            <p className="text-xs sm:text-[13px] font-semibold text-rose-500 flex items-center gap-1.5 ml-1">
-              <AlertCircle size={13} className="shrink-0" />
+            <p className="text-sm font-semibold text-rose-500 flex items-center gap-1.5 ml-1 leading-snug">
+              <AlertCircle size={14} className="shrink-0" />
               <span>{errorMsg}</span>
             </p>
           )}
@@ -230,8 +230,8 @@ export const DynamicAttributesSection: React.FC<DynamicAttributesSectionProps> =
             )}
           </div>
           {errorMsg && (
-            <p className="text-xs sm:text-[13px] font-semibold text-rose-500 flex items-center gap-1.5 ml-1">
-              <AlertCircle size={13} className="shrink-0" />
+            <p className="text-sm font-semibold text-rose-500 flex items-center gap-1.5 ml-1 leading-snug">
+              <AlertCircle size={14} className="shrink-0" />
               <span>{errorMsg}</span>
             </p>
           )}
@@ -266,8 +266,8 @@ export const DynamicAttributesSection: React.FC<DynamicAttributesSectionProps> =
           )}
         />
         {errorMsg && (
-          <p className="text-xs sm:text-[13px] font-semibold text-rose-500 flex items-center gap-1.5 ml-1">
-            <AlertCircle size={13} className="shrink-0" />
+          <p className="text-sm font-semibold text-rose-500 flex items-center gap-1.5 ml-1 leading-snug">
+            <AlertCircle size={14} className="shrink-0" />
             <span>{errorMsg}</span>
           </p>
         )}
@@ -315,8 +315,8 @@ export const DynamicAttributesSection: React.FC<DynamicAttributesSectionProps> =
           </button>
         </div>
         {errorMsg && (
-          <p className="text-xs sm:text-[13px] font-semibold text-rose-500 flex items-center gap-1.5 ml-1">
-            <AlertCircle size={13} className="shrink-0" />
+          <p className="text-sm font-semibold text-rose-500 flex items-center gap-1.5 ml-1 leading-snug">
+            <AlertCircle size={14} className="shrink-0" />
             <span>{errorMsg}</span>
           </p>
         )}
