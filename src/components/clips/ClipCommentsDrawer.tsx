@@ -48,6 +48,7 @@ export function ClipCommentsDrawer({
   });
 
   const [keyboardInset, setKeyboardInset] = useState(0);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const inputRef = useRef<HTMLInputElement>(null);
   const commentsEndRef = useRef<HTMLDivElement>(null);
 
@@ -122,25 +123,27 @@ export function ClipCommentsDrawer({
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 200 }}
-            className="relative w-full max-w-lg bg-zinc-900 border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl shadow-2xl p-4 sm:p-6 flex flex-col max-h-[75vh] sm:max-h-[80vh] z-10"
+            className="relative w-full max-w-lg bg-zinc-950 border-t sm:border border-white/[0.12] rounded-t-3xl sm:rounded-3xl shadow-2xl p-4 sm:p-6 flex flex-col max-h-[75vh] sm:max-h-[80vh] z-10"
             style={keyboardInset > 0 ? {
               maxHeight: `calc(100dvh - ${keyboardInset}px - 1rem)`
             } : undefined}
           >
             {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+            <div className="flex items-center justify-between pb-3 border-b border-white/[0.1]">
               <div className="flex items-center gap-2">
-                <MessageSquare className="text-purple-400" size={18} />
-                <h3 className="font-extrabold text-white text-sm">
+                <MessageSquare className="text-proton-accent" size={18} />
+                <h3 className="font-bold text-white text-sm">
                   {language === 'ka' ? 'კომენტარები' : 'Comments'}
-                  <span className="text-xs font-mono text-purple-400 ml-1.5 font-bold">
+                  <span className="text-xs font-mono text-proton-accent ml-1.5 font-semibold">
                     ({comments.length})
                   </span>
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={onClose}
-                className="p-1 rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-all cursor-pointer"
+                aria-label={language === 'ka' ? 'დახურვა' : 'Close comments'}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -155,22 +158,22 @@ export function ClipCommentsDrawer({
                   transition={{ duration: 0.25 }}
                   className="py-10 px-4 text-center flex flex-col items-center justify-center space-y-3 my-auto"
                 >
-                  <div className="w-12 h-12 rounded-2xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 shadow-lg shadow-purple-500/10">
+                  <div className="w-12 h-12 rounded-2xl bg-proton-accent/15 border border-proton-accent/30 flex items-center justify-center text-proton-accent">
                     <MessageSquare size={22} className="opacity-90" />
                   </div>
                   <div className="space-y-1 max-w-xs">
-                    <h4 className="text-xs font-black text-white uppercase tracking-wider">
+                    <h4 className="text-xs font-bold text-white tracking-wide">
                       {language === 'ka' ? 'კომენტარები ჯერ არ არის' : 'No comments yet'}
                     </h4>
-                    <p className="text-[11px] text-gray-400 leading-relaxed font-sans">
+                    <p className="text-xs text-zinc-400 leading-relaxed font-sans">
                       {language === 'ka' 
                         ? 'იყავით პირველი, ვინც საკუთარ აზრს გაუზიარებს ავტორსა და საზოგადოებას.' 
                         : 'Be the first to share your thoughts with the creator and community.'}
                     </p>
                   </div>
                   <div className="pt-1">
-                    <span className="text-[9px] font-mono font-bold text-purple-300 bg-purple-500/10 px-3 py-1 rounded-full border border-purple-500/20 uppercase tracking-widest inline-flex items-center gap-1.5">
-                      <Sparkles size={10} className="text-purple-400" />
+                    <span className="text-[10px] font-mono font-semibold text-zinc-300 bg-white/[0.05] px-3 py-1 rounded-full border border-white/[0.1] inline-flex items-center gap-1.5">
+                      <Sparkles size={10} className="text-proton-accent" />
                       {language === 'ka' ? 'დაწერეთ პირველი კომენტარი' : 'Write the first comment'}
                     </span>
                   </div>
@@ -179,12 +182,13 @@ export function ClipCommentsDrawer({
                 <>
                   {comments.map((comment) => (
                     <div key={comment.id} className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-full bg-zinc-800/80 border border-white/10 overflow-hidden shrink-0 aspect-square flex items-center justify-center text-xs font-bold text-purple-300">
-                        {comment.userAvatar ? (
+                      <div className="w-8 h-8 rounded-full bg-zinc-900 border border-white/[0.1] overflow-hidden shrink-0 aspect-square flex items-center justify-center text-xs font-semibold text-zinc-300">
+                        {comment.userAvatar && !failedAvatars[comment.id] ? (
                           <img 
                             referrerPolicy="no-referrer" 
                             src={comment.userAvatar} 
                             alt={comment.userName} 
+                            onError={() => setFailedAvatars(prev => ({ ...prev, [comment.id]: true }))}
                             className="w-full h-full object-cover aspect-square" 
                             loading="lazy" 
                           />
@@ -192,16 +196,16 @@ export function ClipCommentsDrawer({
                           <UserIcon size={14} />
                         )}
                       </div>
-                      <div className="flex-1 min-w-0 bg-white/5 rounded-2xl p-3 border border-white/5 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-extrabold text-white">
+                      <div className="flex-1 min-w-0 bg-white/[0.04] rounded-2xl p-3 border border-white/[0.06] space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-white truncate">
                             @{comment.userName}
                           </span>
-                          <span className="text-[10px] text-gray-400 font-mono">
+                          <span className="text-[10px] text-zinc-400 font-mono shrink-0">
                             {formatCommentDate(comment.createdAt)}
                           </span>
                         </div>
-                        <p className="text-xs text-gray-300 leading-relaxed break-words font-sans">
+                        <p className="text-xs text-zinc-300 leading-relaxed break-words font-sans">
                           {comment.text}
                         </p>
                       </div>
@@ -216,7 +220,7 @@ export function ClipCommentsDrawer({
             <form 
               onSubmit={onSubmitComment} 
               className={cn(
-                "pt-2 border-t border-white/10 flex items-center gap-2",
+                "pt-2 border-t border-white/[0.1] flex items-center gap-2",
                 keyboardInset > 0 ? "pb-2 sm:pb-0" : "pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pb-0"
               )}
             >
@@ -227,12 +231,14 @@ export function ClipCommentsDrawer({
                 value={commentText}
                 onChange={(e) => onChangeCommentText(e.target.value)}
                 placeholder={language === 'ka' ? 'დაწერე კომენტარი...' : 'Add a comment...'}
-                className="flex-1 bg-white/5 border border-white/10 focus:border-purple-500/50 outline-none rounded-xl py-2.5 px-3.5 text-xs text-white placeholder:text-gray-500 transition-all font-sans"
+                aria-label={language === 'ka' ? 'კომენტარის ტექსტი' : 'Comment text'}
+                className="flex-1 min-h-[44px] bg-white/[0.05] border border-white/[0.1] focus:border-proton-accent/60 outline-none rounded-xl py-2.5 px-3.5 text-xs text-white placeholder:text-zinc-500 transition-colors font-sans"
               />
               <button
                 type="submit"
                 disabled={isSubmittingComment || !commentText.trim()}
-                className="p-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:pointer-events-none text-white transition-all shadow-md shadow-purple-600/30 cursor-pointer flex-shrink-0"
+                aria-label={language === 'ka' ? 'კომენტარის გაგზავნა' : 'Send comment'}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-proton-accent hover:bg-proton-accent-hover disabled:opacity-40 disabled:pointer-events-none text-proton-on-accent transition-colors cursor-pointer flex-shrink-0"
               >
                 <Send size={15} />
               </button>

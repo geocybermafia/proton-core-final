@@ -238,6 +238,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
   const [commentText, setCommentText] = useState('');
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
   const [localComments, setLocalComments] = useState<{ [clipId: string]: ClipComment[] }>({});
+  const localCommentsRef = useRef<{ [clipId: string]: ClipComment[] }>({});
+  useEffect(() => {
+    localCommentsRef.current = localComments;
+  }, [localComments]);
 
   // Creator Studio / Upload Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -375,9 +379,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       return false;
     }
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+      const q = searchQuery.trim().toLowerCase();
+      const creatorQ = q.startsWith('@') ? q.slice(1).trim() : q;
       const matchCaption = clip.caption?.toLowerCase().includes(q);
-      const matchCreator = clip.creatorName?.toLowerCase().includes(q);
+      const matchCreator = creatorQ ? clip.creatorName?.toLowerCase().includes(creatorQ) : false;
       const matchSound = clip.soundName?.toLowerCase().includes(q);
       return matchCaption || matchCreator || matchSound;
     }
@@ -396,7 +401,9 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     toggleMute,
     registerVideoRef,
     handleScroll,
-    setCurrentIndex,
+    scrollToClipIndex,
+    clearProgrammaticScroll,
+    resetPlayback,
     setIsPlaying
   } = useClipPlayback(filteredClips, containerRef);
 
@@ -423,15 +430,8 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
 
   // Scroll to index helper
   const scrollToIndex = useCallback((idx: number) => {
-    if (containerRef.current) {
-      containerRef.current.scrollTo({
-        top: idx * containerRef.current.clientHeight,
-        behavior: 'smooth'
-      });
-      setCurrentIndex(idx);
-      setIsPlaying(true);
-    }
-  }, [setCurrentIndex, setIsPlaying]);
+    scrollToClipIndex(idx, 'smooth');
+  }, [scrollToClipIndex]);
 
   // Desktop Keyboard Playback & Navigation Shortcuts
   useEffect(() => {
@@ -510,8 +510,9 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     videoRefs
   ]);
 
-  // Handle Thumbnail Generation for uploaded/selected video
+  // Handle Thumbnail Generation for uploaded/selected video only when Create modal is open
   useEffect(() => {
+    if (!isCreateOpen) return;
     const activeUrl = newClipVideoUrl || PRESET_LOOPS.find(p => p.id === selectedPresetId)?.url;
     if (activeUrl) {
       setIsGeneratingThumbnail(true);
@@ -528,7 +529,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
         setNewClipDuration(dur);
       }).catch((err) => console.warn('Video fetch error:', err));
     }
-  }, [newClipVideoUrl, selectedPresetId]);
+  }, [isCreateOpen, newClipVideoUrl, selectedPresetId]);
 
   // Video URL helper
   const getClipVideoUrl = (clip: Clip, index?: number): string => {
@@ -694,30 +695,43 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
   };
 
   // Share Clip
-  const handleShareClip = (clip: Clip) => {
+  const handleShareClip = async (clip: Clip) => {
     const url = window.location.href;
-    if (navigator.share) {
-      navigator.share({
-        title: `Proton Clip - @${clip.creatorName}`,
-        text: clip.caption,
-        url: url
-      }).catch(() => {});
-    } else {
-      navigator.clipboard.writeText(url);
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `Proton Clip - @${clip.creatorName}`,
+          text: clip.caption,
+          url
+        });
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(url);
       showToast(
         language === 'ka' ? 'ბმული დაკოპირებულია!' : 'Clip link copied to clipboard!',
         'success'
       );
+    } catch {
+      showToast(
+        language === 'ka' ? 'ბმულის კოპირება ვერ მოხერხდა' : 'Could not copy clip link',
+        'error'
+      );
     }
   };
 
-  // Comments Handling
-  const handleOpenComments = (clip: Clip) => {
-    setActiveClipForComments(clip);
-    setIsCommentsOpen(true);
-    // Fetch live comments
+  // Comments Handling (proper useEffect subscription + cleanup)
+  useEffect(() => {
+    if (!isCommentsOpen || !activeClipForComments?.id) return;
+    const clipId = activeClipForComments.id;
     const commentsQuery = query(
-      collection(db, 'clips', clip.id, 'comments'),
+      collection(db, 'clips', clipId, 'comments'),
       orderBy('createdAt', 'desc')
     );
     const unsubscribe = onSnapshot(commentsQuery, (snapshot) => {
@@ -727,10 +741,16 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       });
       setComments(loaded);
     }, () => {
-      setComments(localComments[clip.id] || []);
+      setComments(localCommentsRef.current[clipId] || []);
     });
 
     return () => unsubscribe();
+  }, [isCommentsOpen, activeClipForComments?.id]);
+
+  const handleOpenComments = (clip: Clip) => {
+    setActiveClipForComments(clip);
+    setComments(localCommentsRef.current[clip.id] || []);
+    setIsCommentsOpen(true);
   };
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
@@ -979,8 +999,6 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
 
   const handleSaveTrim = async (clip: Clip, trimStart: number, trimEnd: number) => {
     try {
-      clip.trimStart = trimStart;
-      clip.trimEnd = trimEnd;
       // Persist to Firestore if valid clip
       if (clip.id && !clip.id.startsWith('preset-')) {
         const clipRef = doc(db, 'clips', clip.id);
@@ -989,6 +1007,8 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
           trimEnd
         });
       }
+      setClips(prev => prev.map(c => (c.id === clip.id ? { ...c, trimStart, trimEnd } : c)));
+      setSelectedClipForFix(prev => (prev && prev.id === clip.id ? { ...prev, trimStart, trimEnd } : prev));
       showToast(
         language === 'ka' ? 'ვიდეოს პარამეტრები წარმატებით შეინახა!' : 'Video trim settings saved!',
         'success'
@@ -996,9 +1016,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     } catch (err: any) {
       console.warn("Could not persist trim settings to Firestore:", err);
       showToast(
-        language === 'ka' ? 'ვიდეოს პარამეტრები ლოკალურად მორგებულია' : 'Trim settings applied to active player',
-        'info'
+        language === 'ka' ? 'ვიდეოს პარამეტრების შენახვა ვერ მოხერხდა' : 'Failed to save video trim settings',
+        'error'
       );
+      throw err;
     }
   };
 
@@ -1014,8 +1035,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
           productId: null,
           productInfo: null
         });
-        taggingClip.productId = undefined;
-        taggingClip.productInfo = undefined;
+        setClips(prev => prev.map(c => (c.id === taggingClip.id ? { ...c, productId: undefined, productInfo: undefined } : c)));
       } else {
         const item = sellerListings.find((l: MarketplaceItem) => l.id === taggingProductId) || 
                      (sellerAllListings || []).find((l: MarketplaceItem) => l.id === taggingProductId) || 
@@ -1033,8 +1053,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
             productId: item.id,
             productInfo
           });
-          taggingClip.productId = item.id;
-          taggingClip.productInfo = productInfo;
+          setClips(prev => prev.map(c => (c.id === taggingClip.id ? { ...c, productId: item.id, productInfo } : c)));
         }
       }
       setIsSavingTag(false);
@@ -1046,7 +1065,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     } catch (e) {
       console.warn("Saving tag error:", e);
       setIsSavingTag(false);
-      setTaggingClip(null);
+      showToast(
+        language === 'ka' ? 'პროდუქტის მიბმა ვერ მოხერხდა' : 'Failed to update product tag',
+        'error'
+      );
     }
   };
 
@@ -1258,6 +1280,8 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
           id="clips-container"
           ref={containerRef}
           onScroll={handleScroll}
+          onWheel={clearProgrammaticScroll}
+          onTouchStart={clearProgrammaticScroll}
           className="w-full h-full overflow-y-scroll snap-y snap-mandatory scroll-smooth scrollbar-none flex flex-col items-center justify-start"
         >
           {loading ? (
@@ -1367,9 +1391,14 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 onDeleteClip={(c) => handleDeleteClip(c)}
                 onOpenCreatorProfile={(id, name, avatar) => {
                   if (onOpenCreatorProfileProp) onOpenCreatorProfileProp(id, name, avatar);
+                  setSelectedTag(null);
                   setSearchQuery(`@${name}`);
+                  resetPlayback();
                 }}
-                onHashtagClick={(tag) => setSelectedTag(tag)}
+                onHashtagClick={(tag) => {
+                  setSelectedTag(tag);
+                  resetPlayback();
+                }}
                 onToggleExpandCaption={(id) => setExpandedCaptions(prev => ({ ...prev, [id]: !prev[id] }))}
                 onOpenCheckout={(c) => {
                   setCheckoutClip(c);
@@ -1594,6 +1623,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
         isOpen={showAutoFixDialog}
         clip={selectedClipForFix}
         language={language}
+        getClipVideoUrl={(c) => getClipVideoUrl(c)}
         onClose={() => setShowAutoFixDialog(false)}
         onSaveTrim={handleSaveTrim}
       />
@@ -1605,7 +1635,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 20 }}
-            className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100%-1.5rem)] overflow-x-auto scrollbar-none bg-zinc-950/95 backdrop-blur-xl border border-white/[0.12] rounded-2xl p-2 shadow-2xl flex items-center gap-1.5"
+            className="absolute bottom-24 sm:bottom-20 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] sm:w-auto max-w-[calc(100%-1.5rem)] bg-zinc-950/95 backdrop-blur-xl border border-white/[0.12] rounded-2xl p-2 shadow-2xl flex flex-wrap items-center justify-center gap-1.5"
           >
             {[
               { id: 'none', labelEn: 'Normal', labelKa: 'ჩვეულებრივი' },
@@ -1619,7 +1649,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 type="button"
                 onClick={() => setActiveFilter(f.id as any)}
                 className={cn(
-                  'min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0',
+                  'min-h-[40px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0',
                   activeFilter === f.id
                     ? 'bg-proton-accent text-proton-on-accent'
                     : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200'
@@ -1632,7 +1662,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
               type="button"
               onClick={() => setShowFiltersPanel(false)}
               aria-label={language === 'ka' ? 'დახურვა' : 'Close filters'}
-              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X size={16} />
             </button>
@@ -1662,7 +1692,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 type="button"
                 onClick={() => setShowAuthModalPrompt(false)}
                 aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
-                className="absolute top-4 right-4 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                className="absolute top-4 right-4 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white transition-colors cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -1754,7 +1784,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 type="button"
                 onClick={() => setShowFeaturesModal(false)}
                 aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
-                className="absolute top-4 right-4 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                className="absolute top-4 right-4 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white transition-colors cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -1833,14 +1863,16 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.9, opacity: 0, y: 20 }}
               transition={{ type: "spring", duration: 0.4, bounce: 0.15 }}
-              className="relative bg-[#121318] w-full max-w-sm rounded-3xl border border-red-500/30 shadow-[0_0_50px_rgba(239,68,68,0.2)] overflow-hidden p-6 space-y-5 text-center"
+              className="relative bg-zinc-950 w-full max-w-sm rounded-3xl border border-red-500/30 shadow-2xl overflow-hidden p-6 space-y-5 text-center"
             >
               <button
+                type="button"
                 onClick={() => {
                   if (!isDeletingClip) setClipToDelete(null);
                 }}
                 disabled={isDeletingClip}
-                className="absolute top-4 right-4 p-2 rounded-full bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-all cursor-pointer disabled:opacity-50"
+                aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
+                className="absolute top-4 right-4 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
               >
                 <X size={18} />
               </button>
@@ -1850,27 +1882,27 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                   <Trash2 size={26} />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black tracking-wide text-white uppercase">
+                  <h3 className="text-lg font-bold tracking-tight text-white">
                     {language === 'ka' ? 'კლიპის წაშლა' : 'Delete Clip'}
                   </h3>
-                  <p className="text-xs text-red-400 font-mono mt-1 font-bold">
+                  <p className="text-xs text-red-400 font-mono mt-1 font-semibold">
                     {language === 'ka' ? 'შეუქცევადი მოქმედება' : 'Permanent Action'}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white/5 rounded-2xl p-4 border border-white/10 text-left space-y-2 text-xs text-proton-muted">
-                <div className="flex items-center gap-2 text-amber-400 font-bold">
+              <div className="bg-white/[0.04] rounded-2xl p-4 border border-white/[0.08] text-left space-y-2 text-xs text-zinc-300">
+                <div className="flex items-center gap-2 text-amber-400 font-semibold">
                   <AlertTriangle size={15} />
                   <span>{language === 'ka' ? 'ყურადღება' : 'Warning'}</span>
                 </div>
-                <p className="text-white/80 leading-relaxed font-sans text-xs">
+                <p className="text-zinc-200 leading-relaxed font-sans text-xs">
                   {language === 'ka' 
                     ? 'ნამდვილად გსურთ ამ კლიპის წაშლა? ვიდეო ფაილი, კომენტარები და ყველა ასოცირებული მონაცემი შეუქცევად წაიშლება.' 
                     : 'Are you sure you want to delete this clip? The video file, comments, and all associated metadata will be permanently deleted.'}
                 </p>
                 {clipToDelete.caption && (
-                  <p className="text-white/50 text-[11px] truncate italic border-t border-white/5 pt-2">
+                  <p className="text-zinc-400 text-[11px] truncate italic border-t border-white/[0.06] pt-2">
                     "{clipToDelete.caption}"
                   </p>
                 )}
@@ -1881,7 +1913,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                   type="button"
                   disabled={isDeletingClip}
                   onClick={() => setClipToDelete(null)}
-                  className="flex-1 py-3 rounded-2xl bg-white/5 hover:bg-white/10 text-white font-bold text-xs transition-all disabled:opacity-50 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-3 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-white font-semibold text-xs transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {language === 'ka' ? 'გაუქმება' : 'Cancel'}
                 </button>
@@ -1889,7 +1921,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                   type="button"
                   disabled={isDeletingClip}
                   onClick={confirmDeleteClip}
-                  className="flex-1 py-3 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs transition-all shadow-lg shadow-red-600/30 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-3 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                 >
                   {isDeletingClip ? (
                     <>

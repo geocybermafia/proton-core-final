@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Tag, 
@@ -7,9 +7,6 @@ import {
   ShoppingBag, 
   Sparkles, 
   CheckCircle2, 
-  Zap, 
-  CreditCard, 
-  Coins,
   Minus,
   Plus
 } from 'lucide-react';
@@ -62,14 +59,12 @@ export function ClipStoreDrawer({
   checkoutClip,
   checkoutQuantity,
   checkoutDeliveryNotes,
-  checkoutPaymentMethod,
   isCheckingOut,
   checkoutSuccessOrder,
   language,
   onCloseCheckout,
   onChangeQuantity,
   onChangeDeliveryNotes,
-  onChangePaymentMethod,
   onSubmitCheckout,
   onContinueWatchingAfterCheckout,
 }: ClipStoreDrawerProps) {
@@ -83,6 +78,12 @@ export function ClipStoreDrawer({
     onClose: onCloseCheckout,
   });
 
+  const [failedImgUrls, setFailedImgUrls] = useState<Record<string, boolean>>({});
+  const markImgFailed = (url?: string) => {
+    if (!url) return;
+    setFailedImgUrls(prev => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
+
   return (
     <>
       {/* MERCHANT PRODUCT TAGGING MODAL */}
@@ -94,37 +95,45 @@ export function ClipStoreDrawer({
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-lg bg-zinc-900 border border-purple-500/30 rounded-2xl shadow-2xl p-5 overflow-hidden flex flex-col max-h-[90vh]"
+              className="w-full max-w-lg bg-zinc-950 border border-white/[0.12] rounded-3xl shadow-2xl p-5 overflow-hidden flex flex-col max-h-[90vh]"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div className="flex items-center justify-between pb-3 border-b border-white/[0.1]">
                 <div className="flex items-center gap-2">
-                  <Tag className="text-pink-400" size={18} />
-                  <h3 className="font-extrabold text-white text-sm">
+                  <Tag className="text-proton-accent" size={18} />
+                  <h3 className="font-bold text-white text-sm">
                     {language === 'ka' ? 'პროდუქტის მიბმა კლიპზე' : 'Tag Product to Video Clip'}
                   </h3>
                 </div>
                 <button
+                  type="button"
                   onClick={onCloseTagging}
-                  className="p-1 rounded-full hover:bg-white/10 text-gray-400 hover:text-white"
+                  aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors cursor-pointer"
                 >
                   <X size={18} />
                 </button>
               </div>
 
               {/* Clip preview banner */}
-              <div className="my-3 p-3 rounded-xl bg-white/5 border border-white/5 flex items-center gap-3">
-                <div className="w-12 h-16 rounded-lg bg-black border border-white/10 overflow-hidden flex-shrink-0 relative">
-                  {taggingClip.thumbnailUrl ? (
-                    <img referrerPolicy="no-referrer" src={taggingClip.thumbnailUrl} className="w-full h-full object-cover" alt="" />
+              <div className="my-3 p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center gap-3">
+                <div className="w-12 h-16 rounded-lg bg-black border border-white/[0.1] overflow-hidden flex-shrink-0 relative flex items-center justify-center">
+                  {taggingClip.thumbnailUrl && !failedImgUrls[taggingClip.thumbnailUrl] ? (
+                    <img
+                      referrerPolicy="no-referrer"
+                      src={taggingClip.thumbnailUrl}
+                      onError={() => markImgFailed(taggingClip.thumbnailUrl)}
+                      className="w-full h-full object-cover"
+                      alt=""
+                    />
                   ) : (
-                    <video src={getClipVideoUrl(taggingClip)} className="w-full h-full object-cover" />
+                    <video src={getClipVideoUrl(taggingClip)} muted playsInline className="w-full h-full object-cover" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-white line-clamp-1">
+                  <p className="text-xs font-semibold text-white line-clamp-1">
                     {taggingClip.caption || 'Clip'}
                   </p>
-                  <p className="text-[10px] text-proton-muted">
+                  <p className="text-[11px] text-zinc-400">
                     @{taggingClip.creatorName}
                   </p>
                 </div>
@@ -132,7 +141,7 @@ export function ClipStoreDrawer({
 
               {/* Products list selection */}
               <div className="flex-1 overflow-y-auto space-y-3 my-2 pr-1 custom-scrollbar">
-                <label className="block text-[11px] font-extrabold uppercase tracking-widest text-proton-muted">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                   {language === 'ka' ? 'აირჩიეთ პროდუქტი (თქვენი მარკეტიდან)' : 'Select Active Product'}
                 </label>
 
@@ -140,52 +149,59 @@ export function ClipStoreDrawer({
                   type="button"
                   onClick={() => onSelectTagProductId('')}
                   className={cn(
-                    "w-full p-3 rounded-xl border text-left text-xs font-bold transition-all flex items-center justify-between",
+                    "w-full min-h-[44px] p-3 rounded-xl border text-left text-xs font-semibold transition-colors flex items-center justify-between cursor-pointer",
                     taggingProductId === ''
-                      ? "bg-purple-600/20 border-purple-500 text-purple-300"
-                      : "bg-white/5 border-white/10 text-gray-300 hover:bg-white/10"
+                      ? "bg-proton-accent/15 border-proton-accent/50 text-white"
+                      : "bg-white/[0.04] border-white/[0.1] text-zinc-300 hover:bg-white/[0.08]"
                   )}
                 >
-                  <span>{language === 'ka' ? '🚫 პროდუქტის ტეგის მოხსნა (არაფერი)' : '🚫 No Product Tag (Remove Tag)'}</span>
-                  {taggingProductId === '' && <Check size={14} className="text-purple-400" />}
+                  <span>{language === 'ka' ? 'პროდუქტის ტეგის მოხსნა (არაფერი)' : 'No Product Tag (Remove Tag)'}</span>
+                  {taggingProductId === '' && <Check size={14} className="text-proton-accent" />}
                 </button>
 
                 {/* Seller listings section */}
                 {sellerListings.length > 0 && (
                   <div className="space-y-2">
-                    <span className="text-[10px] font-bold text-purple-400 uppercase tracking-widest block">
+                    <span className="text-[10px] font-semibold text-proton-accent uppercase tracking-wider block">
                       {language === 'ka' ? 'თქვენი პროდუქტები' : 'Your Merchant Listings'}
                     </span>
                     <div className="grid grid-cols-1 gap-2">
                       {sellerListings.map((item) => {
                         const isSelected = taggingProductId === item.id;
+                        const imgSrc = item.images?.[0] || item.image;
                         return (
                           <div
                             key={item.id}
                             onClick={() => onSelectTagProductId(item.id)}
                             className={cn(
-                              "p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer",
+                              "p-3 rounded-xl border transition-colors flex items-center gap-3 cursor-pointer",
                               isSelected
-                                ? "bg-pink-600/20 border-pink-500 ring-1 ring-pink-500/50"
-                                : "bg-proton-bg/60 border-proton-border/20 hover:border-pink-500/40"
+                                ? "bg-proton-accent/15 border-proton-accent ring-1 ring-proton-accent/40"
+                                : "bg-white/[0.03] border-white/[0.08] hover:border-white/[0.2]"
                             )}
                           >
-                            <div className="w-10 h-10 rounded-lg bg-black border border-white/10 overflow-hidden flex-shrink-0">
-                              {item.images?.[0] || item.image ? (
-                                <img referrerPolicy="no-referrer" src={item.images?.[0] || item.image} className="w-full h-full object-cover" alt="" />
+                            <div className="w-10 h-10 rounded-lg bg-zinc-900 border border-white/[0.1] overflow-hidden flex-shrink-0 flex items-center justify-center">
+                              {imgSrc && !failedImgUrls[imgSrc] ? (
+                                <img
+                                  referrerPolicy="no-referrer"
+                                  src={imgSrc}
+                                  onError={() => markImgFailed(imgSrc)}
+                                  className="w-full h-full object-cover"
+                                  alt=""
+                                />
                               ) : (
-                                <ShoppingBag className="m-auto text-pink-400 mt-2.5" size={16} />
+                                <ShoppingBag className="text-proton-accent" size={16} />
                               )}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <h4 className="text-xs font-bold text-white truncate">{item.title}</h4>
-                              <div className="flex items-center gap-2 text-[10px] text-emerald-400 font-mono font-bold">
+                              <h4 className="text-xs font-semibold text-white truncate">{item.title}</h4>
+                              <div className="flex items-center gap-2 text-[10px] text-emerald-400 font-mono font-semibold">
                                 <span>${item.price}</span>
-                                <span className="text-proton-muted font-sans">• {item.category || 'Product'}</span>
+                                <span className="text-zinc-400 font-sans">• {item.category || 'Product'}</span>
                               </div>
                             </div>
                             {isSelected && (
-                              <div className="p-1 rounded-full bg-pink-500 text-white">
+                              <div className="p-1 rounded-full bg-proton-accent text-proton-on-accent">
                                 <Check size={12} />
                               </div>
                             )}
@@ -198,14 +214,14 @@ export function ClipStoreDrawer({
 
                 {/* All Marketplace Listings fallback */}
                 <div className="space-y-2 pt-2">
-                  <span className="text-[10px] font-bold text-proton-muted uppercase tracking-widest block">
+                  <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider block">
                     {language === 'ka' ? 'მარკეტფლეისის ყველა პროდუქტი' : 'All Marketplace Products'}
                   </span>
                   
                   {isLoadingListings ? (
                     <div className="space-y-2 py-1">
                       {[1, 2, 3].map((i) => (
-                        <div key={i} className="p-2.5 rounded-xl bg-white/[0.04] border border-white/5 flex items-center gap-3 animate-pulse">
+                        <div key={i} className="p-2.5 rounded-xl bg-white/[0.04] border border-white/[0.06] flex items-center gap-3">
                           <div className="w-8 h-8 rounded-lg bg-white/10 shrink-0" />
                           <div className="flex-1 space-y-1.5">
                             <div className="h-3 bg-white/10 rounded-md w-3/4" />
@@ -215,36 +231,43 @@ export function ClipStoreDrawer({
                       ))}
                     </div>
                   ) : (allListings.length > 0 ? allListings : listings).length === 0 ? (
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 text-center text-proton-muted text-xs font-medium">
+                    <div className="p-4 rounded-xl bg-white/[0.04] border border-white/[0.06] text-center text-zinc-400 text-xs font-medium">
                       {language === 'ka' ? 'პროდუქტები ვერ მოიძებნა' : 'No marketplace products available'}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 gap-2 max-h-[160px] overflow-y-auto custom-scrollbar">
                       {(allListings.length > 0 ? allListings : listings).map((item) => {
                         const isSelected = taggingProductId === item.id;
+                        const imgSrc = item.images?.[0] || item.image;
                         return (
                           <div
                             key={item.id}
                             onClick={() => onSelectTagProductId(item.id)}
                             className={cn(
-                              "p-2.5 rounded-xl border transition-all flex items-center gap-3 cursor-pointer",
+                              "p-2.5 rounded-xl border transition-colors flex items-center gap-3 cursor-pointer",
                               isSelected
-                                ? "bg-purple-600/20 border-purple-500"
-                                : "bg-white/5 border-white/10 hover:bg-white/10"
+                                ? "bg-proton-accent/15 border-proton-accent"
+                                : "bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08]"
                             )}
                           >
-                            <div className="w-8 h-8 rounded-lg bg-black overflow-hidden flex-shrink-0">
-                              {item.images?.[0] || item.image ? (
-                                <img referrerPolicy="no-referrer" src={item.images?.[0] || item.image} className="w-full h-full object-cover" alt="" />
+                            <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-white/[0.1] overflow-hidden flex-shrink-0 flex items-center justify-center">
+                              {imgSrc && !failedImgUrls[imgSrc] ? (
+                                <img
+                                  referrerPolicy="no-referrer"
+                                  src={imgSrc}
+                                  onError={() => markImgFailed(imgSrc)}
+                                  className="w-full h-full object-cover"
+                                  alt=""
+                                />
                               ) : (
-                                <ShoppingBag className="m-auto text-purple-400 mt-2" size={14} />
+                                <ShoppingBag className="text-proton-accent" size={14} />
                               )}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <h4 className="text-xs font-bold text-white truncate">{item.title}</h4>
-                              <span className="text-[10px] text-emerald-400 font-mono font-bold">${item.price}</span>
+                              <h4 className="text-xs font-semibold text-white truncate">{item.title}</h4>
+                              <span className="text-[10px] text-emerald-400 font-mono font-semibold">${item.price}</span>
                             </div>
-                            {isSelected && <Check size={12} className="text-purple-400" />}
+                            {isSelected && <Check size={12} className="text-proton-accent" />}
                           </div>
                         );
                       })}
@@ -254,11 +277,11 @@ export function ClipStoreDrawer({
               </div>
 
               {/* Modal actions */}
-              <div className="pt-3 border-t border-white/10 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-white/[0.1] flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={onCloseTagging}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-gray-400 hover:text-white"
+                  className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
                 >
                   {language === 'ka' ? 'გაუქმება' : 'Cancel'}
                 </button>
@@ -266,7 +289,7 @@ export function ClipStoreDrawer({
                   type="button"
                   disabled={isSavingTag}
                   onClick={onSaveTagProduct}
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 text-xs font-black text-white hover:opacity-90 transition-all flex items-center gap-1.5 shadow-lg shadow-pink-500/20"
+                  className="min-h-[44px] px-5 py-2 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-xs font-semibold text-proton-on-accent transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {isSavingTag ? (
                     <span>{language === 'ka' ? 'ინახება...' : 'Saving...'}</span>
@@ -292,16 +315,14 @@ export function ClipStoreDrawer({
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="w-full max-w-md bg-zinc-900 border border-pink-500/40 rounded-3xl shadow-2xl p-6 relative overflow-hidden flex flex-col max-h-[90vh]"
+              className="w-full max-w-md bg-zinc-950 border border-white/[0.12] rounded-3xl shadow-2xl p-6 relative overflow-hidden flex flex-col max-h-[90vh]"
             >
-              {/* Background ambient glow */}
-              <div className="absolute -top-20 -right-20 w-48 h-48 bg-pink-600/20 rounded-full blur-3xl pointer-events-none" />
-              <div className="absolute -bottom-20 -left-20 w-48 h-48 bg-purple-600/20 rounded-full blur-3xl pointer-events-none" />
-
               {/* Modal Close Button */}
               <button
+                type="button"
                 onClick={onCloseCheckout}
-                className="absolute top-4 right-4 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all z-10"
+                aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
+                className="absolute top-3.5 right-3.5 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-zinc-200 hover:text-white transition-colors z-10 cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -309,42 +330,43 @@ export function ClipStoreDrawer({
               {checkoutSuccessOrder ? (
                 /* SUCCESS STATE VIEW */
                 <div className="py-8 text-center space-y-4 my-auto">
-                  <div className="w-16 h-16 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto shadow-xl shadow-emerald-500/20">
-                    <CheckCircle2 size={36} className="animate-bounce" />
+                  <div className="w-16 h-16 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center mx-auto">
+                    <CheckCircle2 size={34} />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="text-lg font-black text-white">
+                    <h3 className="text-lg font-bold text-white">
                       {language === 'ka' ? 'მოთხოვნა გაგზავნილია!' : 'Order Request Submitted!'}
                     </h3>
-                    <p className="text-xs text-proton-muted max-w-xs mx-auto">
+                    <p className="text-xs text-zinc-400 max-w-xs mx-auto leading-relaxed">
                       {language === 'ka' 
                         ? 'შეკვეთის მოთხოვნა წარმატებით გაეგზავნა გამყიდველს. გადახდისა და მიწოდების დეტალებზე დაუკავშირდით პირდაპირ ჩატში.' 
                         : 'Order request was sent to the seller. Please coordinate payment and delivery terms directly in chat.'}
                     </p>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-white/5 border border-white/10 text-left space-y-2 font-mono text-xs text-gray-300">
+                  <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-left space-y-2 font-mono text-xs text-zinc-300">
                     <div className="flex justify-between">
-                      <span className="text-proton-muted">{language === 'ka' ? 'შეკვეთის ID:' : 'Order ID:'}</span>
-                      <span className="text-purple-400 font-bold">{checkoutSuccessOrder.id}</span>
+                      <span className="text-zinc-400">{language === 'ka' ? 'შეკვეთის ID:' : 'Order ID:'}</span>
+                      <span className="text-proton-accent font-semibold">{checkoutSuccessOrder.id}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-proton-muted">{language === 'ka' ? 'პროდუქტი:' : 'Item:'}</span>
+                      <span className="text-zinc-400">{language === 'ka' ? 'პროდუქტი:' : 'Item:'}</span>
                       <span className="text-white truncate max-w-[180px]">{checkoutSuccessOrder.itemTitle}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-proton-muted">{language === 'ka' ? 'თანხა:' : 'Total Amount:'}</span>
-                      <span className="text-emerald-400 font-bold">${checkoutSuccessOrder.amount} USD</span>
+                      <span className="text-zinc-400">{language === 'ka' ? 'თანხა:' : 'Total Amount:'}</span>
+                      <span className="text-emerald-400 font-semibold">${checkoutSuccessOrder.amount} USD</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-proton-muted">{language === 'ka' ? 'სტატუსი:' : 'Status:'}</span>
-                      <span className="text-amber-400 font-bold uppercase">{checkoutSuccessOrder.status || 'pending'}</span>
+                      <span className="text-zinc-400">{language === 'ka' ? 'სტატუსი:' : 'Status:'}</span>
+                      <span className="text-amber-400 font-semibold uppercase">{checkoutSuccessOrder.status || 'pending'}</span>
                     </div>
                   </div>
 
                   <button
+                    type="button"
                     onClick={onContinueWatchingAfterCheckout}
-                    className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
+                    className="w-full min-h-[44px] py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors cursor-pointer"
                   >
                     {language === 'ka' ? 'ვიდეოების ყურების გაგრძელება' : 'Continue Watching Clips'}
                   </button>
@@ -352,28 +374,34 @@ export function ClipStoreDrawer({
               ) : (
                 /* CHECKOUT FORM VIEW */
                 <div className="space-y-4 overflow-y-auto custom-scrollbar pr-1 my-1">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-full bg-pink-500/20 border border-pink-500/40 text-[10px] font-black text-pink-300 uppercase tracking-widest flex items-center gap-1">
-                      <Sparkles size={11} className="text-pink-400 animate-pulse" />
+                  <div className="flex items-center gap-2 pr-10">
+                    <span className="px-2.5 py-1 rounded-full bg-proton-accent/15 border border-proton-accent/35 text-[10px] font-semibold text-proton-accent uppercase tracking-wider flex items-center gap-1">
+                      <Sparkles size={11} />
                       {language === 'ka' ? 'შეკვეთის მოთხოვნა' : 'Shoppable Clip Order'}
                     </span>
                   </div>
 
                   {/* Tagged Product Header Card */}
                   {checkoutClip.productInfo && (
-                    <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center gap-3">
-                      <div className="w-14 h-14 rounded-xl bg-black border border-white/10 overflow-hidden flex-shrink-0">
-                        {checkoutClip.productInfo.image ? (
-                          <img referrerPolicy="no-referrer" src={checkoutClip.productInfo.image} className="w-full h-full object-cover" alt="" />
+                    <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center gap-3">
+                      <div className="w-14 h-14 rounded-xl bg-zinc-900 border border-white/[0.1] overflow-hidden flex-shrink-0 flex items-center justify-center">
+                        {checkoutClip.productInfo.image && !failedImgUrls[checkoutClip.productInfo.image] ? (
+                          <img
+                            referrerPolicy="no-referrer"
+                            src={checkoutClip.productInfo.image}
+                            onError={() => markImgFailed(checkoutClip.productInfo?.image)}
+                            className="w-full h-full object-cover"
+                            alt=""
+                          />
                         ) : (
-                          <ShoppingBag size={24} className="m-auto text-pink-400 mt-3" />
+                          <ShoppingBag size={22} className="text-proton-accent" />
                         )}
                       </div>
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <h4 className="text-xs font-black text-white truncate">
+                        <h4 className="text-xs font-bold text-white truncate">
                           {checkoutClip.productInfo.title}
                         </h4>
-                        <p className="text-[10px] text-proton-muted">
+                        <p className="text-[11px] text-zinc-400">
                           {language === 'ka' ? 'გამყიდველი:' : 'Seller:'} @{checkoutClip.creatorName}
                         </p>
                         <p className="text-sm font-mono font-bold text-emerald-400">
@@ -384,16 +412,16 @@ export function ClipStoreDrawer({
                   )}
 
                   {/* Quantity Selector */}
-                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.08]">
                     <div className="space-y-0.5">
-                      <span className="text-xs font-bold text-gray-200 block">
+                      <span className="text-xs font-semibold text-zinc-200 block">
                         {language === 'ka' ? 'რაოდენობა:' : 'Quantity:'}
                       </span>
-                      <span className="text-[10px] text-proton-muted font-mono block">
+                      <span className="text-[10px] text-zinc-400 font-mono block">
                         {language === 'ka' ? 'მაქსიმუმ 10 ერთეული' : 'Max 10 per order'}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 bg-black/70 p-1 rounded-xl border border-white/10 shadow-inner">
+                    <div className="flex items-center gap-1.5 bg-zinc-900 p-1 rounded-xl border border-white/[0.1]">
                       <motion.button
                         type="button"
                         whileTap={{ scale: 0.9 }}
@@ -401,11 +429,11 @@ export function ClipStoreDrawer({
                         onClick={() => onChangeQuantity(q => Math.max(1, q - 1))}
                         disabled={checkoutQuantity <= 1 || isCheckingOut}
                         aria-label="Decrease quantity"
-                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-white/5 hover:bg-white/15 active:bg-white/20 text-white disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.14] text-white disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
                       >
                         <Minus size={14} />
                       </motion.button>
-                      <span className="text-xs font-mono font-black text-white w-7 text-center select-none">
+                      <span className="text-xs font-mono font-bold text-white w-7 text-center select-none">
                         {checkoutQuantity}
                       </span>
                       <motion.button
@@ -415,7 +443,7 @@ export function ClipStoreDrawer({
                         onClick={() => onChangeQuantity(q => Math.min(10, q + 1))}
                         disabled={checkoutQuantity >= 10 || isCheckingOut}
                         aria-label="Increase quantity"
-                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-white/5 hover:bg-white/15 active:bg-white/20 text-white disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.14] text-white disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
                       >
                         <Plus size={14} />
                       </motion.button>
@@ -425,10 +453,10 @@ export function ClipStoreDrawer({
                   {/* Delivery / Order notes */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-bold text-proton-muted">
+                      <label className="block text-[11px] font-semibold text-zinc-300">
                         {language === 'ka' ? 'მიწოდების მისამართი ან საკონტაქტო შენიშვნა:' : 'Delivery Address / Contact Notes:'}
                       </label>
-                      <span className={cn("text-[10px] font-mono", checkoutDeliveryNotes.length >= 280 ? "text-amber-400 font-bold" : "text-proton-muted")}>
+                      <span className={cn("text-[10px] font-mono", checkoutDeliveryNotes.length >= 280 ? "text-amber-400 font-bold" : "text-zinc-400")}>
                         {checkoutDeliveryNotes.length}/300
                       </span>
                     </div>
@@ -438,17 +466,17 @@ export function ClipStoreDrawer({
                       value={checkoutDeliveryNotes}
                       onChange={(e) => onChangeDeliveryNotes(e.target.value)}
                       placeholder={language === 'ka' ? 'მაგ: თბილისი, რუსთაველის #12, ტელ: 599 00 00 00' : 'e.g. Tbilisi, Rustaveli Ave #12, Tel: 599 00 00 00'}
-                      className="w-full bg-white/5 border border-white/10 focus:border-pink-500/50 outline-none rounded-xl p-3 text-xs text-white placeholder:text-gray-500 transition-all resize-none font-sans"
+                      className="w-full bg-white/[0.05] border border-white/[0.1] focus:border-proton-accent/60 outline-none rounded-xl p-3 text-xs text-white placeholder:text-zinc-500 transition-colors resize-none font-sans"
                     />
                   </div>
 
                   {/* Direct Agreement Notice */}
-                  <div className="p-3 rounded-2xl bg-white/5 border border-white/10 space-y-1">
-                    <p className="text-[11px] font-bold text-gray-200 flex items-center gap-1.5">
-                      <Sparkles size={12} className="text-purple-400" />
+                  <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.08] space-y-1">
+                    <p className="text-[11px] font-semibold text-zinc-200 flex items-center gap-1.5">
+                      <Sparkles size={12} className="text-proton-accent" />
                       {language === 'ka' ? 'პირდაპირი ანგარიშსწორება' : 'Direct Merchant Settlement'}
                     </p>
-                    <p className="text-[10px] text-proton-muted leading-relaxed">
+                    <p className="text-[11px] text-zinc-400 leading-relaxed">
                       {language === 'ka'
                         ? 'Proton აკავშირებს მხარეებს. გადახდისა და მიწოდების პირობებზე მყიდველი და გამყიდველი პირდაპირ თანხმდებიან.'
                         : 'Proton connects buyers and sellers. Payment terms and fulfillment are arranged directly between parties.'}
@@ -457,16 +485,16 @@ export function ClipStoreDrawer({
 
                   {/* Order Pricing Summary */}
                   {checkoutClip.productInfo && (
-                    <div className="p-3.5 rounded-2xl bg-black/40 border border-white/5 space-y-1.5 text-xs font-mono">
-                      <div className="flex justify-between text-proton-muted">
+                    <div className="p-3.5 rounded-2xl bg-zinc-900/80 border border-white/[0.08] space-y-1.5 text-xs font-mono">
+                      <div className="flex justify-between text-zinc-400">
                         <span>{language === 'ka' ? 'რაოდენობა:' : 'Quantity:'}</span>
                         <span>{checkoutQuantity}x</span>
                       </div>
-                      <div className="flex justify-between text-proton-muted">
+                      <div className="flex justify-between text-zinc-400">
                         <span>{language === 'ka' ? 'ერთეულის ფასი:' : 'Unit Price:'}</span>
                         <span>${checkoutClip.productInfo.price.toFixed(2)} USD</span>
                       </div>
-                      <div className="h-[1px] bg-white/10 my-1" />
+                      <div className="h-[1px] bg-white/[0.1] my-1" />
                       <div className="flex justify-between text-white font-bold text-sm">
                         <span>{language === 'ka' ? 'სავარაუდო თანხა:' : 'Estimated Total:'}</span>
                         <span className="text-emerald-400">
@@ -481,11 +509,11 @@ export function ClipStoreDrawer({
                     type="button"
                     disabled={isCheckingOut}
                     onClick={onSubmitCheckout}
-                    className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 hover:opacity-95 text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-pink-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+                    className="w-full min-h-[44px] py-3.5 rounded-2xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-semibold text-xs tracking-wide transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
                   >
                     {isCheckingOut ? (
                       <>
-                        <svg className="animate-spin h-4 w-4 text-white" viewBox="0 0 24 24" fill="none">
+                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
                           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                         </svg>

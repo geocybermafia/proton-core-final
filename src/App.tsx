@@ -4606,9 +4606,6 @@ export default function App() {
                         user={user} 
                         userProfile={userProfile}
                         onOpenAuthModal={() => setShowAuth(true)}
-                        onOpenCreatorProfile={(creatorId: string) => {
-                          handleViewChange('profile');
-                        }}
                       />
                     </Suspense>
                   )}

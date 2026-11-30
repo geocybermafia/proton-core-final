@@ -171,7 +171,7 @@ export function ClipUploadModal({
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.95, opacity: 0 }}
-            className="relative w-full max-w-lg bg-proton-bg border border-proton-border/30 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col z-10 max-h-[92dvh] sm:max-h-[88vh] my-auto"
+            className="relative w-full max-w-lg bg-zinc-950 border border-white/[0.12] rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col z-10 max-h-[92dvh] sm:max-h-[88vh] my-auto"
           >
             {/* Hidden native file input */}
             <input 
@@ -183,8 +183,8 @@ export function ClipUploadModal({
             />
 
             {/* 1. Header: სათაური — „ვიდეოს დამატება“ */}
-            <div className="p-4 border-b border-proton-border/20 flex items-center justify-between shrink-0 bg-white/[0.02]">
-              <h3 className="font-black text-sm sm:text-base text-white tracking-wide">
+            <div className="p-4 border-b border-white/[0.1] flex items-center justify-between shrink-0 bg-zinc-950">
+              <h3 className="font-bold text-sm sm:text-base text-white tracking-tight">
                 {language === 'ka' ? 'ვიდეოს დამატება' : 'Add Video'}
               </h3>
               <button
@@ -192,7 +192,7 @@ export function ClipUploadModal({
                 onClick={onClose}
                 disabled={isUploading}
                 aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
-                className="p-1.5 rounded-xl bg-white/5 border border-white/10 text-proton-muted hover:text-white hover:bg-white/10 transition-all disabled:opacity-30 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white/[0.06] border border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.12] transition-colors disabled:opacity-30 cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -203,7 +203,7 @@ export function ClipUploadModal({
               
               {/* Error Alert Message if file validation fails */}
               {errorMessage && (
-                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2 animate-in fade-in">
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
                   <AlertCircle size={15} className="text-red-400 shrink-0 mt-0.5" />
                   <p className="leading-relaxed">{errorMessage}</p>
                 </div>
@@ -218,14 +218,14 @@ export function ClipUploadModal({
                   onDrop={handleDrop}
                   onClick={() => fileInputRef.current?.click()}
                   className={cn(
-                    "border-2 border-dashed rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center text-center cursor-pointer transition-all",
+                    "border-2 border-dashed rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center text-center cursor-pointer transition-colors",
                     dragActive
-                      ? "border-purple-500 bg-purple-500/10 scale-[0.99] shadow-lg shadow-purple-500/10"
-                      : "border-proton-border/40 bg-proton-bg/40 hover:border-purple-500/50 hover:bg-white/[0.02]"
+                      ? "border-proton-accent bg-proton-accent/10"
+                      : "border-white/[0.15] bg-white/[0.02] hover:border-proton-accent/50 hover:bg-white/[0.04]"
                   )}
                 >
-                  <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-500/20 text-purple-400 mb-3 shadow-inner">
-                    <UploadCloud size={36} className="animate-pulse" />
+                  <div className="p-4 rounded-2xl bg-proton-accent/15 border border-proton-accent/30 text-proton-accent mb-3">
+                    <UploadCloud size={34} />
                   </div>
                   
                   {/* დიდი ღილაკი: „აირჩიე ვიდეო“ */}
@@ -235,12 +235,12 @@ export function ClipUploadModal({
                       e.stopPropagation();
                       fileInputRef.current?.click();
                     }}
-                    className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 hover:opacity-95 text-white font-bold text-xs sm:text-sm shadow-lg shadow-purple-500/20 transition-all cursor-pointer mb-2"
+                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-semibold text-xs sm:text-sm transition-colors cursor-pointer mb-2"
                   >
                     {language === 'ka' ? 'აირჩიე ვიდეო' : 'Choose Video'}
                   </button>
 
-                  <p className="text-[11px] text-proton-muted mt-1 font-mono uppercase tracking-wider">
+                  <p className="text-[11px] text-zinc-400 mt-1 font-mono uppercase tracking-wider">
                     MP4, MOV, WEBM • {language === 'ka' ? 'მაქს. 50 MB' : 'Max 50 MB'}
                   </p>
                 </div>
@@ -248,7 +248,7 @@ export function ClipUploadModal({
                 /* STATE B: VIDEO SELECTED -> Preview + ფაილის სახელი + შეცვლა + წაშლა */
                 <div className="space-y-3">
                   {/* Video Preview */}
-                  <div className="w-full max-h-72 sm:max-h-80 aspect-[9/16] mx-auto rounded-2xl overflow-hidden bg-black border border-proton-border/30 shadow-xl relative flex items-center justify-center">
+                  <div className="w-full max-h-72 sm:max-h-80 aspect-[9/16] mx-auto rounded-2xl overflow-hidden bg-black border border-white/[0.12] shadow-xl relative flex items-center justify-center">
                     <video
                       src={newClipVideoUrl}
                       controls
@@ -259,12 +259,12 @@ export function ClipUploadModal({
                   </div>
 
                   {/* File info & action buttons */}
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.03] border border-white/5 gap-2">
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-white truncate" title={localVideoFile.name}>
+                      <p className="text-xs font-semibold text-white truncate" title={localVideoFile.name}>
                         {localVideoFile.name}
                       </p>
-                      <p className="text-[10px] text-proton-muted font-mono">
+                      <p className="text-[10px] text-zinc-400 font-mono">
                         {(localVideoFile.size / (1024 * 1024)).toFixed(1)} MB
                       </p>
                     </div>
@@ -275,7 +275,7 @@ export function ClipUploadModal({
                         type="button"
                         onClick={handleChangeFile}
                         disabled={isUploading}
-                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold border border-white/10 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                        className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-white text-xs font-semibold border border-white/[0.1] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                       >
                         <RefreshCw size={12} />
                         <span>{language === 'ka' ? 'შეცვლა' : 'Change'}</span>
@@ -286,7 +286,7 @@ export function ClipUploadModal({
                         type="button"
                         onClick={handleRemove}
                         disabled={isUploading}
-                        className="px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-300 text-[11px] font-bold border border-red-500/25 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                        className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-300 text-xs font-semibold border border-red-500/25 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                       >
                         <Trash2 size={12} />
                         <span>{language === 'ka' ? 'წაშლა' : 'Remove'}</span>
@@ -305,20 +305,21 @@ export function ClipUploadModal({
                   onChange={(e) => setNewClipCaption(e.target.value)}
                   placeholder={language === 'ka' ? 'დაწერე ვიდეოს აღწერა...' : 'Write a video description...'}
                   disabled={isUploading}
-                  className="w-full bg-proton-bg/60 border border-proton-border/20 focus:border-purple-500/50 outline-none rounded-xl p-3 text-xs text-proton-text placeholder:text-proton-muted/60 transition-all resize-none leading-relaxed"
+                  aria-label={language === 'ka' ? 'ვიდეოს აღწერა' : 'Video description'}
+                  className="w-full bg-white/[0.05] border border-white/[0.1] focus:border-proton-accent/60 outline-none rounded-xl p-3 text-xs text-white placeholder:text-zinc-500 transition-colors resize-none leading-relaxed"
                 />
               </div>
 
             </div>
 
             {/* 5. გამოქვეყნება: ფანჯრის ბოლოში ერთი მთავარი ღილაკი */}
-            <div className="p-3.5 sm:p-4 bg-proton-bg border-t border-proton-border/20 flex items-center justify-between gap-3 shrink-0">
+            <div className="p-3.5 sm:p-4 bg-zinc-950 border-t border-white/[0.1] flex items-center justify-between gap-3 shrink-0">
               {/* გაუქმება */}
               <button
                 type="button"
                 onClick={onClose}
                 disabled={isUploading}
-                className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-proton-muted hover:text-white transition-all text-xs font-bold cursor-pointer disabled:opacity-40"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-300 hover:text-white transition-colors text-xs font-semibold cursor-pointer disabled:opacity-40"
               >
                 {language === 'ka' ? 'გაუქმება' : 'Cancel'}
               </button>
@@ -326,8 +327,8 @@ export function ClipUploadModal({
               <div className="flex items-center gap-3">
                 {/* Upload progress indicator */}
                 {isUploading && (
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-300 text-xs font-mono">
-                    <svg className="animate-spin h-3.5 w-3.5 text-purple-400" viewBox="0 0 24 24" fill="none">
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-proton-accent/15 border border-proton-accent/30 text-proton-accent text-xs font-mono">
+                    <svg className="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24" fill="none">
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                     </svg>
@@ -345,10 +346,10 @@ export function ClipUploadModal({
                   onClick={onSubmitCreate}
                   disabled={!localVideoFile || isUploading}
                   className={cn(
-                    "px-6 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer shadow-lg",
+                    "min-h-[44px] px-6 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer",
                     localVideoFile && !isUploading
-                      ? "bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 hover:opacity-95 text-white shadow-purple-500/20 active:scale-95"
-                      : "bg-white/10 text-proton-muted opacity-40 cursor-not-allowed"
+                      ? "bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent"
+                      : "bg-white/[0.08] text-zinc-500 opacity-50 cursor-not-allowed"
                   )}
                 >
                   {language === 'ka' ? 'გამოქვეყნება' : 'Publish'}

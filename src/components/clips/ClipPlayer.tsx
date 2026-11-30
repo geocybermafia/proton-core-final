@@ -237,7 +237,7 @@ export function ReelProgressBar({ videoElement, clip, onScrubStateChange }: Reel
       }}
       onKeyDown={handleKeyDown}
       onClick={(e) => e.stopPropagation()}
-      className="relative w-full h-7 flex items-center cursor-pointer group/scrub touch-none select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-proton-accent rounded-full"
+      className="relative w-full h-6 md:h-5 flex items-center cursor-pointer group/scrub touch-none select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-proton-accent rounded-full"
       style={{ touchAction: 'none' }}
     >
       {/* Floating Timestamp Tooltip on Hover / Scrub */}
@@ -397,6 +397,8 @@ export function ClipPlayer({
   const [videoRatio, setVideoRatio] = useState<number>(9 / 16);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [controlsAwake, setControlsAwake] = useState(true);
+  const [brokenAvatarUrl, setBrokenAvatarUrl] = useState<string | null>(null);
+  const [brokenProductImgUrl, setBrokenProductImgUrl] = useState<string | null>(null);
 
   const playerContainerRef = useRef<HTMLDivElement>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -411,21 +413,22 @@ export function ClipPlayer({
   const isSquare = videoRatio >= 0.92 && videoRatio <= 1.08;
 
   // Idle auto-dim logic for uninterrupted desktop cinema playback
+  const activeCaptionExpanded = Boolean(expandedCaptions[clip.id]);
   const wakeControls = useCallback(() => {
     setControlsAwake(true);
     if (idleTimerRef.current) {
       clearTimeout(idleTimerRef.current);
       idleTimerRef.current = null;
     }
-    if (isCurrentActive && isPlaying && !isScrubbing && !isMobileMoreOpen && !showFiltersPanel) {
+    if (isCurrentActive && isPlaying && !isScrubbing && !isMobileMoreOpen && !showFiltersPanel && !activeCaptionExpanded) {
       idleTimerRef.current = setTimeout(() => {
         setControlsAwake(false);
       }, 2600);
     }
-  }, [isCurrentActive, isPlaying, isScrubbing, isMobileMoreOpen, showFiltersPanel]);
+  }, [isCurrentActive, isPlaying, isScrubbing, isMobileMoreOpen, showFiltersPanel, activeCaptionExpanded]);
 
   useEffect(() => {
-    if (!isPlaying || isScrubbing || isMobileMoreOpen || showFiltersPanel || !isCurrentActive) {
+    if (!isPlaying || isScrubbing || isMobileMoreOpen || showFiltersPanel || activeCaptionExpanded || !isCurrentActive) {
       setControlsAwake(true);
       if (idleTimerRef.current) {
         clearTimeout(idleTimerRef.current);
@@ -440,20 +443,38 @@ export function ClipPlayer({
         idleTimerRef.current = null;
       }
     };
-  }, [isPlaying, isScrubbing, isMobileMoreOpen, showFiltersPanel, isCurrentActive, wakeControls]);
+  }, [isPlaying, isScrubbing, isMobileMoreOpen, showFiltersPanel, activeCaptionExpanded, isCurrentActive, wakeControls]);
 
-  // Fullscreen sync across browser events
+  // Fullscreen sync across browser events (including iOS Safari native webkitendfullscreen)
   useEffect(() => {
     const handleFullscreenChange = () => {
       const activeEl = document.fullscreenElement || (document as any).webkitFullscreenElement;
       setIsFullscreen(Boolean(activeEl && (activeEl === playerContainerRef.current || activeEl === localVideoEl)));
     };
 
+    const handleWebkitBeginFullscreen = () => {
+      setIsFullscreen(true);
+    };
+
+    const handleWebkitEndFullscreen = () => {
+      setIsFullscreen(false);
+    };
+
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
+    if (localVideoEl) {
+      localVideoEl.addEventListener('webkitbeginfullscreen', handleWebkitBeginFullscreen as EventListener);
+      localVideoEl.addEventListener('webkitendfullscreen', handleWebkitEndFullscreen as EventListener);
+    }
+
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+      if (localVideoEl) {
+        localVideoEl.removeEventListener('webkitbeginfullscreen', handleWebkitBeginFullscreen as EventListener);
+        localVideoEl.removeEventListener('webkitendfullscreen', handleWebkitEndFullscreen as EventListener);
+      }
     };
   }, [localVideoEl]);
 
@@ -622,13 +643,155 @@ export function ClipPlayer({
 
   const resolvedVideoEl = videoElement || localVideoEl;
   const ambientBackdropUrl = clip.thumbnailUrl || dynamicPlaceholderThumbnails[clip.id] || '';
-  const shouldDimDesktopChrome = !controlsAwake && isPlaying && !isScrubbing && !isMobileMoreOpen && !showFiltersPanel;
+  const shouldDimDesktopChrome =
+    !controlsAwake &&
+    isPlaying &&
+    !isScrubbing &&
+    !isMobileMoreOpen &&
+    !showFiltersPanel &&
+    !activeCaptionExpanded;
 
   const VolumeIcon = isMuted || volume === 0 ? VolumeX : volume < 0.45 ? Volume1 : Volume2;
 
+  const showCreatorAvatar = Boolean(clip.creatorAvatar && brokenAvatarUrl !== clip.creatorAvatar);
+  const showProductImg = Boolean(clip.productInfo?.image && brokenProductImgUrl !== clip.productInfo.image);
+
+  const renderTransportDock = (isBelowDesktopVideo: boolean) => {
+    if (idx !== currentIndex) return null;
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onMouseMove={wakeControls}
+        className={cn(
+          'flex flex-col transition-opacity duration-300 pointer-events-auto',
+          isBelowDesktopVideo
+            ? cn(
+                'hidden md:flex shrink-0 w-full bg-zinc-950/95 border-t border-white/[0.08] px-3.5 py-1.5 gap-0.5',
+                shouldDimDesktopChrome && 'md:opacity-45 hover:md:opacity-100'
+              )
+            : cn(
+                isFullscreen ? 'flex' : 'flex md:hidden',
+                'px-3 sm:px-4 pb-2 pt-0.5 gap-1',
+                isFullscreen && shouldDimDesktopChrome && 'md:opacity-0 md:pointer-events-none'
+              )
+        )}
+      >
+        <ReelProgressBar
+          videoElement={resolvedVideoEl}
+          clip={clip}
+          onScrubStateChange={setIsScrubbing}
+        />
+
+        <div className="flex items-center justify-between gap-2">
+          {/* Left Transport Cluster: Play/Pause + Timecode */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePlay(idx);
+              }}
+              aria-label={
+                isPlaying
+                  ? (language === 'ka' ? 'პაუზა' : 'Pause')
+                  : (language === 'ka' ? 'დაკვრა' : 'Play')
+              }
+              title={
+                isPlaying
+                  ? (language === 'ka' ? 'პაუზა (Space)' : 'Pause (Space)')
+                  : (language === 'ka' ? 'დაკვრა (Space)' : 'Play (Space)')
+              }
+              className={cn(
+                'rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.1] text-white flex items-center justify-center transition-colors cursor-pointer shrink-0',
+                isBelowDesktopVideo ? 'w-9 h-9 min-w-[36px] min-h-[36px]' : 'min-w-[44px] min-h-[44px]'
+              )}
+            >
+              {isPlaying ? (
+                <Pause size={16} className="fill-white" />
+              ) : (
+                <Play size={16} className="fill-white ml-0.5" />
+              )}
+            </button>
+
+            <div
+              className="px-2 py-1 rounded-lg bg-black/45 border border-white/[0.08] text-[11px] font-mono tabular-nums text-zinc-200 flex items-center gap-1 shrink-0"
+              title={language === 'ka' ? 'დროის კოდი' : 'Playback time'}
+            >
+              <span>{formatTimecode(currentTime)}</span>
+              <span className="text-zinc-500">/</span>
+              <span className="text-zinc-400">{formatTimecode(duration || clip.duration)}</span>
+            </div>
+          </div>
+
+          {/* Right Transport Cluster: Mute + Desktop Volume Slider + Fullscreen */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 rounded-xl bg-white/[0.06] border border-white/[0.08] pr-1 sm:pr-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleMute();
+                }}
+                aria-label={isMuted ? (language === 'ka' ? 'ხმის ჩართვა' : 'Unmute') : (language === 'ka' ? 'ხმის გათიშვა' : 'Mute')}
+                title={isMuted ? (language === 'ka' ? 'ხმის ჩართვა (M)' : 'Unmute (M)') : (language === 'ka' ? 'ხმის გათიშვა (M)' : 'Mute (M)')}
+                className={cn(
+                  'rounded-xl hover:bg-white/[0.1] text-white flex items-center justify-center transition-colors cursor-pointer',
+                  isBelowDesktopVideo ? 'w-9 h-9 min-w-[36px] min-h-[36px]' : 'min-w-[44px] min-h-[44px]'
+                )}
+              >
+                <VolumeIcon size={16} />
+              </button>
+
+              {onVolumeChange && (
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => {
+                    e.stopPropagation();
+                    onVolumeChange(parseFloat(e.target.value));
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label={language === 'ka' ? 'ხმის სიმძლავრე' : 'Volume'}
+                  className="hidden sm:block w-14 md:w-20 h-1 accent-[var(--proton-accent)] cursor-pointer"
+                />
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFullscreen();
+              }}
+              aria-label={
+                isFullscreen
+                  ? (language === 'ka' ? 'სრული ეკრანიდან გამოსვლა' : 'Exit Fullscreen')
+                  : (language === 'ka' ? 'სრული ეკრანი' : 'Fullscreen')
+              }
+              title={
+                isFullscreen
+                  ? (language === 'ka' ? 'სრული ეკრანიდან გამოსვლა (F)' : 'Exit Fullscreen (F)')
+                  : (language === 'ka' ? 'სრული ეკრანი (F)' : 'Fullscreen (F)')
+              }
+              className={cn(
+                'rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.1] text-white flex items-center justify-center transition-colors cursor-pointer',
+                isBelowDesktopVideo ? 'w-9 h-9 min-w-[36px] min-h-[36px]' : 'min-w-[44px] min-h-[44px]'
+              )}
+            >
+              {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
-      className="w-full h-full min-h-full flex-shrink-0 snap-start snap-always relative flex items-center justify-center p-0 md:py-4 md:pl-4 md:pr-20 lg:py-6 lg:pl-6 lg:pr-24 overflow-hidden"
+      className="w-full h-full min-h-full flex-shrink-0 snap-start snap-always relative flex items-center justify-center p-0 md:py-3 md:pl-4 md:pr-20 lg:py-4 lg:pl-6 lg:pr-24 overflow-hidden"
     >
       {/* CINEMA STAGE COMPOSITION: VIDEO FRAME + DESKTOP EXTERNAL ACTION RAIL */}
       <div className="w-full h-full flex items-center justify-center md:gap-4 lg:gap-6 max-w-6xl mx-auto">
@@ -638,20 +801,33 @@ export function ClipPlayer({
           ref={playerContainerRef}
           onMouseMove={wakeControls}
           onMouseEnter={wakeControls}
+          onMouseLeave={() => {
+            if (isCurrentActive && isPlaying && !isScrubbing && !isMobileMoreOpen && !showFiltersPanel && !activeCaptionExpanded) {
+              setControlsAwake(false);
+            }
+          }}
           className={cn(
-            'clips-player relative bg-black overflow-hidden flex flex-col justify-between group pointer-events-auto select-none',
+            'clips-player relative bg-zinc-950 overflow-hidden flex flex-col justify-between group pointer-events-auto select-none',
             // Mobile: edge-to-edge full bleed canvas
             'w-full h-full rounded-none border-0 shadow-none',
-            // Desktop: sculpted obsidian Cinema Stage proportioned to video orientation
-            !isFullscreen && 'md:rounded-[24px] md:border md:border-white/[0.1] md:shadow-[0_24px_80px_rgba(0,0,0,0.85)] md:[aspect-ratio:var(--clip-ratio)]',
-            !isFullscreen && !isLandscape && !isSquare && 'md:h-full md:max-h-[min(100%,860px)] md:w-auto md:max-w-[min(calc(100%-5.5rem),480px)]',
-            !isFullscreen && isSquare && 'md:h-full md:max-h-[min(100%,680px)] md:w-auto md:max-w-[min(calc(100%-5.5rem),680px)]',
+            // Desktop: sculpted obsidian Cinema Stage (video stage + below-video transport dock)
+            !isFullscreen && 'md:rounded-[24px] md:border md:border-white/[0.1] md:shadow-[0_24px_80px_rgba(0,0,0,0.85)]',
+            !isFullscreen && !isLandscape && !isSquare && 'md:h-full md:max-h-[min(100%,860px)] md:w-fit md:min-w-[310px] md:max-w-[min(calc(100%-5.5rem),520px)]',
+            !isFullscreen && isSquare && 'md:h-full md:max-h-[min(100%,720px)] md:w-fit md:min-w-[340px] md:max-w-[min(calc(100%-5.5rem),680px)]',
             !isFullscreen && isLandscape && 'md:w-[min(calc(100%-5.5rem),920px)] md:h-auto md:max-h-full',
             // Fullscreen: zero border, true aspect ratio preserved via object-contain
-            isFullscreen && 'fixed inset-0 z-50 w-screen h-screen max-w-none max-h-none rounded-none border-none shadow-none [aspect-ratio:auto]'
+            isFullscreen && 'fixed inset-0 z-50 w-screen h-screen max-w-none max-h-none rounded-none border-none shadow-none bg-black'
           )}
           style={{ '--clip-ratio': String(videoRatio) } as React.CSSProperties}
         >
+          {/* VIDEO STAGE AREA (Holds video + overlaid HUDs; Desktop Transport Dock sits below when !isFullscreen) */}
+          <div
+            className={cn(
+              'relative w-full flex-1 min-h-0 overflow-hidden bg-black',
+              !isFullscreen && 'md:[aspect-ratio:var(--clip-ratio)]',
+              !isFullscreen && !isLandscape && 'md:w-auto md:mx-auto md:max-w-full'
+            )}
+          >
           {/* VIDEO CANVAS & AMBIENT MATTE */}
           <div
             className="absolute inset-0 z-0 flex items-center justify-center overflow-hidden cursor-pointer bg-zinc-950"
@@ -904,7 +1080,7 @@ export function ClipPlayer({
               shouldDimDesktopChrome && 'md:opacity-0'
             )}
           >
-            <div className="flex items-center gap-2 pointer-events-auto">
+            <div className={cn('flex items-center gap-2', shouldDimDesktopChrome ? 'pointer-events-auto md:pointer-events-none' : 'pointer-events-auto')}>
               <div className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-mono tabular-nums font-semibold text-zinc-100 border border-white/[0.12] shadow-sm">
                 {idx + 1} / {totalClips}
               </div>
@@ -923,7 +1099,10 @@ export function ClipPlayer({
                   e.stopPropagation();
                   toggleFullscreen();
                 }}
-                className="pointer-events-auto min-w-[44px] min-h-[44px] px-3 rounded-full bg-black/70 hover:bg-black/90 backdrop-blur-md border border-white/15 text-white flex items-center justify-center gap-1.5 text-xs font-medium transition-colors cursor-pointer"
+                className={cn(
+                  'min-w-[44px] min-h-[44px] px-3 rounded-full bg-black/70 hover:bg-black/90 backdrop-blur-md border border-white/15 text-white flex items-center justify-center gap-1.5 text-xs font-medium transition-colors cursor-pointer',
+                  shouldDimDesktopChrome ? 'pointer-events-auto md:pointer-events-none' : 'pointer-events-auto'
+                )}
                 aria-label={language === 'ka' ? 'სრული ეკრანიდან გამოსვლა' : 'Exit Fullscreen'}
               >
                 <Minimize2 size={16} />
@@ -933,7 +1112,7 @@ export function ClipPlayer({
           </div>
 
           {/* MOBILE RIGHT THUMB ACTION RAIL (Screens < md, positioned safely above Cinema Transport Dock) */}
-          <div className="flex md:hidden absolute right-2.5 bottom-[108px] z-20 flex-col items-center gap-2.5 pointer-events-none">
+          <div className="flex md:hidden absolute right-2.5 bottom-[92px] z-20 flex-col items-center gap-2 pointer-events-none">
             {/* Creator Avatar (unified 44x44 tap target) */}
             <button
               type="button"
@@ -946,8 +1125,14 @@ export function ClipPlayer({
               className="relative pointer-events-auto w-11 h-11 min-w-[44px] min-h-[44px] rounded-full border border-white/30 bg-zinc-900 shadow-lg flex items-center justify-center text-white cursor-pointer"
             >
               <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
-                {clip.creatorAvatar ? (
-                  <img referrerPolicy="no-referrer" src={clip.creatorAvatar} alt={clip.creatorName} className="w-full h-full object-cover" />
+                {showCreatorAvatar ? (
+                  <img
+                    referrerPolicy="no-referrer"
+                    src={clip.creatorAvatar}
+                    alt={clip.creatorName}
+                    onError={() => setBrokenAvatarUrl(clip.creatorAvatar || '')}
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
                   <UserIcon size={18} />
                 )}
@@ -1057,10 +1242,10 @@ export function ClipPlayer({
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.94, y: 8 }}
                   transition={{ duration: 0.14 }}
-                  className="md:hidden absolute right-14 bottom-[112px] z-40 w-52 max-w-[calc(100%-4.5rem)] rounded-2xl bg-zinc-950/95 border border-white/[0.14] shadow-2xl backdrop-blur-xl p-1.5 flex flex-col gap-1 pointer-events-auto select-none"
+                  className="md:hidden absolute right-14 bottom-[96px] z-40 w-52 max-w-[calc(100%-4.5rem)] rounded-2xl bg-zinc-950/95 border border-white/[0.14] shadow-2xl backdrop-blur-xl p-1.5 flex flex-col gap-1 pointer-events-auto select-none"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="px-3 py-1.5 flex items-center justify-between border-b border-white/[0.08] text-zinc-400">
+                  <div className="px-3 py-1 flex items-center justify-between border-b border-white/[0.08] text-zinc-400">
                     <span className="text-[11px] font-semibold uppercase tracking-wider">
                       {language === 'ka' ? 'ხელსაწყოები' : 'Clip Tools'}
                     </span>
@@ -1068,9 +1253,9 @@ export function ClipPlayer({
                       type="button"
                       onClick={() => setIsMobileMoreOpen(false)}
                       aria-label={language === 'ka' ? 'დახურვა' : 'Close menu'}
-                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] -mr-1.5 flex items-center justify-center rounded-xl hover:bg-white/10 text-zinc-400 hover:text-white transition-colors cursor-pointer"
                     >
-                      <X size={15} />
+                      <X size={16} />
                     </button>
                   </div>
 
@@ -1164,33 +1349,52 @@ export function ClipPlayer({
             )}
           </AnimatePresence>
 
-          {/* BOTTOM CINEMA HUD: METADATA BLOCK + STACKED TRANSPORT CONTROL DOCK */}
-          <div className="absolute bottom-0 left-0 right-0 z-20 flex flex-col justify-end bg-gradient-to-t from-black/95 via-black/75 to-transparent pt-14 pointer-events-none">
+          {/* BOTTOM CINEMA HUD: COMPACT METADATA OVERLAY + MOBILE/FULLSCREEN TRANSPORT DOCK */}
+          <div
+            className={cn(
+              'absolute bottom-0 left-0 right-0 z-20 flex flex-col justify-end bg-gradient-to-t from-black/88 via-black/45 to-transparent pt-6 md:pt-5 pointer-events-none transition-all duration-300',
+              shouldDimDesktopChrome && 'md:opacity-0 md:translate-y-1'
+            )}
+          >
+            {/* METADATA, PRODUCT CARD & SOUND INFO */}
+            <div className="px-3 sm:px-4 pb-1.5 md:pb-2 pr-16 md:pr-4 flex flex-col gap-1 text-left">
+              {/* Creator Handle + Inline Audio Attribution on Desktop */}
+              <div
+                className={cn(
+                  'flex items-center justify-between gap-2 min-w-0 max-w-full',
+                  shouldDimDesktopChrome ? 'pointer-events-auto md:pointer-events-none' : 'pointer-events-auto'
+                )}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      await exitFullscreenIfNeeded();
+                      onOpenCreatorProfile(clip.creatorId, clip.creatorName, clip.creatorAvatar);
+                    }}
+                    aria-label={language === 'ka' ? `ავტორი: @${clip.creatorName}` : `Creator: @${clip.creatorName}`}
+                    className="font-bold text-xs sm:text-[13px] text-white hover:underline flex items-center gap-1 cursor-pointer truncate min-w-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                  >
+                    <span className="truncate">@{clip.creatorName}</span>
+                    {clip.creatorId.startsWith('proton-system') && (
+                      <CheckCircle2 size={13} className="text-proton-accent shrink-0" />
+                    )}
+                  </button>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-white/[0.08] border border-white/[0.12] text-zinc-200 font-medium shrink-0">
+                    {clip.creatorId.startsWith('proton-system')
+                      ? (language === 'ka' ? 'ოფიციალური' : 'Official')
+                      : (language === 'ka' ? 'ავტორი' : 'Creator')}
+                  </span>
+                </div>
 
-            {/* METADATA, PRODUCT CARD & SOUND INFO (Never overlaps seek bar or mobile right rail) */}
-            <div className="px-3.5 sm:px-4 md:px-5 pb-2 pr-16 md:pr-5 flex flex-col gap-2 text-left">
-              {/* Creator Handle */}
-              <div className="flex items-center gap-2 pointer-events-auto min-w-0 max-w-full">
-                <button
-                  type="button"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    await exitFullscreenIfNeeded();
-                    onOpenCreatorProfile(clip.creatorId, clip.creatorName, clip.creatorAvatar);
-                  }}
-                  aria-label={language === 'ka' ? `ავტორი: @${clip.creatorName}` : `Creator: @${clip.creatorName}`}
-                  className="font-bold text-xs sm:text-sm text-white hover:underline flex items-center gap-1.5 cursor-pointer truncate min-w-0"
-                >
-                  <span className="truncate">@{clip.creatorName}</span>
-                  {clip.creatorId.startsWith('proton-system') && (
-                    <CheckCircle2 size={14} className="text-proton-accent shrink-0" />
-                  )}
-                </button>
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/[0.12] text-zinc-200 font-medium shrink-0">
-                  {clip.creatorId.startsWith('proton-system')
-                    ? (language === 'ka' ? 'ოფიციალური' : 'Official')
-                    : (language === 'ka' ? 'ავტორი' : 'Creator')}
-                </span>
+                {/* Desktop Compact Audio Pill in same row to preserve vertical frame */}
+                <div className="hidden md:flex items-center gap-1.5 text-zinc-300 min-w-0 max-w-[200px] shrink">
+                  <Music size={11} className="text-zinc-300 shrink-0" />
+                  <span className="text-[11px] font-mono text-zinc-200 truncate">
+                    {clip.soundName || `Original Audio - @${clip.creatorName}`}
+                  </span>
+                </div>
               </div>
 
               {/* Caption & Hashtags */}
@@ -1202,19 +1406,24 @@ export function ClipPlayer({
                 if (!rawCaption) return null;
 
                 return (
-                  <div className="pointer-events-auto w-full max-w-md">
+                  <div
+                    className={cn(
+                      'w-full max-w-md',
+                      shouldDimDesktopChrome ? 'pointer-events-auto md:pointer-events-none' : 'pointer-events-auto'
+                    )}
+                  >
                     <div
                       className={cn(
                         'transition-all duration-200',
                         isExpanded
-                          ? 'max-h-28 sm:max-h-36 overflow-y-auto bg-zinc-950/85 backdrop-blur-md p-2.5 rounded-xl border border-white/[0.1] shadow-xl custom-scrollbar'
+                          ? 'max-h-28 sm:max-h-36 overflow-y-auto bg-zinc-950/85 backdrop-blur-md p-2 rounded-xl border border-white/[0.1] shadow-xl custom-scrollbar'
                           : 'overflow-hidden'
                       )}
                     >
                       <p
                         className={cn(
-                          'text-xs font-normal text-zinc-100 leading-relaxed drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] select-text',
-                          !isExpanded && 'line-clamp-2'
+                          'text-xs font-normal text-zinc-100 leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] select-text',
+                          !isExpanded && 'line-clamp-1 md:line-clamp-2'
                         )}
                       >
                         {rawCaption.split(' ').map((word: string, i: number) => {
@@ -1244,7 +1453,7 @@ export function ClipPlayer({
                           e.stopPropagation();
                           onToggleExpandCaption(clip.id);
                         }}
-                        className="mt-1 text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer flex items-center gap-1 focus:outline-none"
+                        className="mt-0.5 text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer flex items-center gap-1 focus:outline-none"
                       >
                         <span>
                           {isExpanded
@@ -1258,7 +1467,7 @@ export function ClipPlayer({
                 );
               })()}
 
-              {/* Tagged Product Shoppable Card */}
+              {/* Compact Tagged Product Shoppable Card */}
               {hasProduct && clip.productInfo && (() => {
                 const isSoldOut =
                   (clip.productInfo as any).status === 'sold' ||
@@ -1267,21 +1476,32 @@ export function ClipPlayer({
 
                 if (isSoldOut) {
                   return (
-                    <div className="bg-zinc-950/85 border border-white/[0.1] rounded-xl p-2 w-full max-w-[270px] sm:max-w-[300px] pointer-events-auto flex items-center justify-between gap-2 backdrop-blur-md opacity-80">
+                    <div
+                      className={cn(
+                        'bg-zinc-950/85 border border-white/[0.1] rounded-xl px-2 py-1.5 w-full max-w-[260px] sm:max-w-[290px] flex items-center justify-between gap-2 backdrop-blur-md opacity-80',
+                        shouldDimDesktopChrome ? 'pointer-events-auto md:pointer-events-none' : 'pointer-events-auto'
+                      )}
+                    >
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
-                          {clip.productInfo.image ? (
-                            <img referrerPolicy="no-referrer" src={clip.productInfo.image} className="w-full h-full object-cover grayscale" alt="" />
+                        <div className="w-7 h-7 rounded-lg bg-zinc-800 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
+                          {showProductImg ? (
+                            <img
+                              referrerPolicy="no-referrer"
+                              src={clip.productInfo.image}
+                              onError={() => setBrokenProductImgUrl(clip.productInfo?.image || '')}
+                              className="w-full h-full object-cover grayscale"
+                              alt={clip.productInfo.title}
+                            />
                           ) : (
-                            <ShoppingBag size={14} className="text-zinc-400" />
+                            <ShoppingBag size={13} className="text-zinc-400" />
                           )}
                         </div>
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex items-center gap-1.5">
                           <h4 className="text-xs font-semibold text-zinc-300 truncate">{clip.productInfo.title}</h4>
-                          <p className="text-[11px] font-mono text-zinc-400 line-through">${clip.productInfo.price}</p>
+                          <span className="text-[11px] font-mono text-zinc-400 line-through shrink-0">${clip.productInfo.price}</span>
                         </div>
                       </div>
-                      <span className="px-2.5 py-1 rounded-lg bg-zinc-800 text-[11px] font-semibold text-zinc-300 shrink-0">
+                      <span className="px-2 py-0.5 rounded-lg bg-zinc-800 text-[11px] font-semibold text-zinc-300 shrink-0">
                         {language === 'ka' ? 'ამოსყიდულია' : 'Sold Out'}
                       </span>
                     </div>
@@ -1297,159 +1517,59 @@ export function ClipPlayer({
                       await exitFullscreenIfNeeded();
                       onOpenCheckout(clip);
                     }}
-                    className="bg-zinc-950/90 hover:bg-zinc-900 border border-white/[0.14] hover:border-proton-accent/60 rounded-xl p-2 w-full max-w-[270px] sm:max-w-[310px] pointer-events-auto flex items-center justify-between gap-2.5 shadow-xl backdrop-blur-md transition-all cursor-pointer group/shop text-left"
+                    className={cn(
+                      'bg-zinc-950/90 hover:bg-zinc-900 border border-white/[0.14] hover:border-proton-accent/60 rounded-xl px-2 py-1.5 w-full max-w-[265px] sm:max-w-[300px] flex items-center justify-between gap-2 shadow-xl backdrop-blur-md transition-all cursor-pointer group/shop text-left',
+                      shouldDimDesktopChrome ? 'pointer-events-auto md:pointer-events-none' : 'pointer-events-auto'
+                    )}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-lg bg-white/[0.06] border border-white/[0.1] overflow-hidden shrink-0 flex items-center justify-center">
-                        {clip.productInfo.image ? (
-                          <img referrerPolicy="no-referrer" src={clip.productInfo.image} className="w-full h-full object-cover" alt="" />
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-white/[0.06] border border-white/[0.1] overflow-hidden shrink-0 flex items-center justify-center">
+                        {showProductImg ? (
+                          <img
+                            referrerPolicy="no-referrer"
+                            src={clip.productInfo.image}
+                            onError={() => setBrokenProductImgUrl(clip.productInfo?.image || '')}
+                            className="w-full h-full object-cover"
+                            alt={clip.productInfo.title}
+                          />
                         ) : (
-                          <ShoppingBag size={14} className="text-proton-accent" />
+                          <ShoppingBag size={13} className="text-proton-accent" />
                         )}
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex items-center gap-1.5">
                         <h4 className="text-xs font-semibold text-white truncate">
                           {clip.productInfo.title}
                         </h4>
-                        <p className="text-[11px] font-mono text-emerald-400 font-semibold">
+                        <span className="text-[11px] font-mono text-emerald-400 font-semibold shrink-0">
                           ${clip.productInfo.price}
-                        </p>
+                        </span>
                       </div>
                     </div>
-                    <span className="px-2.5 py-1.5 rounded-lg bg-proton-accent group-hover/shop:bg-proton-accent-hover text-proton-on-accent text-[11px] font-semibold flex items-center gap-1 transition-colors shrink-0">
-                      <ShoppingBag size={12} />
+                    <span className="px-2 py-1 rounded-lg bg-proton-accent group-hover/shop:bg-proton-accent-hover text-proton-on-accent text-[11px] font-semibold flex items-center gap-1 transition-colors shrink-0">
+                      <ShoppingBag size={11} />
                       <span>{language === 'ka' ? 'ყიდვა' : 'Buy Now'}</span>
-                      <ChevronRight size={12} />
+                      <ChevronRight size={11} />
                     </span>
                   </button>
                 );
               })()}
 
-              {/* Audio Track Attribution */}
-              <div className="flex items-center gap-2 text-zinc-300 pointer-events-auto min-w-0 max-w-[260px] sm:max-w-xs">
-                <div className="w-5 h-5 rounded-full bg-white/[0.08] border border-white/[0.1] flex items-center justify-center shrink-0">
-                  <Music size={11} className="text-zinc-200" />
-                </div>
+              {/* Mobile Audio Track Attribution (Desktop shows inline with creator handle above) */}
+              <div className="flex md:hidden items-center gap-1.5 text-zinc-300 pointer-events-auto min-w-0 max-w-[260px]">
+                <Music size={11} className="text-zinc-300 shrink-0" />
                 <span className="text-[11px] font-mono text-zinc-200 truncate">
                   {clip.soundName || `Original Audio - @${clip.creatorName}`}
                 </span>
               </div>
             </div>
 
-            {/* CINEMA TRANSPORT CONTROL DOCK (Inset Seek Bar + Play/Pause + Timecode + Volume + Fullscreen) */}
-            {idx === currentIndex && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className={cn(
-                  'px-3 sm:px-4 pb-2.5 sm:pb-3 pt-1 flex flex-col gap-1 pointer-events-auto transition-opacity duration-300',
-                  shouldDimDesktopChrome && 'md:opacity-20'
-                )}
-              >
-                {/* Inset Seek Bar (clear of rounded corners and metadata) */}
-                <ReelProgressBar
-                  videoElement={resolvedVideoEl}
-                  clip={clip}
-                  onScrubStateChange={setIsScrubbing}
-                />
-
-                {/* Transport Buttons Row */}
-                <div className="flex items-center justify-between gap-2">
-                  {/* Left Transport Cluster: Play/Pause + Timecode */}
-                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onTogglePlay(idx);
-                      }}
-                      aria-label={
-                        isPlaying
-                          ? (language === 'ka' ? 'პაუზა' : 'Pause')
-                          : (language === 'ka' ? 'დაკვრა' : 'Play')
-                      }
-                      title={
-                        isPlaying
-                          ? (language === 'ka' ? 'პაუზა (Space)' : 'Pause (Space)')
-                          : (language === 'ka' ? 'დაკვრა (Space)' : 'Play (Space)')
-                      }
-                      className="min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.1] text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                    >
-                      {isPlaying ? (
-                        <Pause size={17} className="fill-white" />
-                      ) : (
-                        <Play size={17} className="fill-white ml-0.5" />
-                      )}
-                    </button>
-
-                    <div
-                      className="px-2 py-1 rounded-lg bg-black/45 border border-white/[0.08] text-[11px] sm:text-xs font-mono tabular-nums text-zinc-200 flex items-center gap-1 shrink-0"
-                      title={language === 'ka' ? 'დროის კოდი' : 'Playback time'}
-                    >
-                      <span>{formatTimecode(currentTime)}</span>
-                      <span className="text-zinc-500">/</span>
-                      <span className="text-zinc-400">{formatTimecode(duration || clip.duration)}</span>
-                    </div>
-                  </div>
-
-                  {/* Right Transport Cluster: Mute + Desktop Volume Slider + Fullscreen */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <div className="flex items-center gap-1.5 rounded-xl bg-white/[0.06] border border-white/[0.08] pr-1 sm:pr-2.5">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleMute();
-                        }}
-                        aria-label={isMuted ? (language === 'ka' ? 'ხმის ჩართვა' : 'Unmute') : (language === 'ka' ? 'ხმის გათიშვა' : 'Mute')}
-                        title={isMuted ? (language === 'ka' ? 'ხმის ჩართვა (M)' : 'Unmute (M)') : (language === 'ka' ? 'ხმის გათიშვა (M)' : 'Mute (M)')}
-                        className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/[0.1] text-white flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        <VolumeIcon size={17} />
-                      </button>
-
-                      {onVolumeChange && (
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.05}
-                          value={isMuted ? 0 : volume}
-                          onChange={(e) => {
-                            e.stopPropagation();
-                            onVolumeChange(parseFloat(e.target.value));
-                          }}
-                          onClick={(e) => e.stopPropagation()}
-                          aria-label={language === 'ka' ? 'ხმის სიმძლავრე' : 'Volume'}
-                          className="hidden sm:block w-16 md:w-20 h-1 accent-[var(--proton-accent)] cursor-pointer"
-                        />
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleFullscreen();
-                      }}
-                      aria-label={
-                        isFullscreen
-                          ? (language === 'ka' ? 'სრული ეკრანიდან გამოსვლა' : 'Exit Fullscreen')
-                          : (language === 'ka' ? 'სრული ეკრანი' : 'Fullscreen')
-                      }
-                      title={
-                        isFullscreen
-                          ? (language === 'ka' ? 'სრული ეკრანიდან გამოსვლა (F)' : 'Exit Fullscreen (F)')
-                          : (language === 'ka' ? 'სრული ეკრანი (F)' : 'Fullscreen (F)')
-                      }
-                      className="min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.1] text-white flex items-center justify-center transition-colors cursor-pointer"
-                    >
-                      {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
+            {/* Mobile & Fullscreen Transport Dock inside video overlay */}
+            {renderTransportDock(false)}
           </div>
+          </div>
+
+          {/* Desktop Non-Overlapping Transport Dock BELOW the video canvas */}
+          {!isFullscreen && renderTransportDock(true)}
         </div>
 
         {/* DESKTOP ADJACENT EXTERNAL ACTION RAIL (Outside video frame on md+ viewports) */}
@@ -1462,8 +1582,14 @@ export function ClipPlayer({
             className="relative w-11 h-11 min-w-[44px] min-h-[44px] rounded-full border border-white/20 hover:border-proton-accent bg-zinc-900 transition-colors shadow-lg flex items-center justify-center text-white cursor-pointer"
           >
             <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
-              {clip.creatorAvatar ? (
-                <img referrerPolicy="no-referrer" src={clip.creatorAvatar} alt={clip.creatorName} className="w-full h-full object-cover" />
+              {showCreatorAvatar ? (
+                <img
+                  referrerPolicy="no-referrer"
+                  src={clip.creatorAvatar}
+                  alt={clip.creatorName}
+                  onError={() => setBrokenAvatarUrl(clip.creatorAvatar || '')}
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 <UserIcon size={18} />
               )}

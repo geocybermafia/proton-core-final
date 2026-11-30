@@ -73,6 +73,70 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
     }
   }, []);
 
+  // Track active programmatic smooth scroll so intermediate scroll events do not revert currentIndex
+  const programmaticScrollRef = useRef<{
+    targetTop: number;
+    targetIndex: number;
+    safetyTimer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
+
+  const clearProgrammaticScroll = useCallback(() => {
+    if (programmaticScrollRef.current?.safetyTimer) {
+      clearTimeout(programmaticScrollRef.current.safetyTimer);
+    }
+    programmaticScrollRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => clearProgrammaticScroll();
+  }, [clearProgrammaticScroll]);
+
+  // Clamp currentIndex if filtered clips list shrinks below active index
+  useEffect(() => {
+    if (clipsLength === 0 && currentIndex !== 0) {
+      setCurrentIndex(0);
+    } else if (clipsLength > 0 && currentIndex >= clipsLength) {
+      setCurrentIndex(0);
+      if (containerRef.current) {
+        containerRef.current.scrollTop = 0;
+      }
+    }
+  }, [clipsLength, currentIndex, containerRef]);
+
+  const scrollToClipIndex = useCallback((index: number, behavior: ScrollBehavior = 'smooth') => {
+    const clampedIndex = Math.max(0, Math.min(Math.max(0, clipsLength - 1), index));
+    const container = containerRef.current;
+
+    if (!container) {
+      setCurrentIndex(clampedIndex);
+      setIsPlaying(true);
+      return;
+    }
+
+    const height = container.clientHeight;
+    const targetTop = clampedIndex * height;
+
+    clearProgrammaticScroll();
+
+    if (behavior === 'smooth' && Math.abs(container.scrollTop - targetTop) > 4 && height > 0) {
+      const safetyTimer = setTimeout(() => {
+        programmaticScrollRef.current = null;
+      }, 900);
+      programmaticScrollRef.current = {
+        targetTop,
+        targetIndex: clampedIndex,
+        safetyTimer,
+      };
+    }
+
+    setCurrentIndex(clampedIndex);
+    setIsPlaying(true);
+    container.scrollTo({
+      top: targetTop,
+      behavior,
+    });
+  }, [clipsLength, containerRef, clearProgrammaticScroll]);
+
   // Toggles play/pause for a specific index or currently active clip
   const togglePlay = useCallback((index: number) => {
     const video = videoRefs.current[index];
@@ -82,20 +146,13 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
         setIsPlaying(false);
       } else {
         if (index !== currentIndex) {
-          setCurrentIndex(index);
-          setIsPlaying(true);
-          if (containerRef.current) {
-            containerRef.current.scrollTo({
-              top: index * containerRef.current.clientHeight,
-              behavior: 'smooth'
-            });
-          }
+          scrollToClipIndex(index, 'smooth');
         } else {
           safePlay(video, index);
         }
       }
     }
-  }, [currentIndex, containerRef, safePause, safePlay]);
+  }, [currentIndex, safePause, safePlay, scrollToClipIndex]);
 
   const toggleMute = useCallback(() => {
     setIsMuted(prev => {
@@ -158,22 +215,45 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
     }
   }, [currentIndex, isPlaying, clipsLength, serializedUrls, safePause, safePlay]);
 
+  // Clear programmatic scroll guard cleanly if browser fires scrollend
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const handleScrollEnd = () => {
+      clearProgrammaticScroll();
+    };
+    container.addEventListener('scrollend', handleScrollEnd);
+    return () => {
+      container.removeEventListener('scrollend', handleScrollEnd);
+    };
+  }, [containerRef, clearProgrammaticScroll]);
+
   // Handle active slide tracking via native element scrolls
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const container = e.currentTarget;
     const scrollPosition = container.scrollTop;
     const height = container.clientHeight;
     if (height === 0) return;
-    
+
+    const pending = programmaticScrollRef.current;
+    if (pending) {
+      if (Math.abs(scrollPosition - pending.targetTop) <= 4) {
+        clearProgrammaticScroll();
+      } else {
+        return;
+      }
+    }
+
     const newIndex = Math.round(scrollPosition / height);
     if (newIndex !== currentIndex && newIndex >= 0 && newIndex < clipsLength) {
       setCurrentIndex(newIndex);
       setIsPlaying(true); // Automatically play the newly scrolled clip
     }
-  }, [currentIndex, clipsLength]);
+  }, [currentIndex, clipsLength, clearProgrammaticScroll]);
 
   // Reset states
   const resetPlayback = useCallback(() => {
+    clearProgrammaticScroll();
     setCurrentIndex(0);
     setIsPlaying(true);
     if (containerRef.current) {
@@ -191,11 +271,12 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
         }
       }
     });
-  }, [containerRef, safePause]);
+  }, [containerRef, safePause, clearProgrammaticScroll]);
 
   // Clean up and release decoding memory resources completely on unmount (extremely crucial for SPAs with heavy video streams)
   useEffect(() => {
     return () => {
+      clearProgrammaticScroll();
       Object.keys(videoRefs.current).forEach(key => {
         const idx = parseInt(key, 10);
         const video = videoRefs.current[idx];
@@ -212,7 +293,7 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
       videoRefs.current = {};
       playPromises.current = {};
     };
-  }, []);
+  }, [clearProgrammaticScroll]);
 
   return {
     currentIndex,
@@ -228,6 +309,8 @@ export function useClipPlayback(clips: any[], containerRef: React.RefObject<HTML
     togglePlay,
     toggleMute,
     handleScroll,
+    scrollToClipIndex,
+    clearProgrammaticScroll,
     resetPlayback
   };
 }
