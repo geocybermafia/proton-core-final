@@ -376,6 +376,43 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   const [activeListingType, setActiveListingType] = useState<'all' | 'product' | 'service' | 'project'>('all');
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [isDesktopNavDropdownOpen, setIsDesktopNavDropdownOpen] = useState(false);
+  const desktopNavDropdownRef = useRef<HTMLDivElement>(null);
+  const desktopNavTriggerRef = useRef<HTMLButtonElement>(null);
+  const desktopNavMenuRef = useRef<HTMLDivElement>(null);
+  const desktopNavInitialFocusRef = useRef<'first' | 'last'>('first');
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (desktopNavDropdownRef.current && !desktopNavDropdownRef.current.contains(event.target as Node)) {
+        setIsDesktopNavDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsDesktopNavDropdownOpen(false);
+        desktopNavTriggerRef.current?.focus();
+      }
+    };
+    if (isDesktopNavDropdownOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleKeyDown);
+      const rafId = requestAnimationFrame(() => {
+        const items = desktopNavMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+        if (items && items.length > 0) {
+          const target = desktopNavInitialFocusRef.current === 'last' ? items[items.length - 1] : items[0];
+          target?.focus();
+        }
+        desktopNavInitialFocusRef.current = 'first';
+      });
+      return () => {
+        cancelAnimationFrame(rafId);
+        document.removeEventListener('mousedown', handleClickOutside);
+        document.removeEventListener('keydown', handleKeyDown);
+      };
+    }
+    return undefined;
+  }, [isDesktopNavDropdownOpen]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [allUserMessages, setAllUserMessages] = useState<any[]>([]);
 
@@ -4826,9 +4863,9 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       )}
     >
       {/* Main Proton Header (PROTON // მარკეტი) */}
-      <div className="w-full bg-proton-card/95 border-b border-proton-border pt-[max(0.5rem,env(safe-area-inset-top,0px))] pb-2 md:pt-[max(0.875rem,env(safe-area-inset-top,0px))] md:pb-3.5 px-3 sm:px-6 lg:px-8 flex flex-col gap-2 md:gap-3 sticky top-0 z-50 backdrop-blur-md">
+      <div className="w-full bg-proton-card/95 border-b border-proton-border pt-[max(0.5rem,env(safe-area-inset-top,0px))] pb-2 md:pt-[max(0.875rem,env(safe-area-inset-top,0px))] md:pb-3.5 px-2.5 xs:px-3 sm:px-6 lg:px-8 flex flex-col gap-2 md:gap-3 sticky top-0 z-50 backdrop-blur-md">
         {/* Top bar layer */}
-        <div className="w-full flex flex-nowrap items-center justify-between gap-1 sm:gap-3 lg:gap-4">
+        <div className="w-full max-w-[1680px] mx-auto flex flex-nowrap items-center justify-between gap-1 xs:gap-1.5 sm:gap-3 lg:gap-4">
           
           {/* Logo element */}
           <div 
@@ -4842,136 +4879,18 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             className="flex items-center gap-2 cursor-pointer select-none grow-0 shrink-0"
           >
             <div className="flex items-center">
-              <div className="bg-proton-bg border border-proton-border text-proton-text font-black px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-l-xl text-[11px] sm:text-sm tracking-tighter uppercase whitespace-nowrap flex items-center gap-1 sm:gap-1.5">
+              <div className="bg-proton-bg border border-proton-border text-proton-text font-black px-2 xs:px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-l-xl text-[10px] xs:text-[11px] sm:text-sm tracking-tighter uppercase whitespace-nowrap flex items-center gap-1 sm:gap-1.5">
                 <span className="text-proton-accent">PROTON</span>
-                <span className="text-proton-muted/60 font-mono text-[10px] sm:text-[11px]">//</span>
+                <span className="text-proton-muted/60 font-mono text-[9px] xs:text-[10px] sm:text-[11px]">//</span>
               </div>
-              <div className="bg-proton-card text-proton-accent border border-proton-border border-l-0 font-bold px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-r-xl text-[11px] sm:text-sm tracking-tighter uppercase whitespace-nowrap">
+              <div className="bg-proton-card text-proton-accent border border-proton-border border-l-0 font-bold px-2 xs:px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-r-xl text-[10px] xs:text-[11px] sm:text-sm tracking-tighter uppercase whitespace-nowrap">
                 {language === 'ka' ? 'მარკეტი' : 'market'}
               </div>
             </div>
           </div>
 
-          {/* Desktop Primary Navigation: Browse | Seller Cabinet | My Orders */}
-          <nav
-            aria-label={language === 'ka' ? 'მარკეტის მთავარი ნავიგაცია' : 'Marketplace primary navigation'}
-            className="hidden md:flex items-center bg-proton-bg border border-proton-border p-1 rounded-xl gap-1 shrink-0"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                if (activeBottomTab === 'messages') closeInlineMessages();
-                else setActiveBottomTab('home');
-                setShowOnlyFavorites(false);
-                setViewMode('browse');
-              }}
-              className={cn(
-                "px-2.5 lg:px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 text-[10px] lg:text-[11px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap",
-                viewMode === 'browse' && activeBottomTab !== 'messages' && !showOnlyFavorites
-                  ? "bg-proton-accent text-proton-on-accent font-black shadow-sm"
-                  : "text-proton-muted hover:text-proton-text hover:bg-proton-card"
-              )}
-              title={language === 'ka' ? 'განცხადებების დათვალიერება' : 'Browse Marketplace'}
-            >
-              <LayoutGrid size={13} />
-              <span>{language === 'ka' ? 'ბაზარი' : 'Browse'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!user) {
-                  showToast(language === 'ka' ? "გთხოვთ გაიაროთ ავტორიზაცია გამყიდველის კაბინეტის სანახავად." : "Please sign in to open Seller Cabinet.", 'warning');
-                  onOpenAuthModal?.();
-                  return;
-                }
-                if (activeBottomTab === 'messages') closeInlineMessages();
-                else setActiveBottomTab('home');
-                setViewMode('my-listings');
-                setProfileSubMode('selling');
-              }}
-              className={cn(
-                "px-2.5 lg:px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 text-[10px] lg:text-[11px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap relative",
-                viewMode === 'my-listings' && profileSubMode === 'selling' && activeBottomTab !== 'messages'
-                  ? "bg-proton-accent text-proton-on-accent font-black shadow-sm"
-                  : "text-proton-muted hover:text-proton-text hover:bg-proton-card"
-              )}
-              title={language === 'ka' ? 'გამყიდველის კაბინეტი' : 'Seller Cabinet'}
-            >
-              <Store size={13} />
-              <span className="xl:hidden">{language === 'ka' ? 'გაყიდვები' : 'Selling'}</span>
-              <span className="hidden xl:inline">{language === 'ka' ? 'გამყიდველის კაბინეტი' : 'Seller Cabinet'}</span>
-              {sellerOrderCounts.actionRequired > 0 && (
-                <span className={cn(
-                  "inline-flex items-center justify-center h-4 min-w-[16px] px-1 text-[9px] font-black leading-none rounded-full",
-                  viewMode === 'my-listings' && profileSubMode === 'selling' && activeBottomTab !== 'messages'
-                    ? "bg-black/20 text-proton-on-accent"
-                    : "bg-amber-500 text-zinc-950"
-                )}>
-                  {sellerOrderCounts.actionRequired}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!user) {
-                  showToast(language === 'ka' ? "გთხოვთ გაიაროთ ავტორიზაცია შეკვეთების სანახავად." : "Please sign in to view your orders.", 'warning');
-                  onOpenAuthModal?.();
-                  return;
-                }
-                if (activeBottomTab === 'messages') closeInlineMessages();
-                else setActiveBottomTab('home');
-                setViewMode('my-listings');
-                setProfileSubMode('buying');
-              }}
-              className={cn(
-                "px-2.5 lg:px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 text-[10px] lg:text-[11px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap relative",
-                viewMode === 'my-listings' && profileSubMode === 'buying' && activeBottomTab !== 'messages'
-                  ? "bg-proton-accent text-proton-on-accent font-black shadow-sm"
-                  : "text-proton-muted hover:text-proton-text hover:bg-proton-card"
-              )}
-              title={language === 'ka' ? 'ჩემი შეკვეთები' : 'My Orders'}
-            >
-              <Package size={13} />
-              <span className="xl:hidden">{language === 'ka' ? 'შეკვეთები' : 'Orders'}</span>
-              <span className="hidden xl:inline">{language === 'ka' ? 'ჩემი შეკვეთები' : 'My Orders'}</span>
-              {buyerOrders.length > 0 && (
-                <span className={cn(
-                  "inline-flex items-center justify-center h-4 min-w-[16px] px-1 text-[9px] font-black leading-none rounded-full",
-                  viewMode === 'my-listings' && profileSubMode === 'buying' && activeBottomTab !== 'messages'
-                    ? "bg-black/20 text-proton-on-accent"
-                    : "bg-proton-accent text-proton-on-accent"
-                )}>
-                  {buyerOrders.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (activeBottomTab === 'messages') closeInlineMessages();
-                else setActiveBottomTab('home');
-                setShowOnlyFavorites(false);
-                setViewMode('rankings');
-              }}
-              className={cn(
-                "px-2.5 lg:px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 text-[10px] lg:text-[11px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap",
-                viewMode === 'rankings' && activeBottomTab !== 'messages'
-                  ? "bg-proton-accent text-proton-on-accent font-black shadow-sm"
-                  : "text-proton-muted hover:text-proton-text hover:bg-proton-card"
-              )}
-              title={language === 'ka' ? 'რეიტინგები და მიღწევები' : 'Rankings & Achievements'}
-            >
-              <Trophy size={13} />
-              <span>{language === 'ka' ? 'რეიტინგები' : 'Rankings'}</span>
-            </button>
-          </nav>
-
-          {/* Desktop Search Bar Grouping */}
-          <div className="hidden md:flex flex-1 min-w-[120px] max-w-md items-center gap-3">
+          {/* Desktop Search Bar Grouping (Expanded to use freed space) */}
+          <div className="hidden md:flex flex-1 min-w-0 max-w-3xl items-center">
             {/* Input search */}
             <div className="flex-1 relative">
               <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 opacity-70 text-proton-accent" />
@@ -4984,7 +4903,10 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               />
               {searchRaw && (
                 <button 
+                  type="button"
                   onClick={() => { setSearch(''); setSearchRaw(''); }}
+                  aria-label={language === 'ka' ? 'ძებნის გასუფთავება' : 'Clear search'}
+                  title={language === 'ka' ? 'ძებნის გასუფთავება' : 'Clear search'}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-proton-muted hover:text-proton-text font-bold text-xs cursor-pointer"
                 >
                   ✕
@@ -4993,8 +4915,253 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             </div>
           </div>
 
+          {/* Desktop Primary Navigation Dropdown Menu */}
+          <div className="hidden md:flex relative shrink-0 md:mr-auto" ref={desktopNavDropdownRef}>
+            {(() => {
+              const isBrowseActive = viewMode === 'browse' && activeBottomTab !== 'messages' && !showOnlyFavorites;
+              const isSellerActive = viewMode === 'my-listings' && profileSubMode === 'selling' && activeBottomTab !== 'messages';
+              const isOrdersActive = viewMode === 'my-listings' && profileSubMode === 'buying' && activeBottomTab !== 'messages';
+              const isRankingsActive = viewMode === 'rankings' && activeBottomTab !== 'messages';
+              const isDesktopNavActive = isBrowseActive || isSellerActive || isOrdersActive || isRankingsActive;
+
+              const triggerTitle = isBrowseActive
+                ? (language === 'ka' ? 'ბაზარი' : 'Browse')
+                : isSellerActive
+                ? (language === 'ka' ? 'გამყიდველის კაბინეტი' : 'Seller Cabinet')
+                : isOrdersActive
+                ? (language === 'ka' ? 'ჩემი შეკვეთები' : 'My Orders')
+                : isRankingsActive
+                ? (language === 'ka' ? 'რეიტინგები' : 'Rankings')
+                : (language === 'ka' ? 'ნავიგაცია' : 'Navigation');
+
+              return (
+                <button
+                  ref={desktopNavTriggerRef}
+                  type="button"
+                  onClick={() => {
+                    desktopNavInitialFocusRef.current = 'first';
+                    setIsDesktopNavDropdownOpen(prev => !prev);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      desktopNavInitialFocusRef.current = 'first';
+                      setIsDesktopNavDropdownOpen(true);
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      desktopNavInitialFocusRef.current = 'last';
+                      setIsDesktopNavDropdownOpen(true);
+                    }
+                  }}
+                  aria-expanded={isDesktopNavDropdownOpen}
+                  aria-haspopup="menu"
+                  aria-controls="desktop-market-nav-menu"
+                  aria-label={language === 'ka' ? 'ნავიგაციის მენიუ' : 'Navigation Menu'}
+                  title={triggerTitle}
+                  className={cn(
+                    "px-2.5 lg:px-3 py-2 rounded-xl border transition-all flex items-center gap-1.5 lg:gap-2 text-xs font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap shadow-sm",
+                    isDesktopNavDropdownOpen || isDesktopNavActive
+                      ? "bg-proton-card border-proton-accent/50 text-proton-text"
+                      : "bg-proton-bg border-proton-border text-proton-muted hover:text-proton-text hover:bg-proton-card"
+                  )}
+                >
+                  <LayoutGrid size={14} className="text-proton-accent shrink-0" />
+                  <span className="max-w-[115px] lg:max-w-[150px] xl:max-w-[210px] truncate">
+                    {isBrowseActive ? (
+                      language === 'ka' ? 'ბაზარი' : 'Browse'
+                    ) : isSellerActive ? (
+                      <>
+                        <span className="xl:hidden">{language === 'ka' ? 'კაბინეტი' : 'Selling'}</span>
+                        <span className="hidden xl:inline">{language === 'ka' ? 'გამყიდველის კაბინეტი' : 'Seller Cabinet'}</span>
+                      </>
+                    ) : isOrdersActive ? (
+                      <>
+                        <span className="xl:hidden">{language === 'ka' ? 'შეკვეთები' : 'Orders'}</span>
+                        <span className="hidden xl:inline">{language === 'ka' ? 'ჩემი შეკვეთები' : 'My Orders'}</span>
+                      </>
+                    ) : isRankingsActive ? (
+                      language === 'ka' ? 'რეიტინგები' : 'Rankings'
+                    ) : (
+                      language === 'ka' ? 'ნავიგაცია' : 'Navigation'
+                    )}
+                  </span>
+                  {sellerOrderCounts.actionRequired > 0 ? (
+                    <span
+                      aria-label={language === 'ka' ? 'მოქმედება საჭიროა' : 'Action required'}
+                      className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0"
+                    />
+                  ) : buyerOrders.length > 0 ? (
+                    <span
+                      aria-label={language === 'ka' ? 'აქტიური შეკვეთები' : 'Active orders'}
+                      className="w-2 h-2 rounded-full bg-proton-accent shrink-0"
+                    />
+                  ) : null}
+                  <ChevronDown size={14} className={cn("transition-transform duration-200 text-proton-muted shrink-0", isDesktopNavDropdownOpen && "rotate-180")} />
+                </button>
+              );
+            })()}
+
+            {isDesktopNavDropdownOpen && (
+              <div 
+                id="desktop-market-nav-menu"
+                ref={desktopNavMenuRef}
+                role="menu"
+                aria-label={language === 'ka' ? 'მარკეტის მთავარი ნავიგაცია' : 'Marketplace primary navigation'}
+                onKeyDown={(e) => {
+                  const items = Array.from(desktopNavMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') || []);
+                  if (items.length === 0) return;
+                  const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    items[(idx + 1) % items.length]?.focus();
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    items[(idx - 1 + items.length) % items.length]?.focus();
+                  } else if (e.key === 'Home') {
+                    e.preventDefault();
+                    items[0]?.focus();
+                  } else if (e.key === 'End') {
+                    e.preventDefault();
+                    items[items.length - 1]?.focus();
+                  } else if (e.key === 'Tab') {
+                    setIsDesktopNavDropdownOpen(false);
+                  }
+                }}
+                className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-proton-card/95 border border-proton-border shadow-2xl z-[100] p-2 space-y-1 backdrop-blur-xl"
+              >
+                {/* Browse */}
+                <button
+                  role="menuitem"
+                  type="button"
+                  onClick={() => {
+                    if (activeBottomTab === 'messages') closeInlineMessages();
+                    else setActiveBottomTab('home');
+                    setShowOnlyFavorites(false);
+                    setViewMode('browse');
+                    setIsDesktopNavDropdownOpen(false);
+                  }}
+                  className={cn(
+                    "w-full px-3 py-2.5 rounded-xl transition-all flex items-center justify-between text-xs font-bold uppercase tracking-wider cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-proton-accent",
+                    viewMode === 'browse' && activeBottomTab !== 'messages' && !showOnlyFavorites
+                      ? "bg-proton-accent text-proton-on-accent font-black shadow-sm"
+                      : "text-proton-muted hover:text-proton-text hover:bg-proton-bg"
+                  )}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <LayoutGrid size={15} />
+                    <span>{language === 'ka' ? 'ბაზარი' : 'Browse'}</span>
+                  </div>
+                </button>
+
+                {/* Seller Cabinet */}
+                <button
+                  role="menuitem"
+                  type="button"
+                  onClick={() => {
+                    if (!user) {
+                      setIsDesktopNavDropdownOpen(false);
+                      showToast(language === 'ka' ? "გთხოვთ გაიაროთ ავტორიზაცია გამყიდველის კაბინეტის სანახავად." : "Please sign in to open Seller Cabinet.", 'warning');
+                      onOpenAuthModal?.();
+                      return;
+                    }
+                    if (activeBottomTab === 'messages') closeInlineMessages();
+                    else setActiveBottomTab('home');
+                    setViewMode('my-listings');
+                    setProfileSubMode('selling');
+                    setIsDesktopNavDropdownOpen(false);
+                  }}
+                  className={cn(
+                    "w-full px-3 py-2.5 rounded-xl transition-all flex items-center justify-between text-xs font-bold uppercase tracking-wider cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-proton-accent",
+                    viewMode === 'my-listings' && profileSubMode === 'selling' && activeBottomTab !== 'messages'
+                      ? "bg-proton-accent text-proton-on-accent font-black shadow-sm"
+                      : "text-proton-muted hover:text-proton-text hover:bg-proton-bg"
+                  )}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Store size={15} />
+                    <span>{language === 'ka' ? 'გამყიდველის კაბინეტი' : 'Seller Cabinet'}</span>
+                  </div>
+                  {sellerOrderCounts.actionRequired > 0 && (
+                    <span className={cn(
+                      "inline-flex items-center justify-center h-4 min-w-[16px] px-1 text-[9px] font-black leading-none rounded-full",
+                      viewMode === 'my-listings' && profileSubMode === 'selling' && activeBottomTab !== 'messages'
+                        ? "bg-black/20 text-proton-on-accent"
+                        : "bg-amber-500 text-zinc-950"
+                    )}>
+                      {sellerOrderCounts.actionRequired}
+                    </span>
+                  )}
+                </button>
+
+                {/* My Orders */}
+                <button
+                  role="menuitem"
+                  type="button"
+                  onClick={() => {
+                    if (!user) {
+                      setIsDesktopNavDropdownOpen(false);
+                      showToast(language === 'ka' ? "გთხოვთ გაიაროთ ავტორიზაცია შეკვეთების სანახავად." : "Please sign in to view your orders.", 'warning');
+                      onOpenAuthModal?.();
+                      return;
+                    }
+                    if (activeBottomTab === 'messages') closeInlineMessages();
+                    else setActiveBottomTab('home');
+                    setViewMode('my-listings');
+                    setProfileSubMode('buying');
+                    setIsDesktopNavDropdownOpen(false);
+                  }}
+                  className={cn(
+                    "w-full px-3 py-2.5 rounded-xl transition-all flex items-center justify-between text-xs font-bold uppercase tracking-wider cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-proton-accent",
+                    viewMode === 'my-listings' && profileSubMode === 'buying' && activeBottomTab !== 'messages'
+                      ? "bg-proton-accent text-proton-on-accent font-black shadow-sm"
+                      : "text-proton-muted hover:text-proton-text hover:bg-proton-bg"
+                  )}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Package size={15} />
+                    <span>{language === 'ka' ? 'ჩემი შეკვეთები' : 'My Orders'}</span>
+                  </div>
+                  {buyerOrders.length > 0 && (
+                    <span className={cn(
+                      "inline-flex items-center justify-center h-4 min-w-[16px] px-1 text-[9px] font-black leading-none rounded-full",
+                      viewMode === 'my-listings' && profileSubMode === 'buying' && activeBottomTab !== 'messages'
+                        ? "bg-black/20 text-proton-on-accent"
+                        : "bg-proton-accent text-proton-on-accent"
+                    )}>
+                      {buyerOrders.length}
+                    </span>
+                  )}
+                </button>
+
+                {/* Rankings */}
+                <button
+                  role="menuitem"
+                  type="button"
+                  onClick={() => {
+                    if (activeBottomTab === 'messages') closeInlineMessages();
+                    else setActiveBottomTab('home');
+                    setShowOnlyFavorites(false);
+                    setViewMode('rankings');
+                    setIsDesktopNavDropdownOpen(false);
+                  }}
+                  className={cn(
+                    "w-full px-3 py-2.5 rounded-xl transition-all flex items-center justify-between text-xs font-bold uppercase tracking-wider cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-proton-accent",
+                    viewMode === 'rankings' && activeBottomTab !== 'messages'
+                      ? "bg-proton-accent text-proton-on-accent font-black shadow-sm"
+                      : "text-proton-muted hover:text-proton-text hover:bg-proton-bg"
+                  )}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Trophy size={15} />
+                    <span>{language === 'ka' ? 'რეიტინგები' : 'Rankings'}</span>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
+
           {/* Action buttons list (Utilities + Single Add Listing CTA) */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-0.5 xs:gap-1 sm:gap-1.5 shrink-0">
             {/* Create Listing Button (Single canonical location on both Mobile & Desktop) */}
             <button
               type="button"
@@ -5009,7 +5176,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                 resetListingForm();
                 setViewMode('create');
               }}
-              className={cn("relative flex font-black px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs items-center justify-center gap-1 transition-all shadow-md cursor-pointer hover:scale-[1.02] active:scale-[0.98] shrink-0 before:absolute before:-inset-y-2 before:-inset-x-1 sm:before:hidden", currentTheme.accentBg)}
+              className={cn("relative flex font-black px-2 xs:px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs items-center justify-center gap-1 transition-all shadow-md cursor-pointer hover:scale-[1.02] active:scale-[0.98] shrink-0 before:absolute before:-inset-y-2 before:-inset-x-1 sm:before:hidden", currentTheme.accentBg)}
               title={language === 'ka' ? 'განცხადების დამატება' : 'Create Listing'}
             >
               <Plus size={14} className="stroke-[3]" />
@@ -5065,7 +5232,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                 setViewMode('browse');
               }}
               className={cn(
-                "relative p-2 sm:p-2.5 rounded-xl transition-all cursor-pointer border flex items-center justify-center before:absolute before:-inset-2 sm:before:hidden",
+                "relative p-1.5 xs:p-2 sm:p-2.5 rounded-xl transition-all cursor-pointer border flex items-center justify-center before:absolute before:-inset-2 sm:before:hidden",
                 showOnlyFavorites 
                   ? "text-rose-500 bg-rose-500/10 border-rose-500/30" 
                   : "text-proton-muted hover:text-proton-accent hover:bg-proton-bg border-transparent"
@@ -5084,7 +5251,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             <button 
               type="button"
               onClick={() => setIsCartOpen(true)}
-              className="relative p-2 sm:p-2.5 text-proton-muted hover:text-proton-accent hover:bg-proton-bg rounded-xl transition-all cursor-pointer flex items-center justify-center before:absolute before:-inset-2 sm:before:hidden"
+              className="relative p-1.5 xs:p-2 sm:p-2.5 text-proton-muted hover:text-proton-accent hover:bg-proton-bg rounded-xl transition-all cursor-pointer flex items-center justify-center before:absolute before:-inset-2 sm:before:hidden"
               title={language === 'ka' ? 'კალათა' : 'Shopping Cart'}
             >
               <ShoppingBag size={16} />
@@ -5100,7 +5267,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               <button 
                 type="button"
                 onClick={onBack}
-                className="relative p-2 md:px-3 md:py-2 bg-proton-bg hover:bg-proton-accent/10 border border-proton-border hover:border-proton-accent/40 text-proton-text hover:text-proton-accent font-black rounded-xl text-[10px] sm:text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:scale-[1.02] active:scale-[0.98] before:absolute before:-inset-2 sm:before:hidden"
+                className="relative p-1.5 xs:p-2 md:px-3 md:py-2 bg-proton-bg hover:bg-proton-accent/10 border border-proton-border hover:border-proton-accent/40 text-proton-text hover:text-proton-accent font-black rounded-xl text-[10px] sm:text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:scale-[1.02] active:scale-[0.98] before:absolute before:-inset-2 sm:before:hidden"
                 title={language === 'ka' ? 'მთავარზე დაბრუნება' : 'Return to Dashboard'}
               >
                 <LayoutDashboard size={14} className="text-proton-accent" />
@@ -5126,6 +5293,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                 <button 
                   type="button"
                   onClick={() => { setSearch(''); setSearchRaw(''); }}
+                  aria-label={language === 'ka' ? 'ძებნის გასუფთავება' : 'Clear search'}
+                  title={language === 'ka' ? 'ძებნის გასუფთავება' : 'Clear search'}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-proton-muted hover:text-proton-text font-bold text-xs cursor-pointer"
                 >
                   ✕

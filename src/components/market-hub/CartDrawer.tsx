@@ -95,6 +95,16 @@ export const CartDrawer = React.memo(function CartDrawer({
   onRemoveFromCart,
   onCheckout
 }: CartDrawerProps) {
+  const [touched, setTouched] = useState<{ phone?: boolean; city?: boolean; address?: boolean }>({});
+  const [hasAttemptedCheckout, setHasAttemptedCheckout] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setHasAttemptedCheckout(false);
+      setTouched({});
+    }
+  }, [isOpen]);
+
   const hasPhysicalItems = cart.some(item => isPhysicalListing(item));
   const isCartShippingValid = !hasPhysicalItems || Boolean(
     shippingDetails &&
@@ -314,7 +324,7 @@ export const CartDrawer = React.memo(function CartDrawer({
                         </span>
                       </div>
 
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
                         <input
                           type="text"
                           value={shippingDetails.recipientName}
@@ -323,28 +333,76 @@ export const CartDrawer = React.memo(function CartDrawer({
                           className={cn("w-full px-3 py-2 rounded-xl border text-base md:text-xs focus:outline-none", currentTheme.input)}
                         />
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <input
-                            type="tel"
-                            value={shippingDetails.phone}
-                            onChange={e => onChangeShippingDetails({ ...shippingDetails, phone: e.target.value })}
-                            placeholder={language === 'ka' ? 'ტელეფონი *' : 'Phone *'}
-                            className={cn("w-full px-3 py-2 rounded-xl border text-base md:text-xs focus:outline-none font-mono", currentTheme.input)}
-                          />
+                          <div>
+                            <input
+                              type="tel"
+                              value={shippingDetails.phone}
+                              onChange={e => {
+                                onChangeShippingDetails({ ...shippingDetails, phone: e.target.value });
+                                setTouched(prev => ({ ...prev, phone: true }));
+                              }}
+                              onBlur={() => setTouched(prev => ({ ...prev, phone: true }))}
+                              placeholder={language === 'ka' ? 'ტელეფონის ნომერი *' : 'Phone number *'}
+                              aria-invalid={Boolean((touched.phone || hasAttemptedCheckout) && shippingDetails.phone.trim().length < 4)}
+                              className={cn(
+                                "w-full px-3 py-2 rounded-xl border text-base md:text-xs focus:outline-none font-mono",
+                                currentTheme.input,
+                                (touched.phone || hasAttemptedCheckout) && shippingDetails.phone.trim().length < 4 && "border-rose-500/70 focus:border-rose-500"
+                              )}
+                            />
+                            {(touched.phone || hasAttemptedCheckout) && shippingDetails.phone.trim().length < 4 && (
+                              <p className="text-xs sm:text-[13px] font-semibold text-rose-500 mt-1 ml-1 leading-snug">
+                                {language === 'ka' ? 'გთხოვთ, შეავსოთ ტელეფონის ნომერი' : 'Please enter your phone number'}
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <input
+                              type="text"
+                              value={shippingDetails.city}
+                              onChange={e => {
+                                onChangeShippingDetails({ ...shippingDetails, city: e.target.value });
+                                setTouched(prev => ({ ...prev, city: true }));
+                              }}
+                              onBlur={() => setTouched(prev => ({ ...prev, city: true }))}
+                              placeholder={language === 'ka' ? 'ქალაქი *' : 'City *'}
+                              aria-invalid={Boolean((touched.city || hasAttemptedCheckout) && shippingDetails.city.trim().length < 2)}
+                              className={cn(
+                                "w-full px-3 py-2 rounded-xl border text-base md:text-xs focus:outline-none",
+                                currentTheme.input,
+                                (touched.city || hasAttemptedCheckout) && shippingDetails.city.trim().length < 2 && "border-rose-500/70 focus:border-rose-500"
+                              )}
+                            />
+                            {(touched.city || hasAttemptedCheckout) && shippingDetails.city.trim().length < 2 && (
+                              <p className="text-xs sm:text-[13px] font-semibold text-rose-500 mt-1 ml-1 leading-snug">
+                                {language === 'ka' ? 'გთხოვთ, მიუთითოთ ქალაქი' : 'Please enter your city'}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div>
                           <input
                             type="text"
-                            value={shippingDetails.city}
-                            onChange={e => onChangeShippingDetails({ ...shippingDetails, city: e.target.value })}
-                            placeholder={language === 'ka' ? 'ქალაქი *' : 'City *'}
-                            className={cn("w-full px-3 py-2 rounded-xl border text-base md:text-xs focus:outline-none", currentTheme.input)}
+                            value={shippingDetails.address}
+                            onChange={e => {
+                              onChangeShippingDetails({ ...shippingDetails, address: e.target.value });
+                              setTouched(prev => ({ ...prev, address: true }));
+                            }}
+                            onBlur={() => setTouched(prev => ({ ...prev, address: true }))}
+                            placeholder={language === 'ka' ? 'მიწოდების მისამართი *' : 'Delivery address *'}
+                            aria-invalid={Boolean((touched.address || hasAttemptedCheckout) && shippingDetails.address.trim().length < 3)}
+                            className={cn(
+                              "w-full px-3 py-2 rounded-xl border text-base md:text-xs focus:outline-none",
+                              currentTheme.input,
+                              (touched.address || hasAttemptedCheckout) && shippingDetails.address.trim().length < 3 && "border-rose-500/70 focus:border-rose-500"
+                            )}
                           />
+                          {(touched.address || hasAttemptedCheckout) && shippingDetails.address.trim().length < 3 && (
+                            <p className="text-xs sm:text-[13px] font-semibold text-rose-500 mt-1 ml-1 leading-snug">
+                              {language === 'ka' ? 'გთხოვთ, მიუთითოთ მიწოდების მისამართი' : 'Please enter your delivery address'}
+                            </p>
+                          )}
                         </div>
-                        <input
-                          type="text"
-                          value={shippingDetails.address}
-                          onChange={e => onChangeShippingDetails({ ...shippingDetails, address: e.target.value })}
-                          placeholder={language === 'ka' ? 'ზუსტი მისამართი (ქუჩა, ბინა) *' : 'Full Address (Street, Apt / Suite) *'}
-                          className={cn("w-full px-3 py-2 rounded-xl border text-base md:text-xs focus:outline-none", currentTheme.input)}
-                        />
                         <textarea
                           value={shippingDetails.notes || ''}
                           maxLength={200}
@@ -408,26 +466,33 @@ export const CartDrawer = React.memo(function CartDrawer({
                   </p>
                 </div>
 
-                <button 
-                  onClick={onCheckout}
-                  disabled={!canCheckout}
-                  className={cn(
-                    "w-full min-h-[48px] py-3.5 px-4 rounded-2xl text-[11px] font-black uppercase tracking-[0.12em] sm:tracking-[0.2em] text-center transition-all flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
-                    currentTheme.accentBg
-                  )}
-                >
-                  {isPlacingCartOrders ? (
-                    <>
-                      <Loader2 size={15} className="animate-spin" />
-                      <span>{language === 'ka' ? 'იგზავნება მოთხოვნები...' : 'Sending Requests...'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck size={16} />
-                      <span>{language === 'ka' ? 'შეკვეთის მოთხოვნის გაგზავნა' : 'Send Order Requests'}</span>
-                    </>
-                  )}
-                </button>
+                <div onClick={() => {
+                  if (!canCheckout) {
+                    setHasAttemptedCheckout(true);
+                    setTouched({ phone: true, city: true, address: true });
+                  }
+                }}>
+                  <button 
+                    onClick={onCheckout}
+                    disabled={!canCheckout}
+                    className={cn(
+                      "w-full min-h-[48px] py-3.5 px-4 rounded-2xl text-[11px] font-black uppercase tracking-[0.12em] sm:tracking-[0.2em] text-center transition-all flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
+                      currentTheme.accentBg
+                    )}
+                  >
+                    {isPlacingCartOrders ? (
+                      <>
+                        <Loader2 size={15} className="animate-spin" />
+                        <span>{language === 'ka' ? 'იგზავნება მოთხოვნები...' : 'Sending Requests...'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck size={16} />
+                        <span>{language === 'ka' ? 'შეკვეთის მოთხოვნის გაგზავნა' : 'Send Order Requests'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             )}
           </motion.div>
