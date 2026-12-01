@@ -10,6 +10,23 @@
   --color-proton-text: var(--proton-text);
   --color-proton-muted: var(--proton-muted);
   --color-proton-on-accent: var(--proton-on-accent);
+  --color-proton-project-surface: var(--proton-project-surface);
+  --color-proton-project-card: var(--proton-project-card);
+  --color-proton-project-card-hover: var(--proton-project-card-hover);
+  --color-proton-project-card-selected: var(--proton-project-card-selected);
+  --color-proton-project-border: var(--proton-project-border);
+  --color-proton-project-border-hover: var(--proton-project-border-hover);
+  --color-proton-project-border-selected: var(--proton-project-border-selected);
+  --color-proton-project-accent: var(--proton-project-accent);
+  --color-proton-project-accent-soft: var(--proton-project-accent-soft);
+  --color-proton-project-accent-ring: var(--proton-project-accent-ring);
+  --color-proton-project-icon-bg: var(--proton-project-icon-bg);
+  --color-proton-project-icon-bg-selected: var(--proton-project-icon-bg-selected);
+  --color-proton-project-text: var(--proton-project-text);
+  --color-proton-project-text-selected: var(--proton-project-text-selected);
+  --color-proton-project-muted: var(--proton-project-muted);
+  --color-proton-project-group-title: var(--proton-project-group-title);
+  --color-proton-project-radio: var(--proton-project-radio);
   
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
@@ -44,6 +61,23 @@
   --proton-on-accent: #ffffff;
   --proton-bg-image: linear-gradient(180deg, #0b0f17 0%, #111827 100%);
   --proton-bg-size: cover;
+  --proton-project-surface: color-mix(in srgb, var(--proton-bg) 90%, #a78bfa 10%);
+  --proton-project-card: color-mix(in srgb, var(--proton-card) 92%, #c4b5fd 8%);
+  --proton-project-card-hover: color-mix(in srgb, var(--proton-card) 82%, #a78bfa 18%);
+  --proton-project-card-selected: color-mix(in srgb, var(--proton-card) 74%, #7c3aed 26%);
+  --proton-project-border: color-mix(in srgb, var(--proton-border) 72%, #a78bfa 28%);
+  --proton-project-border-hover: rgba(167, 139, 250, 0.55);
+  --proton-project-border-selected: #a78bfa;
+  --proton-project-accent: #c4b5fd;
+  --proton-project-accent-soft: rgba(167, 139, 250, 0.22);
+  --proton-project-accent-ring: rgba(167, 139, 250, 0.24);
+  --proton-project-icon-bg: rgba(167, 139, 250, 0.12);
+  --proton-project-icon-bg-selected: rgba(167, 139, 250, 0.24);
+  --proton-project-text: var(--proton-text);
+  --proton-project-text-selected: #f5f3ff;
+  --proton-project-muted: var(--proton-muted);
+  --proton-project-group-title: #ddd6fe;
+  --proton-project-radio: color-mix(in srgb, var(--proton-muted) 65%, transparent);
 }
 
 [data-theme='enterprise'],
@@ -88,6 +122,23 @@
   --proton-on-accent: #ffffff;
   --proton-bg-image: radial-gradient(at 0% 0%, rgba(37, 99, 235, 0.03) 0%, transparent 50%), radial-gradient(at 100% 0%, rgba(30, 209, 219, 0.03) 0%, transparent 50%), radial-gradient(at 100% 100%, rgba(37, 99, 235, 0.03) 0%, transparent 50%), radial-gradient(at 0% 100%, rgba(30, 209, 219, 0.03) 0%, transparent 50%), #f8fafc;
   --proton-bg-size: cover;
+  --proton-project-surface: #f7f5ff;
+  --proton-project-card: #ffffff;
+  --proton-project-card-hover: #faf8ff;
+  --proton-project-card-selected: #f3efff;
+  --proton-project-border: #e5e0f4;
+  --proton-project-border-hover: #c4b5fd;
+  --proton-project-border-selected: #5222d0;
+  --proton-project-accent: #5222d0;
+  --proton-project-accent-soft: rgba(82, 34, 208, 0.14);
+  --proton-project-accent-ring: rgba(82, 34, 208, 0.18);
+  --proton-project-icon-bg: #f4f0ff;
+  --proton-project-icon-bg-selected: #ebe3ff;
+  --proton-project-text: #131029;
+  --proton-project-text-selected: #3b169c;
+  --proton-project-muted: #5c5775;
+  --proton-project-group-title: #4c1d95;
+  --proton-project-radio: #cbd5e1;
 }
 
 [data-theme='titanium'] {

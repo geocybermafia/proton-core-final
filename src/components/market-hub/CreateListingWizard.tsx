@@ -49,6 +49,8 @@ import {
   getFormattedListingAttributes
 } from './ListingSchemas';
 import { DynamicAttributesSection } from './DynamicAttributesSection';
+import { ProjectCategorySelector } from './ProjectCategorySelector';
+import { getProjectCategoryIcon } from './ProjectCategoryIcons';
 import { Listing } from '../../types';
 import { MarketListingCard } from './MarketListingCard';
 import { FastInput, FastTextarea } from './FastInputs';
@@ -1173,88 +1175,102 @@ export const CreateListingWizard: React.FC<CreateListingWizardProps> = ({
                     {/* Screen / Section 2: Strictly Filtered Categories for Selected Direction ONLY */}
                     {activeDirectionsReady && (
                       <div className="space-y-4 pt-2 border-t border-proton-border/70 animate-in fade-in duration-200" data-testid="separated-category-section">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label className={cn("text-[13px] sm:text-sm font-bold flex items-center gap-1.5", currentTheme.accent)}>
-                            <span>📁</span>
-                            <span>
-                              {language === 'ka'
-                                ? `${currentDirectionMeta.title} — აირჩიეთ კატეგორია`
-                                : `${currentDirectionMeta.title} — Select Category`}
-                            </span>
-                            <span className="text-rose-500">*</span>
-                          </label>
-                          <span className={cn("text-xs font-medium", currentTheme.muted)}>
-                            {language === 'ka'
-                              ? `ნაჩვენებია მხოლოდ „${currentDirectionMeta.title}“-ის კატეგორიები`
-                              : `Showing ${currentDirectionMeta.title} categories only`}
-                          </span>
-                        </div>
-
-                        {isUnmatchedLegacyCategory && (
-                          <div
-                            data-testid="legacy-listing-type-selector"
-                            className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2"
-                          >
-                            <div className="text-xs font-semibold text-proton-text">
-                              <span className="font-bold text-amber-500 mr-1.5">
-                                {language === 'ka' ? 'ძველი კატეგორია შენარჩუნებულია:' : 'Legacy category preserved:'}
-                              </span>
-                              <span>
-                                {CATEGORY_EMOJIS[formData.category] || '🏷️'} {getCategoryLabel(formData.category, t, language)}
+                        {formData.listingType === 'project' ? (
+                          <ProjectCategorySelector
+                            language={language}
+                            directionTitle={currentDirectionMeta.title}
+                            categoryGroups={categoryGroups}
+                            selectedCategory={formData.category}
+                            isUnmatchedLegacyCategory={isUnmatchedLegacyCategory}
+                            legacyCategoryLabel={getCategoryLabel(formData.category, t, language)}
+                            onSelectCategory={handleSelectCategory}
+                          />
+                        ) : (
+                          <>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className={cn("text-[13px] sm:text-sm font-bold flex items-center gap-1.5", currentTheme.accent)}>
+                                <span>📁</span>
+                                <span>
+                                  {language === 'ka'
+                                    ? `${currentDirectionMeta.title} — აირჩიეთ კატეგორია`
+                                    : `${currentDirectionMeta.title} — Select Category`}
+                                </span>
+                                <span className="text-rose-500">*</span>
+                              </label>
+                              <span className={cn("text-xs font-medium", currentTheme.muted)}>
+                                {language === 'ka'
+                                  ? `ნაჩვენებია მხოლოდ „${currentDirectionMeta.title}“-ის კატეგორიები`
+                                  : `Showing ${currentDirectionMeta.title} categories only`}
                               </span>
                             </div>
-                            <span className={cn("text-xs", currentTheme.muted)}>
-                              {language === 'ka'
-                                ? 'შეგიძლიათ დატოვოთ ან აირჩიოთ ახალი კატეგორია ქვემოთ'
-                                : 'Keep it as-is or select a new category below'}
-                            </span>
-                          </div>
-                        )}
 
-                        <div className="space-y-4" data-testid="category-select">
-                          {categoryGroups.map((group) => (
-                            <div key={group.groupId} className="space-y-2.5">
-                              {(categoryGroups.length > 1 || group.subtitle) && (
-                                <div className="flex flex-wrap items-baseline justify-between gap-1.5 px-0.5">
-                                  <h4 className={cn("text-xs font-bold uppercase tracking-wider", currentTheme.muted)}>
-                                    {group.title}
-                                  </h4>
-                                  {group.subtitle && (
-                                    <span className={cn("text-[11px] font-medium", currentTheme.muted)}>
-                                      {group.subtitle}
-                                    </span>
-                                  )}
+                            {isUnmatchedLegacyCategory && (
+                              <div
+                                data-testid="legacy-listing-type-selector"
+                                className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2"
+                              >
+                                <div className="text-xs font-semibold text-proton-text">
+                                  <span className="font-bold text-amber-500 mr-1.5">
+                                    {language === 'ka' ? 'ძველი კატეგორია შენარჩუნებულია:' : 'Legacy category preserved:'}
+                                  </span>
+                                  <span>
+                                    {CATEGORY_EMOJIS[formData.category] || '🏷️'} {getCategoryLabel(formData.category, t, language)}
+                                  </span>
                                 </div>
-                              )}
-                              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-2">
-                                {group.categories.map((cat) => {
-                                  const isSelected = formData.category === cat.id;
-                                  return (
-                                    <button
-                                      key={cat.id}
-                                      type="button"
-                                      data-testid={`category-option-${cat.id}`}
-                                      aria-pressed={isSelected}
-                                      onClick={() => handleSelectCategory(cat.id)}
-                                      className={cn(
-                                        "min-h-[46px] px-3.5 py-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 cursor-pointer",
-                                        isSelected
-                                          ? "bg-proton-accent/12 border-proton-accent text-proton-accent ring-1 ring-proton-accent/30 shadow-sm font-bold"
-                                          : "bg-proton-bg/70 border-proton-border text-proton-text hover:border-proton-accent/40 hover:bg-proton-bg font-semibold"
-                                      )}
-                                    >
-                                      <span className="flex items-center gap-2 min-w-0">
-                                        <span className="text-base shrink-0">{cat.emoji}</span>
-                                        <span className="text-xs sm:text-[13px] truncate">{cat.label}</span>
-                                      </span>
-                                      {isSelected && <Check size={14} className="shrink-0 stroke-[2.5]" />}
-                                    </button>
-                                  );
-                                })}
+                                <span className={cn("text-xs", currentTheme.muted)}>
+                                  {language === 'ka'
+                                    ? 'შეგიძლიათ დატოვოთ ან აირჩიოთ ახალი კატეგორია ქვემოთ'
+                                    : 'Keep it as-is or select a new category below'}
+                                </span>
                               </div>
+                            )}
+
+                            <div className="space-y-4" data-testid="category-select">
+                              {categoryGroups.map((group) => (
+                                <div key={group.groupId} className="space-y-2.5">
+                                  {(categoryGroups.length > 1 || group.subtitle) && (
+                                    <div className="flex flex-wrap items-baseline justify-between gap-1.5 px-0.5">
+                                      <h4 className={cn("text-xs font-bold uppercase tracking-wider", currentTheme.muted)}>
+                                        {group.title}
+                                      </h4>
+                                      {group.subtitle && (
+                                        <span className={cn("text-[11px] font-medium", currentTheme.muted)}>
+                                          {group.subtitle}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                  <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-2">
+                                    {group.categories.map((cat) => {
+                                      const isSelected = formData.category === cat.id;
+                                      return (
+                                        <button
+                                          key={cat.id}
+                                          type="button"
+                                          data-testid={`category-option-${cat.id}`}
+                                          aria-pressed={isSelected}
+                                          onClick={() => handleSelectCategory(cat.id)}
+                                          className={cn(
+                                            "min-h-[46px] px-3.5 py-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 cursor-pointer",
+                                            isSelected
+                                              ? "bg-proton-accent/12 border-proton-accent text-proton-accent ring-1 ring-proton-accent/30 shadow-sm font-bold"
+                                              : "bg-proton-bg/70 border-proton-border text-proton-text hover:border-proton-accent/40 hover:bg-proton-bg font-semibold"
+                                          )}
+                                        >
+                                          <span className="flex items-center gap-2 min-w-0">
+                                            <span className="text-base shrink-0">{cat.emoji}</span>
+                                            <span className="text-xs sm:text-[13px] truncate">{cat.label}</span>
+                                          </span>
+                                          {isSelected && <Check size={14} className="shrink-0 stroke-[2.5]" />}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
                             </div>
-                          ))}
-                        </div>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1263,6 +1279,11 @@ export const CreateListingWizard: React.FC<CreateListingWizardProps> = ({
 
               {/* Single Primary Title + Collapsible Optional Translation (revealed once direction is picked) */}
               {(hasSelectedDirection || viewMode === 'edit') && (() => {
+                const isProjectType = formData.listingType === 'project';
+                const SelectedProjectIcon = isProjectType ? getProjectCategoryIcon(formData.category) : null;
+                const selectedCategoryLabel = isProjectType
+                  ? getCategoryLabel(formData.category, t, language)
+                  : '';
                 const isKaPrimary = activeFormPrimaryLang === 'ka';
                 const resolvedTitleLabel = language === 'ka'
                   ? (activeSchema.titleLabelKa || t.market.form.title)
@@ -1283,18 +1304,47 @@ export const CreateListingWizard: React.FC<CreateListingWizardProps> = ({
                   : (language === 'ka' ? 'ქართული სათაური (GE · არასავალდებულო)' : 'Georgian Title (Optional)');
 
                 return (
-                  <div className="space-y-4 pt-2 border-t border-proton-border/70">
+                  <div className={cn(
+                    "space-y-4 pt-2 border-t",
+                    isProjectType ? "border-proton-project-border" : "border-proton-border/70"
+                  )}>
                     <div className="space-y-2 min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className={cn("text-[13px] sm:text-sm font-bold flex items-center gap-1.5 leading-snug", currentTheme.accent)}>
-                          <span>{isKaPrimary ? '🇬🇪' : '🇬🇧'}</span>
-                          <span>{resolvedTitleLabel}</span>
-                          <span className="text-rose-500">*</span>
-                        </label>
-                        {viewMode === 'edit' && activeFormPrimaryLang !== uiPrimaryLang && (
-                          <span className={cn("text-xs font-medium", currentTheme.muted)}>
-                            {isKaPrimary ? 'KA' : 'EN'}
+                        {isProjectType && SelectedProjectIcon ? (
+                          <label
+                            data-testid="project-title-label"
+                            className="text-[13px] sm:text-sm font-bold flex items-center gap-2 leading-snug text-proton-project-text"
+                          >
+                            <span className="w-6 h-6 rounded-lg bg-proton-project-icon-bg border border-proton-project-border text-proton-project-accent inline-flex items-center justify-center shrink-0">
+                              <SelectedProjectIcon size={14} />
+                            </span>
+                            <span>{resolvedTitleLabel}</span>
+                            <span className="text-rose-500">*</span>
+                          </label>
+                        ) : (
+                          <label className={cn("text-[13px] sm:text-sm font-bold flex items-center gap-1.5 leading-snug", currentTheme.accent)}>
+                            <span>{isKaPrimary ? '🇬🇪' : '🇬🇧'}</span>
+                            <span>{resolvedTitleLabel}</span>
+                            <span className="text-rose-500">*</span>
+                          </label>
+                        )}
+                        {isProjectType ? (
+                          <span
+                            data-testid="project-title-category-link"
+                            className="text-xs font-medium text-proton-project-muted flex items-center gap-1.5 min-w-0"
+                          >
+                            <span className="truncate max-w-[210px] sm:max-w-xs">{selectedCategoryLabel}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-semibold text-proton-project-accent shrink-0">
+                              {isKaPrimary ? 'KA' : 'EN'}
+                            </span>
                           </span>
+                        ) : (
+                          viewMode === 'edit' && activeFormPrimaryLang !== uiPrimaryLang && (
+                            <span className={cn("text-xs font-medium", currentTheme.muted)}>
+                              {isKaPrimary ? 'KA' : 'EN'}
+                            </span>
+                          )
                         )}
                       </div>
                       <FastInput
@@ -1315,6 +1365,7 @@ export const CreateListingWizard: React.FC<CreateListingWizardProps> = ({
                         className={cn(
                           "w-full min-h-[48px] px-4 py-3 rounded-2xl border text-base md:text-sm font-semibold shadow-inner transition-all scroll-mb-24",
                           currentTheme.input,
+                          isProjectType && !fieldErrors.title && "focus:border-proton-project-border-selected focus:ring-2 focus:ring-proton-project-accent-ring",
                           fieldErrors.title && "border-rose-500/70 focus:border-rose-500"
                         )}
                       />
@@ -1327,26 +1378,32 @@ export const CreateListingWizard: React.FC<CreateListingWizardProps> = ({
                           data-testid="toggle-secondary-title"
                           onClick={() => setShowSecondaryTitle(true)}
                           className={cn(
-                            "min-h-[40px] px-3.5 py-2 rounded-xl border border-proton-border/80 bg-proton-bg/60 hover:bg-proton-bg hover:border-proton-accent/40 text-xs sm:text-[13px] font-semibold transition-all cursor-pointer inline-flex items-center gap-2",
-                            currentTheme.muted,
-                            "hover:text-proton-text"
+                            "min-h-[40px] px-3.5 py-2 rounded-xl border text-xs sm:text-[13px] font-semibold transition-all cursor-pointer inline-flex items-center gap-2",
+                            isProjectType
+                              ? "border-proton-project-border bg-proton-project-surface/80 text-proton-project-muted hover:text-proton-project-text hover:border-proton-project-border-hover"
+                              : cn("border-proton-border/80 bg-proton-bg/60 hover:bg-proton-bg hover:border-proton-accent/40 hover:text-proton-text", currentTheme.muted)
                           )}
                         >
                           <span>{secondaryToggleLabel}</span>
                         </button>
                       </div>
                     ) : (
-                      <div className="space-y-2 p-4 rounded-2xl bg-proton-bg/60 border border-proton-border/80 min-w-0 animate-in fade-in">
+                      <div className={cn(
+                        "space-y-2 p-4 rounded-2xl border min-w-0 animate-in fade-in",
+                        isProjectType
+                          ? "bg-proton-project-surface border-proton-project-border"
+                          : "bg-proton-bg/60 border-proton-border/80"
+                      )}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label className={cn("text-xs sm:text-[13px] font-bold flex items-center gap-1.5", currentTheme.text)}>
-                            <span>{isKaPrimary ? '🇬🇧' : '🇬🇪'}</span>
+                          <label className={cn("text-xs sm:text-[13px] font-bold flex items-center gap-1.5", isProjectType ? "text-proton-project-text" : currentTheme.text)}>
+                            {!isProjectType && <span>{isKaPrimary ? '🇬🇧' : '🇬🇪'}</span>}
                             <span>{secondaryFieldLabel}</span>
                           </label>
                           {!secondaryValue.trim() && (
                             <button
                               type="button"
                               onClick={() => setShowSecondaryTitle(false)}
-                              className={cn("text-xs font-semibold hover:underline cursor-pointer", currentTheme.muted)}
+                              className={cn("text-xs font-semibold hover:underline cursor-pointer", isProjectType ? "text-proton-project-muted" : currentTheme.muted)}
                             >
                               {language === 'ka' ? 'დამალვა' : 'Hide'}
                             </button>
@@ -1363,7 +1420,8 @@ export const CreateListingWizard: React.FC<CreateListingWizardProps> = ({
                           placeholder={secondaryPlaceholder}
                           className={cn(
                             "w-full min-h-[46px] px-4 py-3 rounded-2xl border text-base md:text-sm font-semibold shadow-inner transition-all scroll-mb-24",
-                            currentTheme.input
+                            currentTheme.input,
+                            isProjectType && "focus:border-proton-project-border-selected focus:ring-2 focus:ring-proton-project-accent-ring"
                           )}
                         />
                       </div>
