@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { db } from '../firebase';
 import { useAuth } from './AuthContext';
 import { 
@@ -134,6 +134,30 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [ledgerItems, setLedgerItems] = useState<LedgerItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const errorSourceRef = useRef<'sellerOrders' | 'buyerOrders' | 'ledger' | 'action' | null>(null);
+
+  const setScopedError = useCallback(
+    (source: 'sellerOrders' | 'buyerOrders' | 'ledger' | 'action', message: string) => {
+      errorSourceRef.current = source;
+      setError(message);
+    },
+    []
+  );
+
+  const clearScopedError = useCallback(
+    (source: 'sellerOrders' | 'buyerOrders' | 'ledger' | 'action') => {
+      if (errorSourceRef.current === source) {
+        errorSourceRef.current = null;
+        setError(null);
+      }
+    },
+    []
+  );
+
+  const clearAllErrors = useCallback(() => {
+    errorSourceRef.current = null;
+    setError(null);
+  }, []);
 
   // Development-only in-memory simulation for Opportunity testing (zero Firestore writes)
   const [devSimulateOpportunity, setDevSimulateOpportunity] = useState<boolean>(false);
@@ -188,6 +212,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!user) {
       setSellerOrders(defaultSampleOrders);
       setBuyerOrders([]);
+      clearAllErrors();
       return;
     }
 
@@ -206,9 +231,10 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         })) as Order[];
         data.sort((a, b) => getOrderTimestamp(b.createdAt) - getOrderTimestamp(a.createdAt));
         setSellerOrders(data.length > 0 ? data : defaultSampleOrders);
+        clearScopedError('sellerOrders');
       }, (err) => {
         console.warn("[SellerContext] Firestore seller orders subscription warning:", err);
-        if (active) setError(err instanceof Error ? err.message : 'Failed to sync seller orders.');
+        if (active) setScopedError('sellerOrders', err instanceof Error ? err.message : 'Failed to sync seller orders.');
       });
 
       const qBuyerOrders = query(
@@ -223,9 +249,10 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         })) as Order[];
         data.sort((a, b) => getOrderTimestamp(b.createdAt) - getOrderTimestamp(a.createdAt));
         setBuyerOrders(data);
+        clearScopedError('buyerOrders');
       }, (err) => {
         console.warn("[SellerContext] Firestore buyer orders subscription warning:", err);
-        if (active) setError(err instanceof Error ? err.message : 'Failed to sync buyer orders.');
+        if (active) setScopedError('buyerOrders', err instanceof Error ? err.message : 'Failed to sync buyer orders.');
       });
 
       return () => {
@@ -235,7 +262,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
     } catch (e: any) {
       console.warn("[SellerContext] Orders query initialization error:", e);
-      setError(e instanceof Error ? e.message : 'Failed to initialize order subscriptions.');
+      setScopedError('sellerOrders', e instanceof Error ? e.message : 'Failed to initialize order subscriptions.');
     }
   }, [user?.uid]);
 
@@ -246,6 +273,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!user) {
       setLedgerItems([]);
       setLoading(false);
+      clearAllErrors();
       return;
     }
 
@@ -269,12 +297,15 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         items.sort((a, b) => b.id.localeCompare(a.id));
         if (active) setLedgerItems(items);
       }
-      if (active) setLoading(false);
+      if (active) {
+        clearScopedError('ledger');
+        setLoading(false);
+      }
     }, (err) => {
       if (!active) return;
       console.warn("[SellerContext] Ledger sync warning:", err);
       setLedgerItems([]);
-      setError(err instanceof Error ? err.message : 'Failed to sync historical financial records.');
+      setScopedError('ledger', err instanceof Error ? err.message : 'Failed to sync historical financial records.');
       setLoading(false);
     });
 
@@ -282,7 +313,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       active = false;
       unsubLedger();
     };
-  }, [user]);
+  }, [user?.uid]);
 
   // 4. Derive seller listings
   const sellerListings = useMemo(() => {
@@ -338,9 +369,9 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
    */
   const addLedgerItem = useCallback(async (_item: Omit<LedgerItem, 'id' | 'total'>) => {
     const err = new Error('Payouts and client-initiated ledger entries are temporarily disabled.');
-    setError(err.message);
+    setScopedError('action', err.message);
     throw err;
-  }, []);
+  }, [setScopedError]);
 
   /**
    * Ledger items are immutable on the client; direct client writes are prohibited by Firestore rules.
@@ -399,7 +430,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 : 'Invalid or unauthorized image URL'
             );
             console.error('[SellerContext] Draft listing image validation error:', err);
-            setError(err.message);
+            setScopedError('action', err.message);
             throw err;
           }
         }
@@ -488,7 +519,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         'auth/unauthenticated'
       );
       console.error("[SellerContext] Publish listing error:", err);
-      setError(err.message);
+      setScopedError('action', err.message);
       throw err;
     }
 
@@ -510,7 +541,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         'listings/invalid-price'
       );
       console.error("[SellerContext] Publish listing error:", err);
-      setError(err.message);
+      setScopedError('action', err.message);
       throw err;
     }
     const price = priceValidation.price;
@@ -560,7 +591,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             code
           );
           console.error('[SellerContext] Publish listing image validation error:', err);
-          setError(err.message);
+          setScopedError('action', err.message);
           throw err;
         }
       }
@@ -648,15 +679,15 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         listingType: created.listingType || listingType,
       };
 
-      setError(null);
+      clearScopedError('action');
       setAllListings(prev => [confirmedListing, ...prev.filter(l => l.id !== confirmedListing.id)]);
       return confirmedListing;
     } catch (err: any) {
       console.error("[SellerContext] Secure publish listing failed:", err);
-      setError(err instanceof Error ? err.message : 'Failed to publish listing securely');
+      setScopedError('action', err instanceof Error ? err.message : 'Failed to publish listing securely');
       throw err;
     }
-  }, [user]);
+  }, [user, clearScopedError, setScopedError]);
 
   /**
    * Creates an order securely.
@@ -671,14 +702,14 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!user) {
       const err = new Error('Authentication required to create an order');
       console.error("[SellerContext] Create order error:", err);
-      setError(err.message);
+      setScopedError('action', err.message);
       throw err;
     }
 
     if (!payload.listingId) {
       const err = new Error('Listing ID is required to create an order');
       console.error("[SellerContext] Create order error:", err);
-      setError(err.message);
+      setScopedError('action', err.message);
       throw err;
     }
 
@@ -729,13 +760,14 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           item.id === payload.listingId ? { ...item, ...appliedLock } : item
         )));
       }
+      clearScopedError('action');
       return newOrder;
     } catch (err: any) {
       console.error("[SellerContext] Firestore create order failed:", err);
-      setError(err instanceof Error ? err.message : 'Failed to create order in Firestore');
+      setScopedError('action', err instanceof Error ? err.message : 'Failed to create order in Firestore');
       throw err;
     }
-  }, [user]);
+  }, [user, clearScopedError, setScopedError]);
 
   /**
    * Updates order status with strict transition validation, atomic digital asset finalization, and state rollback.
@@ -794,15 +826,16 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const docRef = doc(db, 'orders', orderId);
         await setDoc(docRef, { status }, { merge: true });
       }
+      clearScopedError('action');
     } catch (err: any) {
       console.error("[SellerContext] Firestore order status update failed, rolling back:", err);
       setSellerOrders(prevSellerOrders);
       setBuyerOrders(prevBuyerOrders);
       setAllListings(prevAllListings);
-      setError(err instanceof Error ? err.message : 'Failed to update order status');
+      setScopedError('action', err instanceof Error ? err.message : 'Failed to update order status');
       throw err;
     }
-  }, [user, sellerOrders, buyerOrders, allListings]);
+  }, [user, sellerOrders, buyerOrders, allListings, clearScopedError, setScopedError]);
 
   const refresh = useCallback(async () => {
     // Re-trigger signals handled via active onSnapshot listeners

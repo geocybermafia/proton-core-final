@@ -256,3 +256,14 @@ export function formatCurrencyBreakdown(
     })
     .join(' · ');
 }
+
+export function formatOrderAmountWithCurrency(
+  order: { amount?: unknown; grossAmount?: unknown; price?: unknown; currency?: string | null } | null | undefined
+): string {
+  const amount = getOrderAmount(order as Order);
+  const formatted = amount % 1 === 0
+    ? amount.toLocaleString('en-US')
+    : amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const rawCurrency = typeof order?.currency === 'string' ? order.currency.trim().toUpperCase() : '';
+  return rawCurrency ? `${formatted} ${rawCurrency}` : formatted;
+}

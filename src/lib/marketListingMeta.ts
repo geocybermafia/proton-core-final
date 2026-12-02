@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 export interface ListingPreviewMeta {
   id: string;
@@ -105,43 +106,61 @@ export async function fetchListingPreviewData(listingId: string): Promise<Listin
   // 2. Fallback to public Firestore REST API (works across serverless & sandboxes without service account JSON)
   if (!result) {
     try {
-      const projectId = 'proton-core-ai';
-      const dbId = 'ai-studio-01dfb83a-da41-4952-8647-6368b0e05d51';
-      const apiKey = 'AIzaSyAawNki7fRFS_ZQGiAiXh4dmFNOH0OpZDM';
-      const restUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/listings/${encodeURIComponent(cleanId)}?key=${apiKey}`;
+      const projectId = (
+        process.env.FIREBASE_PROJECT_ID ||
+        process.env.VITE_FIREBASE_PROJECT_ID ||
+        firebaseAppletConfig.projectId ||
+        ''
+      ).trim();
+      const dbId = (
+        process.env.FIRESTORE_DATABASE_ID ||
+        firebaseAppletConfig.firestoreDatabaseId ||
+        ''
+      ).trim();
+      const apiKey = (
+        process.env.FIREBASE_WEB_API_KEY ||
+        process.env.FIREBASE_API_KEY ||
+        process.env.VITE_FIREBASE_API_KEY ||
+        firebaseAppletConfig.apiKey ||
+        ''
+      ).trim();
 
-      const res = await fetch(restUrl, { headers: { Accept: 'application/json' } });
-      if (res.ok) {
-        const body: any = await res.json();
-        const fields = body?.fields;
-        if (fields) {
-          const status = extractRestField(fields.status) || 'active';
-          if (status !== 'deleted') {
-            const rawTitle = extractRestField(fields.title) || extractRestField(fields.titleGe) || extractRestField(fields.titleEn) || 'Market Item';
-            const rawDesc = extractRestField(fields.description) || extractRestField(fields.descriptionGe) || '';
-            const rawImg = extractRestField(fields.image);
-            const rawImages = extractRestField(fields.images);
-            const imageCandidate = rawImg || (Array.isArray(rawImages) && rawImages[0]) || '';
-            const rawPrice = extractRestField(fields.price);
-            const rawCurrency = extractRestField(fields.currency) || 'USD';
-            const rawCategory = extractRestField(fields.category);
-            const rawCity = extractRestField(fields.city);
-            const rawCountry = extractRestField(fields.country);
+      if (projectId && dbId && apiKey) {
+        const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/listings/${encodeURIComponent(cleanId)}?key=${encodeURIComponent(apiKey)}`;
 
-            result = {
-              id: cleanId,
-              title: String(rawTitle).trim(),
-              description: String(rawDesc).trim(),
-              image: typeof imageCandidate === 'string' && imageCandidate.startsWith('http')
-                ? imageCandidate
-                : DEFAULT_ROBOT_IMAGE,
-              price: Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : undefined,
-              currency: String(rawCurrency).trim(),
-              category: typeof rawCategory === 'string' ? rawCategory : undefined,
-              city: typeof rawCity === 'string' ? rawCity : undefined,
-              country: typeof rawCountry === 'string' ? rawCountry : undefined,
-              status: typeof status === 'string' ? status : 'active',
-            };
+        const res = await fetch(restUrl, { headers: { Accept: 'application/json' } });
+        if (res.ok) {
+          const body: any = await res.json();
+          const fields = body?.fields;
+          if (fields) {
+            const status = extractRestField(fields.status) || 'active';
+            if (status !== 'deleted') {
+              const rawTitle = extractRestField(fields.title) || extractRestField(fields.titleGe) || extractRestField(fields.titleEn) || 'Market Item';
+              const rawDesc = extractRestField(fields.description) || extractRestField(fields.descriptionGe) || '';
+              const rawImg = extractRestField(fields.image);
+              const rawImages = extractRestField(fields.images);
+              const imageCandidate = rawImg || (Array.isArray(rawImages) && rawImages[0]) || '';
+              const rawPrice = extractRestField(fields.price);
+              const rawCurrency = extractRestField(fields.currency) || 'USD';
+              const rawCategory = extractRestField(fields.category);
+              const rawCity = extractRestField(fields.city);
+              const rawCountry = extractRestField(fields.country);
+
+              result = {
+                id: cleanId,
+                title: String(rawTitle).trim(),
+                description: String(rawDesc).trim(),
+                image: typeof imageCandidate === 'string' && imageCandidate.startsWith('http')
+                  ? imageCandidate
+                  : DEFAULT_ROBOT_IMAGE,
+                price: Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : undefined,
+                currency: String(rawCurrency).trim(),
+                category: typeof rawCategory === 'string' ? rawCategory : undefined,
+                city: typeof rawCity === 'string' ? rawCity : undefined,
+                country: typeof rawCountry === 'string' ? rawCountry : undefined,
+                status: typeof status === 'string' ? status : 'active',
+              };
+            }
           }
         }
       }

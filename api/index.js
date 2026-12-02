@@ -4646,6 +4646,20 @@ init_analyticsServer();
 // src/lib/marketListingMeta.ts
 import fs from "fs";
 import path from "path";
+
+// firebase-applet-config.json
+var firebase_applet_config_default = {
+  projectId: "proton-core-ai",
+  appId: "1:770674231164:web:10476d47ce81ea56b486f9",
+  apiKey: "AIzaSyAawNki7fRFS_ZQGiAiXh4dmFNOH0OpZDM",
+  authDomain: "proton-core-ai.firebaseapp.com",
+  firestoreDatabaseId: "ai-studio-01dfb83a-da41-4952-8647-6368b0e05d51",
+  storageBucket: "proton-core-ai.firebasestorage.app",
+  messagingSenderId: "770674231164",
+  measurementId: ""
+};
+
+// src/lib/marketListingMeta.ts
 var DEFAULT_ROBOT_IMAGE = "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?auto=format&fit=crop&w=1200&h=630&q=80";
 var DEFAULT_TITLE = "Proton \u2014 \u10EA\u10D8\u10E4\u10E0\u10E3\u10DA\u10D8 \u10E1\u10D0\u10EE\u10DA\u10D8 \u10D3\u10D0 AI \u10E1\u10D8\u10E1\u10E2\u10D4\u10DB\u10D4\u10D1\u10D8\u10E1 \u10F0\u10D0\u10D1\u10D8 / Digital House & AI Hub";
 var DEFAULT_DESC = "Proton \u10D0\u10E0\u10D8\u10E1 \u10D0\u10D3\u10D0\u10DB\u10D8\u10D0\u10DC\u10D4\u10D1\u10D8\u10E1\u10D0 \u10D3\u10D0 \u10D9\u10DD\u10DB\u10DE\u10D0\u10DC\u10D8\u10D4\u10D1\u10D8\u10E1\u10D7\u10D5\u10D8\u10E1 \u10E8\u10D4\u10E5\u10DB\u10DC\u10D8\u10DA\u10D8 \u10DB\u10E0\u10D0\u10D5\u10D0\u10DA\u10E4\u10E3\u10DC\u10E5\u10EA\u10D8\u10E3\u10E0\u10D8 \u10EA\u10D8\u10E4\u10E0\u10E3\u10DA\u10D8 \u10E1\u10D8\u10D5\u10E0\u10EA\u10D4 \u2014 Digital House, \u10E1\u10D0\u10D3\u10D0\u10EA \u10D2\u10D0\u10D4\u10E0\u10D7\u10D8\u10D0\u10DC\u10D4\u10D1\u10E3\u10DA\u10D8\u10D0 AI \u10D3\u10D0\u10DB\u10EE\u10DB\u10D0\u10E0\u10D4\u10D4\u10D1\u10D8, \u10DD\u10E0\u10D2\u10D0\u10DC\u10D8\u10D6\u10D0\u10E2\u10DD\u10E0\u10D4\u10D1\u10D8 \u10D3\u10D0 \u10D0\u10D5\u10E2\u10DD\u10DB\u10D0\u10E2\u10D8\u10D6\u10D0\u10EA\u10D8\u10D8\u10E1 \u10D8\u10DC\u10E1\u10E2\u10E0\u10E3\u10DB\u10D4\u10DC\u10E2\u10D4\u10D1\u10D8.";
@@ -4712,39 +4726,41 @@ async function fetchListingPreviewData(listingId) {
   }
   if (!result) {
     try {
-      const projectId = "proton-core-ai";
-      const dbId = "ai-studio-01dfb83a-da41-4952-8647-6368b0e05d51";
-      const apiKey = "AIzaSyAawNki7fRFS_ZQGiAiXh4dmFNOH0OpZDM";
-      const restUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/listings/${encodeURIComponent(cleanId)}?key=${apiKey}`;
-      const res = await fetch(restUrl, { headers: { Accept: "application/json" } });
-      if (res.ok) {
-        const body = await res.json();
-        const fields = body?.fields;
-        if (fields) {
-          const status = extractRestField(fields.status) || "active";
-          if (status !== "deleted") {
-            const rawTitle = extractRestField(fields.title) || extractRestField(fields.titleGe) || extractRestField(fields.titleEn) || "Market Item";
-            const rawDesc = extractRestField(fields.description) || extractRestField(fields.descriptionGe) || "";
-            const rawImg = extractRestField(fields.image);
-            const rawImages = extractRestField(fields.images);
-            const imageCandidate = rawImg || Array.isArray(rawImages) && rawImages[0] || "";
-            const rawPrice = extractRestField(fields.price);
-            const rawCurrency = extractRestField(fields.currency) || "USD";
-            const rawCategory = extractRestField(fields.category);
-            const rawCity = extractRestField(fields.city);
-            const rawCountry = extractRestField(fields.country);
-            result = {
-              id: cleanId,
-              title: String(rawTitle).trim(),
-              description: String(rawDesc).trim(),
-              image: typeof imageCandidate === "string" && imageCandidate.startsWith("http") ? imageCandidate : DEFAULT_ROBOT_IMAGE,
-              price: Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : void 0,
-              currency: String(rawCurrency).trim(),
-              category: typeof rawCategory === "string" ? rawCategory : void 0,
-              city: typeof rawCity === "string" ? rawCity : void 0,
-              country: typeof rawCountry === "string" ? rawCountry : void 0,
-              status: typeof status === "string" ? status : "active"
-            };
+      const projectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || firebase_applet_config_default.projectId || "").trim();
+      const dbId = (process.env.FIRESTORE_DATABASE_ID || firebase_applet_config_default.firestoreDatabaseId || "").trim();
+      const apiKey = (process.env.FIREBASE_WEB_API_KEY || process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || firebase_applet_config_default.apiKey || "").trim();
+      if (projectId && dbId && apiKey) {
+        const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/listings/${encodeURIComponent(cleanId)}?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(restUrl, { headers: { Accept: "application/json" } });
+        if (res.ok) {
+          const body = await res.json();
+          const fields = body?.fields;
+          if (fields) {
+            const status = extractRestField(fields.status) || "active";
+            if (status !== "deleted") {
+              const rawTitle = extractRestField(fields.title) || extractRestField(fields.titleGe) || extractRestField(fields.titleEn) || "Market Item";
+              const rawDesc = extractRestField(fields.description) || extractRestField(fields.descriptionGe) || "";
+              const rawImg = extractRestField(fields.image);
+              const rawImages = extractRestField(fields.images);
+              const imageCandidate = rawImg || Array.isArray(rawImages) && rawImages[0] || "";
+              const rawPrice = extractRestField(fields.price);
+              const rawCurrency = extractRestField(fields.currency) || "USD";
+              const rawCategory = extractRestField(fields.category);
+              const rawCity = extractRestField(fields.city);
+              const rawCountry = extractRestField(fields.country);
+              result = {
+                id: cleanId,
+                title: String(rawTitle).trim(),
+                description: String(rawDesc).trim(),
+                image: typeof imageCandidate === "string" && imageCandidate.startsWith("http") ? imageCandidate : DEFAULT_ROBOT_IMAGE,
+                price: Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : void 0,
+                currency: String(rawCurrency).trim(),
+                category: typeof rawCategory === "string" ? rawCategory : void 0,
+                city: typeof rawCity === "string" ? rawCity : void 0,
+                country: typeof rawCountry === "string" ? rawCountry : void 0,
+                status: typeof status === "string" ? status : "active"
+              };
+            }
           }
         }
       }
@@ -5916,6 +5932,8 @@ function createApiApp(options) {
           const fileMatch = parsed.pathname.match(/\/api\/storage\/file\/(.+)$/);
           if (fileMatch) {
             normalizedPath = decodeURIComponent(fileMatch[1]);
+          } else {
+            return res.status(400).json({ error: "Bad Request: Unrecognized listing storage URL" });
           }
         }
       } catch {
@@ -5927,8 +5945,11 @@ function createApiApp(options) {
       normalizedPath = normalizedPath.substring("listings/".length);
     }
     normalizedPath = normalizedPath.split("?")[0].split("#")[0];
+    if (normalizedPath.includes("\\") || /%2e|%2f|%5c/i.test(normalizedPath)) {
+      return res.status(400).json({ error: "Bad Request: Path traversal or invalid path encoding" });
+    }
     const segments = normalizedPath.split("/");
-    if (segments.some((s) => s === ".." || s === "." || s === "")) {
+    if (segments.length < 2 || segments.some((s) => s === ".." || s === "." || s === "")) {
       return res.status(400).json({ error: "Bad Request: Path traversal or invalid path segments" });
     }
     if (!normalizedPath.startsWith(`${verifiedUid}/`)) {

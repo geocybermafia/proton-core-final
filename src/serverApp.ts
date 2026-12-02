@@ -629,6 +629,8 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
           const fileMatch = parsed.pathname.match(/\/api\/storage\/file\/(.+)$/);
           if (fileMatch) {
             normalizedPath = decodeURIComponent(fileMatch[1]);
+          } else {
+            return res.status(400).json({ error: "Bad Request: Unrecognized listing storage URL" });
           }
         }
       } catch {
@@ -642,8 +644,12 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
     }
     normalizedPath = normalizedPath.split('?')[0].split('#')[0];
 
+    if (normalizedPath.includes('\\') || /%2e|%2f|%5c/i.test(normalizedPath)) {
+      return res.status(400).json({ error: "Bad Request: Path traversal or invalid path encoding" });
+    }
+
     const segments = normalizedPath.split('/');
-    if (segments.some(s => s === '..' || s === '.' || s === '')) {
+    if (segments.length < 2 || segments.some(s => s === '..' || s === '.' || s === '')) {
       return res.status(400).json({ error: "Bad Request: Path traversal or invalid path segments" });
     }
 

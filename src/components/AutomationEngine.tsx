@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Workflow } from '../types';
 import { useSeller, useSellerStats } from '../contexts/SellerContext';
+import { formatOrderAmountWithCurrency } from '../lib/sellerStats';
 import { useToast } from './Toast';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -46,8 +47,8 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ workflows })
           setTimeout(() => {
             showToast(
               language === 'ka'
-                ? `⚡ [ავტომატიზაცია]: ${wf.name} გააქტიურდა შეკვეთაზე #${order.id.slice(-6)} ($${order.amount})`
-                : `⚡ [Workflow Triggered]: ${wf.name} for Order #${order.id.slice(-6)} ($${order.amount})`,
+                ? `⚡ [ავტომატიზაცია]: ${wf.name} გააქტიურდა შეკვეთაზე #${order.id.slice(-6)} (${formatOrderAmountWithCurrency(order)})`
+                : `⚡ [Workflow Triggered]: ${wf.name} for Order #${order.id.slice(-6)} (${formatOrderAmountWithCurrency(order)})`,
               'info'
             );
           }, 150);

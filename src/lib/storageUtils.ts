@@ -1352,52 +1352,86 @@ export async function deleteListingImagesFromStorage(
         ? objectPath.substring('listings/'.length)
         : objectPath;
 
-      try {
-        if (typeof window !== 'undefined' && auth?.currentUser) {
-          try {
-            const token = await auth.currentUser.getIdToken();
-            const serverRes = await fetch('/api/storage/delete-listing-image', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`,
-              },
-              body: JSON.stringify({ path: storagePath }),
-            });
-            if (serverRes.ok) {
-              return {
-                urlOrPath: sanitizedUrl,
-                path: objectPath,
-                status: 'deleted',
-              };
-            }
-          } catch (servErr) {
-            console.warn('[StorageUtils] Server deletion notice, attempting direct client Supabase deletion:', servErr);
-          }
-        }
-
-        const { error: supErr } = await supabase.storage.from('listings').remove([storagePath]);
-        if (supErr) {
-          console.warn(`[StorageUtils] Supabase deletion notice for ${storagePath}:`, supErr.message);
-          return {
-            urlOrPath: sanitizedUrl,
-            path: objectPath,
-            status: 'failed',
-            reason: supErr.message || 'supabase_deletion_error',
-          };
-        }
-        return {
-          urlOrPath: sanitizedUrl,
-          path: objectPath,
-          status: 'deleted',
-        };
-      } catch (err: any) {
-        console.warn(`[StorageUtils] Supabase deletion error for ${storagePath}:`, err);
+      const currentUser = auth?.currentUser;
+      if (!currentUser || typeof currentUser.getIdToken !== 'function') {
         return {
           urlOrPath: sanitizedUrl,
           path: objectPath,
           status: 'failed',
-          reason: err?.message || 'supabase_deletion_exception',
+          reason: 'auth_required',
+        };
+      }
+
+      const sendDeleteRequest = async (token: string) => {
+        return fetch('/api/storage/delete-listing-image', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({ path: storagePath }),
+        });
+      };
+
+      try {
+        const token = await currentUser.getIdToken();
+        if (!token) {
+          return {
+            urlOrPath: sanitizedUrl,
+            path: objectPath,
+            status: 'failed',
+            reason: 'auth_token_missing',
+          };
+        }
+
+        let serverRes = await sendDeleteRequest(token);
+
+        if (serverRes.status === 401) {
+          const refreshedToken = await currentUser.getIdToken(true);
+          if (!refreshedToken) {
+            return {
+              urlOrPath: sanitizedUrl,
+              path: objectPath,
+              status: 'failed',
+              reason: 'auth_token_refresh_failed',
+            };
+          }
+          serverRes = await sendDeleteRequest(refreshedToken);
+        }
+
+        if (serverRes.ok) {
+          return {
+            urlOrPath: sanitizedUrl,
+            path: objectPath,
+            status: 'deleted',
+          };
+        }
+
+        let serverErrorReason = `http_${serverRes.status}`;
+        try {
+          const errBody = await serverRes.json();
+          if (typeof errBody?.code === 'string' && errBody.code) {
+            serverErrorReason = errBody.code;
+          } else if (typeof errBody?.error === 'string' && errBody.error) {
+            serverErrorReason = errBody.error;
+          }
+        } catch {
+          // Non-JSON response body
+        }
+
+        return {
+          urlOrPath: sanitizedUrl,
+          path: objectPath,
+          status: 'failed',
+          reason: serverErrorReason,
+        };
+      } catch (err: any) {
+        console.warn(`[StorageUtils] Server listing image deletion error for ${storagePath}:`, err);
+        return {
+          urlOrPath: sanitizedUrl,
+          path: objectPath,
+          status: 'failed',
+          reason: err?.message || 'server_deletion_exception',
         };
       }
     }

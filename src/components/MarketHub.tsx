@@ -67,6 +67,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useMarketChatUnread } from '../contexts/MarketChatUnreadContext';
 import { isRealListing } from './market-hub/MarketConstants';
 import { useSeller } from '../contexts/SellerContext';
+import { computeSellerStats } from '../lib/sellerStats';
 import { useToast } from './Toast';
 import { markMarketConversationReadCall } from '../services/cloudFunctionsService';
 import { LegalView } from './LegalView';
@@ -1068,7 +1069,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     }
   }, [isActive, language, checkoutItem, selectedListing]);
   const [profileSubMode, setProfileSubMode] = useState<'selling' | 'buying'>('selling');
-  const { sellerOrders = [], buyerOrders = [], publishListing } = useSeller();
+  const { sellerListings = [], sellerOrders = [], buyerOrders = [], publishListing } = useSeller();
   const [sellerOrderFilter, setSellerOrderFilter] = useState<SellerOrderFilter>('all');
 
   // Keep sellerSelectedOrder synced with real-time updates in sellerOrders
@@ -1083,14 +1084,29 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     return buyerOrders.find(o => o.id === buyerSelectedOrder.id) || buyerSelectedOrder;
   }, [buyerSelectedOrder, buyerOrders]);
 
+  const deduplicatedSellerOrders = useMemo(() => {
+    const seenIds = new Set<string>();
+    const unique: Order[] = [];
+    for (let i = 0; i < sellerOrders.length; i++) {
+      const o = sellerOrders[i];
+      if (!o) continue;
+      if (o.id) {
+        if (seenIds.has(o.id)) continue;
+        seenIds.add(o.id);
+      }
+      unique.push(o);
+    }
+    return unique;
+  }, [sellerOrders]);
+
   const sellerOrderCounts = useMemo(() => {
     let actionRequired = 0;
     let processing = 0;
     let shipped = 0;
     let completed = 0;
 
-    for (let i = 0; i < sellerOrders.length; i++) {
-      const o = sellerOrders[i];
+    for (let i = 0; i < deduplicatedSellerOrders.length; i++) {
+      const o = deduplicatedSellerOrders[i];
       if (isSellerActionRequired(o)) {
         actionRequired++;
       }
@@ -1107,80 +1123,46 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     }
 
     return {
-      all: sellerOrders.length,
+      all: deduplicatedSellerOrders.length,
       actionRequired,
       processing,
       shipped,
       completed
     };
-  }, [sellerOrders]);
+  }, [deduplicatedSellerOrders]);
 
   const sellerSalesSummary = useMemo(() => {
-    let completedCount = 0;
-    const revenueByCurrency: Record<string, number> = {};
-    let totalRevenueConverted = 0;
+    const stats = computeSellerStats({
+      sellerListings,
+      sellerOrders: deduplicatedSellerOrders,
+    });
 
-    for (let i = 0; i < sellerOrders.length; i++) {
-      const o = sellerOrders[i];
-      // Only completed orders contribute to revenue.
-      // Cancelled, refunded, pending, processing, shipped, booked, and in_progress orders do NOT contribute.
-      if (o.status === 'completed') {
-        completedCount++;
-        const rawAmt = typeof o.amount === 'number' ? o.amount : parseFloat(String(o.amount || 0));
-        const amt = !isNaN(rawAmt) && rawAmt > 0 ? rawAmt : 0;
-        const cur = (o.currency || displayCurrency || 'USD').toUpperCase();
+    const currencySummaries = stats.currencySummaries;
+    const currencyCodes = currencySummaries.map((s) => s.currency);
 
-        if (amt > 0) {
-          revenueByCurrency[cur] = (revenueByCurrency[cur] || 0) + amt;
-          try {
-            totalRevenueConverted += convertPrice(amt, cur, displayCurrency);
-          } catch {
-            totalRevenueConverted += amt;
-          }
-        }
-      }
-    }
+    const formatPerCurrency = (currency: string, amt: number) => {
+      const symbol = CURRENCIES.find((c) => c.code === currency)?.symbol;
+      const formattedAmt =
+        amt % 1 === 0
+          ? amt.toLocaleString()
+          : amt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return symbol ? `${symbol}${formattedAmt} ${currency}` : `${formattedAmt} ${currency}`;
+    };
 
-    const currencyCodes = Object.keys(revenueByCurrency);
-    const activeSymbol = CURRENCIES.find(c => c.code === displayCurrency)?.symbol || displayCurrency;
-
-    let formattedRevenue = `${activeSymbol}0`;
-    let revenueBreakdown: string | null = null;
-
-    if (currencyCodes.length === 0) {
-      formattedRevenue = `${activeSymbol}0`;
-    } else if (currencyCodes.length === 1) {
-      const cur = currencyCodes[0];
-      const symbol = CURRENCIES.find(c => c.code === cur)?.symbol || cur;
-      const amt = revenueByCurrency[cur];
-      const formattedAmt = amt % 1 === 0 
-        ? amt.toLocaleString() 
-        : amt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      formattedRevenue = `${symbol}${formattedAmt}`;
-    } else {
-      // Multi-currency: Converted total in active displayCurrency (Approach B) + Grouped Breakdown (Approach A)
-      const formattedAmt = totalRevenueConverted % 1 === 0 
-        ? Math.round(totalRevenueConverted).toLocaleString() 
-        : totalRevenueConverted.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      formattedRevenue = `~${activeSymbol}${formattedAmt}`;
-      revenueBreakdown = currencyCodes
-        .map(c => {
-          const sym = CURRENCIES.find(curr => curr.code === c)?.symbol || c;
-          const a = revenueByCurrency[c];
-          return `${sym}${a % 1 === 0 ? a.toLocaleString() : a.toFixed(2)}`;
-        })
-        .join(' + ');
-    }
+    const formattedRevenue =
+      currencySummaries.length === 0
+        ? '0'
+        : currencySummaries.map((s) => formatPerCurrency(s.currency, s.salesRevenue)).join(' · ');
 
     return {
-      totalOrders: sellerOrders.length,
-      completedOrders: completedCount,
+      totalOrders: deduplicatedSellerOrders.length,
+      completedOrders: stats.completedOrderCount,
       actionRequired: sellerOrderCounts.actionRequired,
       formattedRevenue,
-      revenueBreakdown,
+      revenueBreakdown: null as string | null,
       currencyCodes,
     };
-  }, [sellerOrders, displayCurrency, sellerOrderCounts.actionRequired]);
+  }, [sellerListings, deduplicatedSellerOrders, sellerOrderCounts.actionRequired]);
 
   const filteredSellerOrders = useMemo(() => {
     if (sellerOrderFilter === 'all') {

@@ -14,7 +14,7 @@ import Markdown from 'react-markdown';
 import { createPortal } from 'react-dom';
 import { chatWithPersona, generateOrEditImage } from '../lib/gemini';
 import { useSellerStats } from '../contexts/SellerContext';
-import { formatCurrencyBreakdown } from '../lib/sellerStats';
+import { formatCurrencyBreakdown, formatOrderAmountWithCurrency } from '../lib/sellerStats';
 import {
   ProtonCard,
   ProtonButton,
@@ -621,7 +621,7 @@ ${
     ? `• Pending Orders Details:\n${sellerStats.pendingOrders
         .map(
           o =>
-            `  - Order #${o.id} | Item: "${o.itemTitle || 'Market Listing'}" | Amount: $${o.amount} ${o.currency || 'USD'} | Buyer: ${o.buyerId}${o.buyerInstructions ? ` | Instructions: "${o.buyerInstructions}"` : ''}`
+            `  - Order #${o.id} | Item: "${o.itemTitle || 'Market Listing'}" | Amount: ${formatOrderAmountWithCurrency(o)} | Buyer: ${o.buyerId}${o.buyerInstructions ? ` | Instructions: "${o.buyerInstructions}"` : ''}`
         )
         .join('\n')}`
     : '• Pending Orders Details: None'

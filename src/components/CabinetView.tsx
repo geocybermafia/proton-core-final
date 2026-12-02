@@ -23,7 +23,7 @@ interface CabinetViewProps {
 export default function CabinetView({ profile, onUpdateProfile }: CabinetViewProps) {
   const { user } = useAuth();
   const { sellerListings, sellerOrders, loading, updateOrderStatus } = useSeller();
-  const { completedOrders } = useSellerStats();
+  const { revenueByCurrency: currencyRevenueMap, completedOrderCount } = useSellerStats();
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [orderActionError, setOrderActionError] = useState<string | null>(null);
@@ -71,23 +71,6 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
       setUpdatingOrderId(null);
     }
   };
-
-  const revenueByCurrency = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (let i = 0; i < completedOrders.length; i++) {
-      const order = completedOrders[i];
-      const amt = Number(order.amount ?? (order as any).price) || 0;
-      const cur = (order.currency || 'USD').toUpperCase().trim();
-      if (amt > 0) {
-        map[cur] = (map[cur] || 0) + amt;
-      }
-    }
-    return map;
-  }, [completedOrders]);
-
-  const completedSalesCount = useMemo(() => {
-    return sellerOrders.filter(o => o && o.status === 'completed').length;
-  }, [sellerOrders]);
 
   const activeListingsCount = useMemo(() => {
     return sellerListings.filter(l => l && (l.status === 'active' || !l.status) && !l.isSold).length;
@@ -228,25 +211,28 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
               <p className="text-[10px] font-black uppercase text-emerald-400/90 tracking-widest mb-1.5 flex items-center justify-between">
                 <span>{(t as any).revenue}</span>
                 <span className="px-1.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded text-[8px] font-mono">
-                  {Object.keys(revenueByCurrency).length > 0 ? Object.keys(revenueByCurrency).join(' / ') : 'FIAT'}
+                  {Object.keys(currencyRevenueMap).length > 0 ? Object.keys(currencyRevenueMap).join(' / ') : 'FIAT'}
                 </span>
               </p>
               <div className="flex flex-col gap-1">
-                {Object.keys(revenueByCurrency).length === 0 ? (
+                {Object.keys(currencyRevenueMap).length === 0 ? (
                   <p className="text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-teal-200 to-cyan-300 tracking-tight font-mono">
                     0
                   </p>
                 ) : (
-                  Object.entries(revenueByCurrency).map(([curr, total]) => (
-                    <div key={curr} className="flex items-baseline gap-2">
-                      <p className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-teal-200 to-cyan-300 tracking-tight font-mono">
-                        {total % 1 === 0 ? total.toLocaleString() : total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </p>
-                      <span className="text-sm font-black font-mono text-emerald-400/80 uppercase">
-                        {curr}
-                      </span>
-                    </div>
-                  ))
+                  Object.entries(currencyRevenueMap).map(([curr, summary]) => {
+                    const total = summary.salesRevenue;
+                    return (
+                      <div key={curr} className="flex items-baseline gap-2">
+                        <p className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-teal-200 to-cyan-300 tracking-tight font-mono">
+                          {total % 1 === 0 ? total.toLocaleString() : total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </p>
+                        <span className="text-sm font-black font-mono text-emerald-400/80 uppercase">
+                          {curr}
+                        </span>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -257,7 +243,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
                 {(t as any).total_sales}
               </p>
               <div className="flex items-end justify-between">
-                <p className="text-2xl sm:text-3xl font-black text-proton-text">{completedSalesCount}</p>
+                <p className="text-2xl sm:text-3xl font-black text-proton-text">{completedOrderCount}</p>
                 <span className="text-[10px] font-bold text-proton-muted uppercase bg-proton-bg/60 px-2 py-0.5 rounded border border-proton-border">
                   Orders
                 </span>
