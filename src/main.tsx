@@ -11,7 +11,6 @@ import { AuthProvider } from './contexts/AuthContext';
 import { ToastProvider } from './components/Toast';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { SellerProvider } from './contexts/SellerContext';
-import { MarketHubProvider } from './contexts/MarketHubContext';
 import { MarketChatUnreadProvider } from './contexts/MarketChatUnreadContext';
 import { BrowserRouter } from 'react-router-dom';
 
@@ -131,13 +130,11 @@ function Root() {
         <ToastProvider>
           <LanguageProvider>
             <SellerProvider>
-              <MarketHubProvider>
-                <MarketChatUnreadProvider>
-                  <BrowserRouter>
-                    <App />
-                  </BrowserRouter>
-                </MarketChatUnreadProvider>
-              </MarketHubProvider>
+              <MarketChatUnreadProvider>
+                <BrowserRouter>
+                  <App />
+                </BrowserRouter>
+              </MarketChatUnreadProvider>
             </SellerProvider>
           </LanguageProvider>
         </ToastProvider>

@@ -21,6 +21,7 @@ import {
   expandObjectiveAnalysis,
   detectClipIssues
 } from "./lib/gemini-server.js";
+import { GEMINI_LIMITS, validateGeminiRequest } from "./lib/geminiValidation.js";
 import {
   AnalyticsConfigError,
   MarketAnalyticsService,
@@ -354,6 +355,9 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
       });
     }
   });
+
+  // Enforce tighter 2 MB JSON ceiling on Gemini proxy routes before general 10 MB upload parser
+  app.use(["/api/gemini", "/gemini"], express.json({ limit: '2mb' }));
 
   // Accept up to 10 MB payload for base64 image uploads (max 5 MB binary file)
   app.use(express.json({ limit: '10mb' }));
@@ -931,9 +935,20 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
 
   // Gemini API Proxy
   const geminiHandler: express.RequestHandler = async (req, res) => {
-    const { action, args } = req.body || {};
-    const customApiKey = req.headers['x-custom-api-key'] as string | undefined;
-    
+    const validation = validateGeminiRequest(req.body, {
+      contentLengthHeader: req.headers['content-length'],
+      customApiKeyHeader: req.headers['x-custom-api-key'],
+    });
+
+    if (!validation.ok) {
+      return res.status(validation.status).json({
+        error: validation.error,
+        code: validation.code,
+      });
+    }
+
+    const { action, args, customApiKey } = validation;
+
     try {
       let result;
       switch (action) {
@@ -981,13 +996,15 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
         case "detectClipIssues":
           result = await detectClipIssues(args[0], args[1], args[2], args[3], customApiKey);
           break;
-        default:
-          return res.status(400).send(`Unknown action: ${action}`);
       }
       res.json(result);
     } catch (error: any) {
-      console.warn(`Gemini Request [action: ${action}] was handled via fallback/user configuration message:`, error);
-      const errStr = error.message || String(error);
+      const errStr = error?.message || String(error || "");
+      const safeErrSummary = errStr
+        .replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]")
+        .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+        .substring(0, 200);
+      console.warn(`Gemini Request [action: ${action}] error:`, safeErrSummary);
       
       if (errStr.includes("429") || errStr.toLowerCase().includes("quota") || errStr.toLowerCase().includes("limit") || errStr.includes("RESOURCE_EXHAUSTED")) {
         const errorMsg = JSON.stringify({
@@ -1004,7 +1021,10 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
         });
         res.status(404).send(errorMsg);
       } else {
-        res.status(500).send(errStr);
+        res.status(500).json({
+          error: "Gemini processing failed. Please try again later.",
+          code: "gemini/internal-error",
+        });
       }
     }
   };

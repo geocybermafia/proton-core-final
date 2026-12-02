@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type, Modality } from "@google/genai";
 import { Persona, GeminiMetadata, ClipIssue } from "../types";
+import { GEMINI_LIMITS } from "./geminiValidation";
 
 export interface TaskPlan {
   materials: { item: string; cost: string }[];
@@ -8,7 +9,16 @@ export interface TaskPlan {
   firstSteps: string[];
 }
 
+const MAX_AI_CLIENT_CACHE = 32;
 const aiInstances = new Map<string, GoogleGenAI>();
+
+function redactSensitive(input: unknown): string {
+  const str = typeof input === "string" ? input : (input as any)?.message || String(input || "");
+  return str
+    .replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]")
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+    .substring(0, 120);
+}
 
 function getAi(apiKeyOverride?: string) {
   // Respect user-specified custom API key first, then fall back to environment configurations
@@ -21,9 +31,16 @@ function getAi(apiKeyOverride?: string) {
   const apiKey = rawKey.trim();
   
   if (!aiInstances.has(apiKey)) {
+    if (aiInstances.size >= MAX_AI_CLIENT_CACHE) {
+      const oldestKey = aiInstances.keys().next().value;
+      if (oldestKey !== undefined) {
+        aiInstances.delete(oldestKey);
+      }
+    }
     const instance = new GoogleGenAI({ 
       apiKey,
       httpOptions: {
+        timeout: GEMINI_LIMITS.REQUEST_TIMEOUT_MS,
         headers: {
           'User-Agent': 'aistudio-build',
         }
@@ -94,8 +111,9 @@ async function callCloudflareWorkersAI(
     body: JSON.stringify({
       messages,
       ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
-      max_tokens: options.max_tokens ?? 2048,
+      max_tokens: Math.min(Math.max(1, options.max_tokens ?? 2048), 2048),
     }),
+    signal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
   });
 
   const data: any = await response.json().catch(() => null);
@@ -158,6 +176,8 @@ ${globalInstruction ? `\n\n${globalInstruction}` : ''}`.trim();
         systemInstruction,
         temperature,
         topP: 0.95,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_CHAT,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         tools: tools.length > 0 ? tools : undefined
       }
     });
@@ -176,7 +196,7 @@ ${globalInstruction ? `\n\n${globalInstruction}` : ''}`.trim();
     };
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] chatWithPersona rate-limited or error: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] chatWithPersona rate-limited or error: ${redactSensitive(errStr)}`);
 
     if (isRateLimitOrMissingKeyError(error)) {
       try {
@@ -236,7 +256,11 @@ export async function generateNewPersona(basePersona: Persona, prompt: string, a
 
     const response = await ai.models.generateContent({
       model: "gemini-3.5-flash",
-      contents: [systemPrompt, prompt]
+      contents: [systemPrompt, prompt],
+      config: {
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
+      }
     });
     
     const text = response.text ? response.text.replace(/```json|```/g, '') : "{}";
@@ -246,7 +270,7 @@ export async function generateNewPersona(basePersona: Persona, prompt: string, a
     return newPersona;
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateNewPersona fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateNewPersona fallback triggered: ${redactSensitive(errStr)}`);
 
     if (isRateLimitOrMissingKeyError(error)) {
       try {
@@ -298,11 +322,15 @@ export async function summarizeConversation(history: { role: 'user' | 'model', p
         ...history,
         { role: 'user', parts: [{ text: "Summarize this conversation in a concise way, highlighting key points and actionable items." }] }
       ],
+      config: {
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
+      }
     });
     return response.text || "Could not generate summary.";
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] summarizeConversation fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] summarizeConversation fallback triggered: ${redactSensitive(errStr)}`);
 
     if (isRateLimitOrMissingKeyError(error)) {
       try {
@@ -316,7 +344,7 @@ export async function summarizeConversation(history: { role: 'user' | 'model', p
         const cfResult = await callCloudflareWorkersAI(cfMessages, { temperature: 0.5 });
         return cfResult.text;
       } catch (cfError: any) {
-        console.warn(`[Cloudflare Workers AI] summarizeConversation fallback failed: ${(cfError?.message || String(cfError)).substring(0, 120)}`);
+        console.warn(`[Cloudflare Workers AI] summarizeConversation fallback failed: ${redactSensitive(cfError)}`);
       }
     }
 
@@ -333,12 +361,16 @@ export async function analyzeWorkflow(workflow: { name: string, trigger: string,
       contents: `Analyze the following workflow and suggest improvements for efficiency and scalability:
       Name: ${workflow.name}
       Trigger: ${workflow.trigger}
-      Action: ${workflow.action}`
+      Action: ${workflow.action}`,
+      config: {
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_TEXT,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
+      }
     });
     return response.text || "Could not analyze workflow.";
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] analyzeWorkflow fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] analyzeWorkflow fallback triggered: ${redactSensitive(errStr)}`);
     return `### 📊 ბიზნეს ნაკადის დიაგნოსტიკა და ოპტიმიზაცია (Offline Mode)
   
 **სახელი:** ${workflow.name}
@@ -373,6 +405,7 @@ export async function generatePersonaAvatar(persona: Persona, apiKeyOverride?: s
         ],
       },
       config: {
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         imageConfig: {
           aspectRatio: "1:1",
         },
@@ -390,7 +423,7 @@ export async function generatePersonaAvatar(persona: Persona, apiKeyOverride?: s
     throw new Error("No image data returned from Gemini API");
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generatePersonaAvatar fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generatePersonaAvatar fallback triggered: ${redactSensitive(errStr)}`);
     return persona.avatar || "🤖";
   }
 }
@@ -407,6 +440,7 @@ export async function generateOrEditImage(prompt: string, imageBase64?: string, 
         numberOfImages: 1,
         outputMimeType: 'image/jpeg',
         aspectRatio: "1:1",
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
       },
     });
 
@@ -417,7 +451,7 @@ export async function generateOrEditImage(prompt: string, imageBase64?: string, 
     throw new Error("No image data returned from Gemini API");
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateOrEditImage fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateOrEditImage fallback triggered: ${redactSensitive(errStr)}`);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="100%" height="100%">
       <rect width="100%" height="100%" fill="#0c111d"/>
       <circle cx="200" cy="200" r="160" fill="url(#grad)" opacity="0.15"/>
@@ -450,6 +484,7 @@ export async function generateSpeech(text: string, voiceName: string = 'Kore', a
       model: "gemini-3.1-flash-tts-preview",
       contents: [{ parts: [{ text: text }] }],
       config: {
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseModalities: [Modality.AUDIO],
         speechConfig: {
           voiceConfig: {
@@ -466,7 +501,7 @@ export async function generateSpeech(text: string, voiceName: string = 'Kore', a
     return base64Audio.replace(/^data:audio\/[a-z0-9]+;base64,/, "");
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateSpeech fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateSpeech fallback triggered: ${redactSensitive(errStr)}`);
     // Return standard 1-second blank WAV audio in base64
     return "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
   }
@@ -483,6 +518,8 @@ export async function architectTask(project: string, temperature: number = 0.9, 
       Respond EXCLUSIVELY in the user's language (e.g. Georgian for Georgian, English for English).`,
       config: {
         temperature,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -561,13 +598,15 @@ export async function translateText(
       model: "gemini-3.5-flash",
       contents: `Translate this for the ${targetLanguage} speaker. Input from ${sourceRole}: ${text}`,
       config: {
-        systemInstruction: systemInstruction
+        systemInstruction: systemInstruction,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
       }
     });
     return response.text || '';
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] translateText fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] translateText fallback triggered: ${redactSensitive(errStr)}`);
     const textLower = text.toLowerCase();
     if (targetLanguage === 'Georgian' || targetLanguage === 'georgian' || targetLanguage.includes("ქართულ")) {
       if (textLower.includes("hello") || textLower.includes("hi")) return "გამარჯობა, სასიამოვნოა თქვენთან შეხვედრა!";
@@ -602,13 +641,15 @@ export async function generateTechSpec(title: string, category: string, apiKeyOv
       - Return only the description text.`,
       config: {
         temperature: 0.7,
+        maxOutputTokens: 1_024,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
       }
     });
 
     return response.text || "";
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateTechSpec fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateTechSpec fallback triggered: ${redactSensitive(errStr)}`);
     return `Professional specification for **${title}** (${category}). Fully inspected, guaranteed high fidelity, and ready for immediate deployment in local workflows. Supports seamless integrations with modern services.`;
   }
 }
@@ -624,7 +665,7 @@ export async function breakdownTask(
     
     const prompt = appLanguage === 'ka' 
       ? `მოცემულია დავალება: "${taskContent}". 
-დაყავი ეს დავალება 3-დან 6-მდე კონკრეტულ, მარტივ და პრაქტიკულ ქვე-დავალებად (ნაბიჯად), რომლებიც საჭიროა მის შესასრულებლად.
+დაყავი ეს დავალება 3-დან 6-მდე კონკრეტულ, მარტივ და პრაქტიკულ ქვე-დავალებად (ნაბიჯად), რომლებიც საჭიროა მის შესასრულებად.
 პასუხი დააბრუნე ექსკლუზიურად JSON ფორმატში, როგორც ტექსტური მასივი (array of strings). მაგალითად: ["ნაბიჯი 1", "ნაბიჯი 2", "ნაბიჯი 3"].
 არ დაწერო არანაირი სხვა ტექსტი, შესავალი ან დასკვნა, მხოლოდ სუფთა JSON მასივი.`
       : `Given the task: "${taskContent}".
@@ -637,6 +678,8 @@ Do not include any other text, markdown wrapper, or explanation, just the raw JS
       contents: prompt,
       config: {
         temperature: 0.7,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.ARRAY,
@@ -649,7 +692,7 @@ Do not include any other text, markdown wrapper, or explanation, just the raw JS
     return JSON.parse(text);
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] breakdownTask fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] breakdownTask fallback triggered: ${redactSensitive(errStr)}`);
     if (appLanguage === 'ka') {
       return [
         `დაგეგმეთ საწყისი ეტაპები დავალებისთვის: "${taskContent}"`,
@@ -716,6 +759,8 @@ Respond EXCLUSIVELY in JSON format following this schema:
       contents: prompt,
       config: {
         temperature: 0.85,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -814,14 +859,16 @@ The analysis must include:
       model: "gemini-3.5-flash",
       contents: prompt,
       config: {
-        temperature: 0.8
+        temperature: 0.8,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_TEXT,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
       }
     });
 
     return response.text || "No analysis could be generated.";
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] expandObjectiveAnalysis fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] expandObjectiveAnalysis fallback triggered: ${redactSensitive(errStr)}`);
     if (appLanguage === 'ka') {
       return `### 📊 სტრატეგიული ანალიზი (Offline Mode): ${title}
       
@@ -915,6 +962,8 @@ export async function detectClipIssues(
       contents: prompt,
       config: {
         temperature: 0.8,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.ARRAY,
@@ -942,7 +991,7 @@ export async function detectClipIssues(
     return JSON.parse(text);
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] detectClipIssues fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] detectClipIssues fallback triggered: ${redactSensitive(errStr)}`);
     
     // Smart fallback based on sampledBrightness and caption
     const issues: ClipIssue[] = [];

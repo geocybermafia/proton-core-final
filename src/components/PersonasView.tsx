@@ -14,6 +14,7 @@ import Markdown from 'react-markdown';
 import { createPortal } from 'react-dom';
 import { chatWithPersona, generateOrEditImage } from '../lib/gemini';
 import { useSellerStats } from '../contexts/SellerContext';
+import { formatCurrencyBreakdown } from '../lib/sellerStats';
 import {
   ProtonCard,
   ProtonButton,
@@ -605,9 +606,8 @@ export default function PersonasView({
       } else {
         const storeContextString = `
 [REAL-TIME MERCHANT STORE TELEMETRY & CONTEXT]
-• Gross Revenue: $${sellerStats.grossRevenue.toLocaleString()} USD
-• Today's Sales Revenue: $${sellerStats.todayRevenue.toLocaleString()} USD
-• Wallet Balance: $${sellerStats.walletBalance.toLocaleString()} USD
+• Completed Sales Revenue: ${formatCurrencyBreakdown(sellerStats.revenueByCurrency, 'salesRevenue')}
+• Today's Sales Revenue: ${formatCurrencyBreakdown(sellerStats.revenueByCurrency, 'todaySalesRevenue')}
 • Active Listings Count: ${sellerStats.activeListingCount}
 • Low Stock Inventory Items (${sellerStats.lowStockItems.length}): ${
   sellerStats.lowStockItems.length > 0
@@ -615,7 +615,7 @@ export default function PersonasView({
     : 'All listings sufficiently stocked'
 }
 • Order Pipeline Status: ${sellerStats.pendingOrderCount} Pending Fulfillment, ${sellerStats.completedOrderCount} Completed Orders
-• Shoppable Video Clips Sales: ${sellerStats.clipOrdersCount} orders generated $${sellerStats.clipGrossRevenue.toLocaleString()} USD
+• Shoppable Video Clips Sales: ${sellerStats.clipOrdersCount} completed orders (${formatCurrencyBreakdown(sellerStats.clipRevenueByCurrency)})
 ${
   sellerStats.pendingOrders.length > 0
     ? `• Pending Orders Details:\n${sellerStats.pendingOrders

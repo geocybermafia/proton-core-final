@@ -33,7 +33,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onOrderUpdated = exports.onMarketMessageCreated = exports.markMarketConversationRead = exports.DEFAULT_UNREAD_RECONCILE_CHUNK_SIZE = exports.onOrderCreated = exports.revokeAccessKey = exports.listAccessKeys = exports.createAccessKey = exports.ALLOWED_EXPIRATION_DAYS = exports.ALLOWED_ACCESS_KEY_SCOPES = exports.MAX_ACTIVE_ACCESS_KEYS = exports.updateUserEmail = exports.resetUserWorkspace = exports.updateSecurityPin = exports.verifyStepUpPin = exports.processSecureTransaction = void 0;
+exports.onOrderUpdated = exports.onMarketMessageCreated = exports.markMarketConversationRead = exports.DEFAULT_UNREAD_RECONCILE_CHUNK_SIZE = exports.onOrderCreated = exports.revokeAccessKey = exports.listAccessKeys = exports.createAccessKey = exports.ALLOWED_EXPIRATION_DAYS = exports.ALLOWED_ACCESS_KEY_SCOPES = exports.MAX_ACTIVE_ACCESS_KEYS = exports.updateUserEmail = exports.resetUserWorkspace = exports.updateSecurityPin = exports.verifyStepUpPin = exports.processSecureTransaction = exports.ALLOWED_SECURE_TRANSACTION_TYPES = void 0;
+exports.handleProcessSecureTransaction = handleProcessSecureTransaction;
 exports.handleVerifyStepUpPin = handleVerifyStepUpPin;
 exports.handleUpdateSecurityPin = handleUpdateSecurityPin;
 exports.handleResetUserWorkspace = handleResetUserWorkspace;
@@ -68,142 +69,85 @@ const db = (() => {
     }
 })();
 const adminAuth = (0, auth_1.getAuth)();
+exports.ALLOWED_SECURE_TRANSACTION_TYPES = ['PURCHASE', 'DEPOSIT', 'TRANSFER', 'PAYOUT'];
+const MAX_TRANSACTION_ID_LEN = 128;
+const MAX_ITEM_TITLE_LEN = 200;
 /**
- * Serverless Callable Function: processSecureTransaction
+ * Pure, testable handler for `processSecureTransaction`.
  *
- * Securely writes financial transaction records to the `market_ledger` collection.
- * Uses Firebase Admin SDK to bypass client-side Firestore Security Rules (which keep `market_ledger` read-only for clients).
+ * Phase 1 Financial Security Policy:
+ * - Enforces authentication and strict runtime allowlist & payload validation.
+ * - Blocks arbitrary client-initiated DEPOSIT and TRANSFER ledger writes.
+ * - Blocks arbitrary client-initiated PURCHASE ledger writes (PROTON uses direct
+ *   buyer-seller settlement backed by Firestore-verified `/orders`, not unverified ledger minting).
+ * - Blocks PAYOUT requests while payouts are temporarily disabled.
  */
-exports.processSecureTransaction = (0, https_1.onCall)(async (request) => {
+async function handleProcessSecureTransaction(rawData, authContext) {
     // 1. STRICT AUTHENTICATION GUARD
-    if (!request.auth) {
+    if (!authContext || typeof authContext.uid !== 'string' || authContext.uid.trim().length === 0) {
         throw new https_1.HttpsError("unauthenticated", "Authentication required. Only logged-in users can execute financial transactions.");
     }
-    const callerUid = request.auth.uid;
-    const { buyerId, sellerId, amount, itemTitle, listingId, type = 'PURCHASE' } = request.data;
-    // 2. IDENTITY & PERMISSION VALIDATION
-    if (!buyerId || typeof buyerId !== 'string') {
+    const callerUid = authContext.uid;
+    // 2. RUNTIME PAYLOAD & ALLOWLIST VALIDATION (Never rely solely on TypeScript types)
+    if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
+        throw new https_1.HttpsError("invalid-argument", "Transaction payload must be a JSON object.");
+    }
+    const payload = rawData;
+    const rawType = payload.type === undefined ? 'PURCHASE' : payload.type;
+    if (typeof rawType !== 'string' ||
+        !exports.ALLOWED_SECURE_TRANSACTION_TYPES.includes(rawType)) {
+        throw new https_1.HttpsError("invalid-argument", "Invalid transaction type. Allowed types are PURCHASE, DEPOSIT, TRANSFER, or PAYOUT.");
+    }
+    const txType = rawType;
+    const buyerId = payload.buyerId;
+    if (typeof buyerId !== 'string' || buyerId.trim().length === 0 || buyerId.length > MAX_TRANSACTION_ID_LEN) {
         throw new https_1.HttpsError("invalid-argument", "buyerId must be a valid non-empty string.");
     }
-    // Enforce that the authenticated user can only perform transactions on their own behalf as the buyer
+    // Prevent impersonation / cross-user ledger manipulation
     if (callerUid !== buyerId) {
         throw new https_1.HttpsError("permission-denied", "Unauthorized transaction. Calling user ID must match the buyer ID.");
     }
-    if (!sellerId || typeof sellerId !== 'string') {
+    const sellerId = payload.sellerId;
+    if (typeof sellerId !== 'string' || sellerId.trim().length === 0 || sellerId.length > MAX_TRANSACTION_ID_LEN) {
         throw new https_1.HttpsError("invalid-argument", "sellerId must be a valid non-empty string.");
     }
-    // Prevent arbitrary cross-user ledger injection for self-directed operations
-    if (type === 'DEPOSIT' || type === 'PAYOUT') {
-        if (sellerId !== buyerId) {
-            throw new https_1.HttpsError("invalid-argument", `sellerId must match buyerId for ${type} transactions. Cross-user ${type} operations are not permitted.`);
-        }
-    }
-    // Prevent self-dealing for PURCHASE transactions
-    if (buyerId === sellerId && type === 'PURCHASE') {
-        throw new https_1.HttpsError("invalid-argument", "Buyer and seller IDs cannot be identical for purchase transactions.");
-    }
-    // 3. FINANCIAL DATA SANITIZATION
-    if (typeof amount !== 'number' || isNaN(amount) || !isFinite(amount) || amount <= 0) {
+    const amount = payload.amount;
+    if (typeof amount !== 'number' || Number.isNaN(amount) || !Number.isFinite(amount) || amount <= 0) {
         throw new https_1.HttpsError("invalid-argument", "Amount must be a positive finite number greater than 0.");
     }
-    if (!itemTitle || typeof itemTitle !== 'string' || itemTitle.trim().length === 0) {
-        throw new https_1.HttpsError("invalid-argument", "itemTitle is required and must be a non-empty string.");
+    const itemTitle = payload.itemTitle;
+    if (typeof itemTitle !== 'string' || itemTitle.trim().length === 0 || itemTitle.trim().length > MAX_ITEM_TITLE_LEN) {
+        throw new https_1.HttpsError("invalid-argument", "itemTitle is required and must be a non-empty string (max 200 chars).");
     }
-    try {
-        const transactionId = `tx_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        const timestamp = firestore_2.FieldValue.serverTimestamp();
-        const sanitizedAmount = Number(amount.toFixed(2));
-        const nowIso = new Date().toISOString();
-        const dateStr = nowIso.split('T')[0];
-        const cleanTitle = itemTitle.trim().substring(0, 200);
-        // Harmonize ledger schema with frontend LedgerItem and useSellerStats
-        const basePayload = {
-            id: transactionId,
-            buyerId,
-            sellerId,
-            userId: buyerId,
-            amount: sanitizedAmount,
-            total: sanitizedAmount,
-            value: sanitizedAmount,
-            volume: 1,
-            currency: 'USD',
-            itemTitle: cleanTitle,
-            description: cleanTitle,
-            category: type === 'PAYOUT' ? 'Payout Withdrawal' : type === 'DEPOSIT' ? 'Deposit' : 'Marketplace Trade',
-            date: dateStr,
-            listingId: listingId || null,
-            status: 'completed',
-            statusUpper: 'COMPLETED',
-            createdAt: timestamp,
-            updatedAt: timestamp,
-            serverVerified: true,
-            processedBy: 'processSecureTransaction_v1',
-            operator: 'processSecureTransaction_v1',
-            transactionType: type
-        };
-        // 4. ATOMIC ADMIN WRITE (Bypasses Firestore Rules)
-        const batch = db.batch();
-        // Determine direction for single-party vs two-party transactions
-        const isSelfTransaction = buyerId === sellerId;
-        const selfDirection = type === 'PAYOUT' ? 'OUTGOING' : 'INCOMING';
-        // Global Root Ledger Entry
-        const globalLedgerRef = db.collection('market_ledger').doc(transactionId);
-        batch.set(globalLedgerRef, {
-            ...basePayload,
-            direction: isSelfTransaction ? selfDirection : 'MULTI_PARTY',
-            type: isSelfTransaction ? (selfDirection === 'OUTGOING' ? 'outbound' : 'inbound') : type
-        });
-        if (isSelfTransaction) {
-            // Exactly ONE user ledger document is written for self-transactions
-            const userLedgerRef = db
-                .collection('users')
-                .doc(buyerId)
-                .collection('market_ledger')
-                .doc(transactionId);
-            batch.set(userLedgerRef, {
-                ...basePayload,
-                direction: selfDirection,
-                type: selfDirection === 'OUTGOING' ? 'outbound' : 'inbound'
-            });
+    if (payload.listingId !== undefined && payload.listingId !== null) {
+        if (typeof payload.listingId !== 'string' ||
+            payload.listingId.trim().length === 0 ||
+            payload.listingId.length > MAX_TRANSACTION_ID_LEN) {
+            throw new https_1.HttpsError("invalid-argument", "listingId must be a valid non-empty string when provided.");
         }
-        else {
-            // Two-party transaction (buyer !== seller)
-            // Buyer Subcollection Ledger Entry (OUTGOING / outbound)
-            const buyerLedgerRef = db
-                .collection('users')
-                .doc(buyerId)
-                .collection('market_ledger')
-                .doc(transactionId);
-            batch.set(buyerLedgerRef, {
-                ...basePayload,
-                direction: 'OUTGOING',
-                type: 'outbound'
-            });
-            // Seller Subcollection Ledger Entry (INCOMING / inbound)
-            const sellerLedgerRef = db
-                .collection('users')
-                .doc(sellerId)
-                .collection('market_ledger')
-                .doc(transactionId);
-            batch.set(sellerLedgerRef, {
-                ...basePayload,
-                direction: 'INCOMING',
-                type: 'inbound'
-            });
-        }
-        await batch.commit();
-        return {
-            success: true,
-            transactionId,
-            status: 'COMPLETED',
-            timestamp: new Date().toISOString(),
-            message: 'Financial transaction securely recorded via Admin SDK.'
-        };
     }
-    catch (err) {
-        console.error('[processSecureTransaction] Internal Error:', err);
-        throw new https_1.HttpsError("internal", `Failed to record transaction: ${err?.message || 'Server error'}`);
+    // 3. BLOCK ARBITRARY CLIENT-INITIATED DEPOSIT & TRANSFER
+    if (txType === 'DEPOSIT' || txType === 'TRANSFER') {
+        throw new https_1.HttpsError("permission-denied", `${txType} transactions from client requests are disabled to prevent unauthorized balance inflation or cross-user ledger injection.`);
     }
+    // 4. BLOCK ARBITRARY CLIENT-INITIATED PURCHASE LEDGER WRITES
+    if (txType === 'PURCHASE') {
+        throw new https_1.HttpsError("permission-denied", "Direct client-initiated PURCHASE ledger writes are disabled. PROTON uses direct buyer-seller settlement backed by verified /orders records.");
+    }
+    // 5. BLOCK PAYOUT REQUESTS WHILE PAYOUTS ARE TEMPORARILY DISABLED
+    if (txType === 'PAYOUT') {
+        throw new https_1.HttpsError("failed-precondition", "Payout and withdrawal operations are temporarily disabled.");
+    }
+    throw new https_1.HttpsError("permission-denied", "Unsupported financial operation.");
+}
+/**
+ * Serverless Callable Function: processSecureTransaction
+ *
+ * Legacy client financial ledger callable — all unverified client write paths
+ * (DEPOSIT, TRANSFER, PURCHASE) and temporarily removed PAYOUT flows are strictly blocked.
+ */
+exports.processSecureTransaction = (0, https_1.onCall)(async (request) => {
+    return handleProcessSecureTransaction(request.data, request.auth);
 });
 const ALLOWED_STEP_UP_SCOPES = [
     'updateSecurityPin',

@@ -15,7 +15,11 @@ import {
 import { Listing, Order } from '../types';
 import { LedgerItem } from './MarketHubContext';
 import { uploadProductImage, validateListingImageUrl } from '../lib/storageUtils';
-import { executeSecureTransaction } from '../services/cloudFunctionsService';
+import {
+  computeSellerStats,
+  getOrderTimestamp,
+  UnifiedSellerStats,
+} from '../lib/sellerStats';
 import {
   isRealListing,
   inferListingType
@@ -104,22 +108,7 @@ export const isRealLedgerItem = (item: LedgerItem | null | undefined): boolean =
 
 const defaultSampleOrders: Order[] = [];
 
-const getOrderTimestamp = (createdAt: any): number => {
-  if (!createdAt) return 0;
-  if (typeof createdAt === 'number') return createdAt;
-  if (typeof createdAt.toMillis === 'function') return createdAt.toMillis();
-  if (typeof createdAt.toDate === 'function') return createdAt.toDate().getTime();
-  if (typeof createdAt.seconds === 'number') return createdAt.seconds * 1000;
-  const parsed = new Date(createdAt).getTime();
-  return isNaN(parsed) ? 0 : parsed;
-};
-
-const generateTxId = (): string => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `TX-${crypto.randomUUID()}`;
-  }
-  return `TX-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 9)}`;
-};
+export { getOrderTimestamp };
 
 /**
  * Validates order status transitions strictly against business rules and Firestore rules.
@@ -219,6 +208,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setSellerOrders(data.length > 0 ? data : defaultSampleOrders);
       }, (err) => {
         console.warn("[SellerContext] Firestore seller orders subscription warning:", err);
+        if (active) setError(err instanceof Error ? err.message : 'Failed to sync seller orders.');
       });
 
       const qBuyerOrders = query(
@@ -235,6 +225,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setBuyerOrders(data);
       }, (err) => {
         console.warn("[SellerContext] Firestore buyer orders subscription warning:", err);
+        if (active) setError(err instanceof Error ? err.message : 'Failed to sync buyer orders.');
       });
 
       return () => {
@@ -244,6 +235,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
     } catch (e: any) {
       console.warn("[SellerContext] Orders query initialization error:", e);
+      setError(e instanceof Error ? e.message : 'Failed to initialize order subscriptions.');
     }
   }, [user?.uid]);
 
@@ -282,6 +274,7 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!active) return;
       console.warn("[SellerContext] Ledger sync warning:", err);
       setLedgerItems([]);
+      setError(err instanceof Error ? err.message : 'Failed to sync historical financial records.');
       setLoading(false);
     });
 
@@ -340,36 +333,14 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [sellerOrders, devSimulateOpportunity, user?.uid]);
 
   /**
-   * Financial ledger entry creation.
-   * Only allowed when it genuinely represents a supported financial transaction type (PAYOUT or DEPOSIT)
-   * handled via the secure Cloud Function `executeSecureTransaction`.
-   * Direct client-side writes to Firestore `users/{uid}/market_ledger` are strictly removed.
+   * Financial ledger creation and payouts are disabled in Phase 1.
+   * Historical ledger records remain read-only for display purposes.
    */
-  const addLedgerItem = useCallback(async (item: Omit<LedgerItem, 'id' | 'total'>) => {
-    const id = generateTxId();
-    const total = (item.value || 0) * (item.volume || 1);
-    const newItem: LedgerItem = { ...item, id, total };
-
-    const previous = ledgerItems;
-    setLedgerItems(prev => [newItem, ...prev]);
-
-    if (user) {
-      try {
-        await executeSecureTransaction({
-          buyerId: user.uid,
-          sellerId: user.uid,
-          amount: Math.max(0.01, total || item.value || 1),
-          itemTitle: item.description || 'Merchant Ledger Entry',
-          type: item.type === 'outbound' ? 'PAYOUT' : 'DEPOSIT'
-        });
-      } catch (err) {
-        console.error("[SellerContext] Failed to execute secure financial transaction via Cloud Functions:", err);
-        setLedgerItems(previous);
-        setError(err instanceof Error ? err.message : 'Financial transaction failed');
-        throw err;
-      }
-    }
-  }, [user, ledgerItems]);
+  const addLedgerItem = useCallback(async (_item: Omit<LedgerItem, 'id' | 'total'>) => {
+    const err = new Error('Payouts and client-initiated ledger entries are temporarily disabled.');
+    setError(err.message);
+    throw err;
+  }, []);
 
   /**
    * Ledger items are immutable on the client; direct client writes are prohibited by Firestore rules.
@@ -886,89 +857,19 @@ export const useSeller = () => {
   return context;
 };
 
-export interface SellerStats {
-  grossRevenue: number;
-  totalPlatformFees: number;
-  totalNetRevenue: number;
-  taxEstimate: number;
-  todayRevenue: number;
-  walletBalance: number;
-  activeListingCount: number;
-  lowStockItems: { id: string; title: string; quantity: number }[];
-  pendingOrderCount: number;
-  completedOrderCount: number;
-  pendingOrders: Order[];
-  clipOrdersCount: number;
-  clipGrossRevenue: number;
-}
+export type SellerStats = UnifiedSellerStats;
 
 export const useSellerStats = (): SellerStats => {
-  const { sellerListings, sellerOrders, ledgerItems } = useSeller();
+  const { sellerListings, sellerOrders, loading, error } = useSeller();
 
-  return useMemo(() => {
-    const safeOrders = Array.isArray(sellerOrders) ? sellerOrders : [];
-    const safeListings = Array.isArray(sellerListings) ? sellerListings : [];
-    const safeLedger = Array.isArray(ledgerItems) ? ledgerItems : [];
-
-    const completedOrders = safeOrders.filter(o => o && (o.status === 'completed' || o.status === 'shipped' || o.status === 'delivered'));
-    const pendingOrders = safeOrders.filter(o => o && (o.status === 'pending' || o.status === 'booked'));
-
-    const ordersGross = completedOrders.reduce((sum, o) => sum + (o?.grossAmount ?? o?.amount ?? 0), 0);
-    const ordersFees = completedOrders.reduce((sum, o) => sum + (o?.platformFee ?? Math.round((o?.amount || 0) * 0.05 * 100) / 100), 0);
-
-    const ledgerInbound = safeLedger.filter(l => l && l.type === 'inbound' && l.status === 'completed');
-    const ledgerGross = ledgerInbound.reduce((sum, l) => sum + (l?.grossAmount ?? l?.total ?? ((l?.value || 0) * (l?.volume || 1))), 0);
-    const ledgerFees = ledgerInbound.reduce((sum, l) => sum + (l?.platformFee ?? Math.round(((l?.total || l?.value || 0)) * 0.05 * 100) / 100), 0);
-
-    const grossRevenue = ordersGross + ledgerGross;
-    const totalPlatformFees = ordersFees + ledgerFees;
-    const totalNetRevenue = grossRevenue - totalPlatformFees;
-    const taxEstimate = Math.round(totalNetRevenue * 0.18 * 100) / 100;
-
-    const now = Date.now();
-    const oneDayAgo = now - 24 * 60 * 60 * 1000;
-    const todayRevenue = completedOrders
-      .filter(o => {
-        const rawTime = o?.createdAt;
-        const timeNum = typeof rawTime === 'number' ? rawTime : (rawTime ? new Date(rawTime).getTime() || 0 : 0);
-        return timeNum >= oneDayAgo;
-      })
-      .reduce((sum, o) => sum + (o?.grossAmount ?? o?.amount ?? 0), 0);
-
-    const outboundLedger = safeLedger
-      .filter(l => l && l.type === 'outbound' && l.status === 'completed')
-      .reduce((sum, l) => sum + (l?.total || ((l?.value || 0) * (l?.volume || 1))), 0);
-    const walletBalance = Math.max(0, totalNetRevenue - outboundLedger);
-
-    const activeListings = safeListings.filter(l => l && (l.status === 'active' || !l.status));
-    const activeListingCount = activeListings.length;
-
-    const lowStockItems = safeListings
-      .filter(l => l && ((l.stock !== undefined && l.stock <= 3) || (l.quantity !== undefined && l.quantity <= 3) || l.status === 'low_stock'))
-      .map(l => ({
-        id: l.id,
-        title: l.title || l.titleGe || 'Listing Item',
-        quantity: l.stock ?? l.quantity ?? 1
-      }));
-
-    const clipOrders = safeOrders.filter(o => o && o.source === 'clip');
-    const clipOrdersCount = clipOrders.length;
-    const clipGrossRevenue = clipOrders.reduce((sum, o) => sum + (o?.amount || 0), 0);
-
-    return {
-      grossRevenue,
-      totalPlatformFees,
-      totalNetRevenue,
-      taxEstimate,
-      todayRevenue,
-      walletBalance,
-      activeListingCount,
-      lowStockItems,
-      pendingOrderCount: pendingOrders.length,
-      completedOrderCount: completedOrders.length,
-      pendingOrders,
-      clipOrdersCount,
-      clipGrossRevenue
-    };
-  }, [sellerListings, sellerOrders, ledgerItems]);
+  return useMemo(
+    () =>
+      computeSellerStats({
+        sellerListings,
+        sellerOrders,
+        loading,
+        error,
+      }),
+    [sellerListings, sellerOrders, loading, error]
+  );
 };

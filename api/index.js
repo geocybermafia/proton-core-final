@@ -3002,11 +3002,762 @@ import dotenv from "dotenv";
 import express from "express";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
-import crypto2 from "crypto";
+import crypto3 from "crypto";
 
 // src/lib/gemini-server.ts
 import { GoogleGenAI, Type, Modality } from "@google/genai";
+
+// src/lib/geminiValidation.ts
+var SUPPORTED_GEMINI_ACTIONS = [
+  "chatWithPersona",
+  "generateNewPersona",
+  "summarizeConversation",
+  "analyzeWorkflow",
+  "generatePersonaAvatar",
+  "generateOrEditImage",
+  "generateSpeech",
+  "architectTask",
+  "translateText",
+  "generateTechSpec",
+  "breakdownTask",
+  "generateStrategicObjective",
+  "expandObjectiveAnalysis",
+  "detectClipIssues"
+];
+var ALLOWED_CHAT_MODELS = ["gemini-3.5-flash"];
+var ALLOWED_TTS_VOICES = [
+  "Kore",
+  "Zephyr",
+  "Puck",
+  "Charon",
+  "Fenrir",
+  "Aoede",
+  "Leda",
+  "Orus"
+];
+var ALLOWED_APP_LANGUAGES = ["en", "ka"];
+var ALLOWED_PERSONA_LANGUAGES = ["English", "Georgian", "Mixed"];
+var ALLOWED_SOURCE_ROLES = ["Visitor", "Creative"];
+var GEMINI_LIMITS = {
+  MAX_TEXT_BODY_BYTES: 512 * 1024,
+  // 512 KB for all standard Gemini requests
+  MAX_IMAGE_BODY_BYTES: 2 * 1024 * 1024,
+  // 2 MB max when generateOrEditImage carries imageBase64
+  MAX_IMAGE_BASE64_CHARS: 15e5,
+  MAX_CUSTOM_API_KEY_CHARS: 256,
+  MAX_MESSAGE_CHARS: 32e3,
+  MAX_PROMPT_CHARS: 8e3,
+  MAX_IMAGE_PROMPT_CHARS: 4e3,
+  MAX_SYSTEM_INSTRUCTION_CHARS: 16e3,
+  MAX_GLOBAL_INSTRUCTION_CHARS: 32e3,
+  MAX_TRANSLATE_SYSTEM_CHARS: 8e3,
+  MAX_TRANSLATE_TEXT_CHARS: 8e3,
+  MAX_TASK_CHARS: 4e3,
+  MAX_TECH_SPEC_TITLE_CHARS: 300,
+  MAX_OBJECTIVE_TITLE_CHARS: 500,
+  MAX_CATEGORY_CHARS: 100,
+  MAX_CAPTION_CHARS: 1e3,
+  MAX_TARGET_LANGUAGE_CHARS: 100,
+  MAX_TTS_TEXT_CHARS: 5e3,
+  MAX_WORKFLOW_NAME_CHARS: 1e3,
+  MAX_WORKFLOW_TRIGGER_CHARS: 1e3,
+  MAX_WORKFLOW_ACTION_CHARS: 2e3,
+  MAX_HISTORY_TURNS: 60,
+  MAX_HISTORY_PARTS_PER_TURN: 10,
+  MAX_HISTORY_PART_CHARS: 16e3,
+  MAX_HISTORY_TOTAL_CHARS: 2e5,
+  MAX_BRIGHTNESS_SAMPLES: 500,
+  MAX_CLIP_DURATION_SEC: 3600,
+  MIN_TEMPERATURE: 0,
+  MAX_TEMPERATURE: 1,
+  MAX_OUTPUT_TOKENS_TEXT: 4096,
+  MAX_OUTPUT_TOKENS_CHAT: 4096,
+  MAX_OUTPUT_TOKENS_STRUCTURED: 2048,
+  REQUEST_TIMEOUT_MS: 45e3
+};
+function fail(status, code, error) {
+  return { ok: false, status, code, error };
+}
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isOmitted(value) {
+  return value === void 0 || value === null;
+}
+function validateString(value, fieldName, options) {
+  if (typeof value !== "string") {
+    return fail(400, "gemini/invalid-parameter", `Invalid parameter '${fieldName}': expected string.`);
+  }
+  if (value.length > options.maxLength) {
+    return fail(
+      400,
+      "gemini/input-too-large",
+      `Parameter '${fieldName}' exceeds maximum length (${options.maxLength} characters).`
+    );
+  }
+  const trimmed = value.trim();
+  if (!options.allowEmpty && trimmed.length === 0) {
+    return fail(400, "gemini/missing-parameter", `Parameter '${fieldName}' must be a non-empty string.`);
+  }
+  return { ok: true, value };
+}
+function validateOptionalAppLanguage(value, fieldName = "appLanguage") {
+  if (isOmitted(value)) {
+    return { ok: true, value: "en" };
+  }
+  if (typeof value !== "string" || !ALLOWED_APP_LANGUAGES.includes(value)) {
+    return fail(400, "gemini/invalid-parameter", `Invalid '${fieldName}': must be 'en' or 'ka'.`);
+  }
+  return { ok: true, value };
+}
+function validateOptionalBoolean(value, defaultValue, fieldName) {
+  if (isOmitted(value)) {
+    return { ok: true, value: defaultValue };
+  }
+  if (typeof value !== "boolean") {
+    return fail(400, "gemini/invalid-parameter", `Invalid '${fieldName}': expected boolean.`);
+  }
+  return { ok: true, value };
+}
+function validateOptionalTemperature(value, defaultValue, fieldName = "temperature") {
+  if (isOmitted(value)) {
+    return { ok: true, value: defaultValue };
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value < GEMINI_LIMITS.MIN_TEMPERATURE || value > GEMINI_LIMITS.MAX_TEMPERATURE) {
+    return fail(
+      400,
+      "gemini/invalid-parameter",
+      `Invalid '${fieldName}': must be a finite number between ${GEMINI_LIMITS.MIN_TEMPERATURE} and ${GEMINI_LIMITS.MAX_TEMPERATURE}.`
+    );
+  }
+  return { ok: true, value };
+}
+function validateHistory(value, options) {
+  if (isOmitted(value)) {
+    if (options.required) {
+      return fail(400, "gemini/missing-parameter", "Parameter 'history' is required.");
+    }
+    return { ok: true, value: [] };
+  }
+  if (!Array.isArray(value)) {
+    return fail(400, "gemini/invalid-parameter", "Invalid 'history': expected an array.");
+  }
+  if (!options.allowEmpty && value.length === 0) {
+    return fail(400, "gemini/missing-parameter", "Parameter 'history' must contain at least one message.");
+  }
+  if (value.length > GEMINI_LIMITS.MAX_HISTORY_TURNS) {
+    return fail(
+      400,
+      "gemini/input-too-large",
+      `Parameter 'history' exceeds maximum turn limit (${GEMINI_LIMITS.MAX_HISTORY_TURNS}).`
+    );
+  }
+  let totalChars = 0;
+  const sanitizedHistory = [];
+  for (let i = 0; i < value.length; i++) {
+    const turn = value[i];
+    if (!isPlainObject(turn)) {
+      return fail(400, "gemini/invalid-parameter", `Invalid 'history[${i}]': expected an object.`);
+    }
+    if (turn.role !== "user" && turn.role !== "model") {
+      return fail(
+        400,
+        "gemini/invalid-parameter",
+        `Invalid 'history[${i}].role': must be 'user' or 'model'.`
+      );
+    }
+    if (!Array.isArray(turn.parts) || turn.parts.length === 0) {
+      return fail(
+        400,
+        "gemini/invalid-parameter",
+        `Invalid 'history[${i}].parts': expected a non-empty array.`
+      );
+    }
+    if (turn.parts.length > GEMINI_LIMITS.MAX_HISTORY_PARTS_PER_TURN) {
+      return fail(
+        400,
+        "gemini/input-too-large",
+        `Parameter 'history[${i}].parts' exceeds maximum parts (${GEMINI_LIMITS.MAX_HISTORY_PARTS_PER_TURN}).`
+      );
+    }
+    const sanitizedParts = [];
+    for (let j = 0; j < turn.parts.length; j++) {
+      const part = turn.parts[j];
+      if (!isPlainObject(part) || typeof part.text !== "string") {
+        return fail(
+          400,
+          "gemini/invalid-parameter",
+          `Invalid 'history[${i}].parts[${j}]': expected object with string 'text'.`
+        );
+      }
+      if (part.text.length > GEMINI_LIMITS.MAX_HISTORY_PART_CHARS) {
+        return fail(
+          400,
+          "gemini/input-too-large",
+          `Parameter 'history[${i}].parts[${j}].text' exceeds maximum length (${GEMINI_LIMITS.MAX_HISTORY_PART_CHARS} characters).`
+        );
+      }
+      totalChars += part.text.length;
+      if (totalChars > GEMINI_LIMITS.MAX_HISTORY_TOTAL_CHARS) {
+        return fail(
+          400,
+          "gemini/input-too-large",
+          `Total 'history' character count exceeds limit (${GEMINI_LIMITS.MAX_HISTORY_TOTAL_CHARS} characters).`
+        );
+      }
+      sanitizedParts.push({ text: part.text });
+    }
+    sanitizedHistory.push({
+      role: turn.role,
+      parts: sanitizedParts
+    });
+  }
+  return { ok: true, value: sanitizedHistory };
+}
+function validatePersona(value, options) {
+  if (!isPlainObject(value)) {
+    return fail(400, "gemini/invalid-parameter", "Invalid 'persona': expected a persona object.");
+  }
+  let systemInstruction = "";
+  if (options.requireSystemInstruction) {
+    const sysRes = validateString(value.systemInstruction, "persona.systemInstruction", {
+      required: true,
+      allowEmpty: false,
+      maxLength: GEMINI_LIMITS.MAX_SYSTEM_INSTRUCTION_CHARS
+    });
+    if (!sysRes.ok) return sysRes;
+    systemInstruction = sysRes.value;
+  } else if (!isOmitted(value.systemInstruction)) {
+    const sysRes = validateString(value.systemInstruction, "persona.systemInstruction", {
+      allowEmpty: true,
+      maxLength: GEMINI_LIMITS.MAX_SYSTEM_INSTRUCTION_CHARS
+    });
+    if (!sysRes.ok) return sysRes;
+    systemInstruction = sysRes.value;
+  }
+  let name = "";
+  if (options.requireName) {
+    const nameRes = validateString(value.name, "persona.name", {
+      required: true,
+      allowEmpty: false,
+      maxLength: 300
+    });
+    if (!nameRes.ok) return nameRes;
+    name = nameRes.value;
+  } else if (!isOmitted(value.name)) {
+    const nameRes = validateString(value.name, "persona.name", {
+      allowEmpty: true,
+      maxLength: 300
+    });
+    if (!nameRes.ok) return nameRes;
+    name = nameRes.value;
+  }
+  const optionalField = (key, maxLength, fallback = "") => {
+    const raw = value[key];
+    if (isOmitted(raw)) return { ok: true, value: fallback };
+    return validateString(raw, `persona.${String(key)}`, { allowEmpty: true, maxLength });
+  };
+  const idRes = optionalField("id", 200, "");
+  if (!idRes.ok) return idRes;
+  const nameGeRes = optionalField("nameGe", 300, "");
+  if (!nameGeRes.ok) return nameGeRes;
+  const roleRes = optionalField("role", 300, "");
+  if (!roleRes.ok) return roleRes;
+  const descRes = optionalField("description", 2e3, "");
+  if (!descRes.ok) return descRes;
+  const descGeRes = optionalField("descriptionGe", 2e3, "");
+  if (!descGeRes.ok) return descGeRes;
+  let avatar = "\u{1F916}";
+  if (!isOmitted(value.avatar)) {
+    if (typeof value.avatar !== "string") {
+      return fail(400, "gemini/invalid-parameter", "Invalid parameter 'persona.avatar': expected string.");
+    }
+    if (value.avatar.startsWith("data:image/")) {
+      if (value.avatar.length > 4e5) {
+        return fail(400, "gemini/input-too-large", "Parameter 'persona.avatar' exceeds maximum length.");
+      }
+      avatar = "\u{1F916}";
+    } else {
+      const avatarRes = validateString(value.avatar, "persona.avatar", { allowEmpty: true, maxLength: 2e3 });
+      if (!avatarRes.ok) return avatarRes;
+      avatar = avatarRes.value;
+    }
+  }
+  let language = "Mixed";
+  if (!isOmitted(value.language)) {
+    if (typeof value.language !== "string" || !ALLOWED_PERSONA_LANGUAGES.includes(value.language)) {
+      return fail(
+        400,
+        "gemini/invalid-parameter",
+        "Invalid 'persona.language': must be 'English', 'Georgian', or 'Mixed'."
+      );
+    }
+    language = value.language;
+  }
+  return {
+    ok: true,
+    value: {
+      id: idRes.value,
+      name,
+      nameGe: nameGeRes.value,
+      role: roleRes.value,
+      description: descRes.value,
+      descriptionGe: descGeRes.value,
+      avatar,
+      language,
+      systemInstruction
+    }
+  };
+}
+function sanitizeCustomApiKeyHeader(rawHeader) {
+  if (rawHeader === void 0) {
+    return { ok: true, value: void 0 };
+  }
+  if (Array.isArray(rawHeader)) {
+    return fail(400, "gemini/invalid-header", "Invalid 'x-custom-api-key' header.");
+  }
+  if (typeof rawHeader !== "string") {
+    return fail(400, "gemini/invalid-header", "Invalid 'x-custom-api-key' header.");
+  }
+  const trimmed = rawHeader.trim();
+  if (!trimmed) {
+    return { ok: true, value: void 0 };
+  }
+  if (trimmed.length > GEMINI_LIMITS.MAX_CUSTOM_API_KEY_CHARS || /[\r\n\0\s]/.test(trimmed)) {
+    return fail(400, "gemini/invalid-header", "Invalid 'x-custom-api-key' format.");
+  }
+  return { ok: true, value: trimmed };
+}
+function validateGeminiRequest(body, options) {
+  const keyResult = sanitizeCustomApiKeyHeader(options?.customApiKeyHeader);
+  if (!keyResult.ok) {
+    return keyResult;
+  }
+  const rawContentLength = Array.isArray(options?.contentLengthHeader) ? options?.contentLengthHeader[0] : options?.contentLengthHeader;
+  if (typeof rawContentLength === "string" && rawContentLength.trim().length > 0) {
+    const declaredBytes = Number(rawContentLength);
+    if (Number.isFinite(declaredBytes) && declaredBytes > GEMINI_LIMITS.MAX_IMAGE_BODY_BYTES) {
+      return fail(
+        413,
+        "gemini/payload-too-large",
+        `Request payload exceeds maximum allowed size (${GEMINI_LIMITS.MAX_IMAGE_BODY_BYTES} bytes).`
+      );
+    }
+  }
+  if (!isPlainObject(body)) {
+    return fail(400, "gemini/invalid-body", "Request body must be a JSON object with 'action' and 'args'.");
+  }
+  const unexpectedKeys = Object.keys(body).filter((k) => k !== "action" && k !== "args");
+  if (unexpectedKeys.length > 0) {
+    return fail(
+      400,
+      "gemini/unexpected-fields",
+      `Unexpected field(s) in request body: ${unexpectedKeys.slice(0, 5).join(", ")}.`
+    );
+  }
+  const { action, args } = body;
+  if (typeof action !== "string" || !action.trim()) {
+    return fail(400, "gemini/missing-action", "Request body must include a valid 'action' string.");
+  }
+  if (!SUPPORTED_GEMINI_ACTIONS.includes(action)) {
+    return fail(400, "gemini/unknown-action", `Unknown action: ${action}`);
+  }
+  const typedAction = action;
+  if (!Array.isArray(args)) {
+    return fail(400, "gemini/invalid-args", "Request body 'args' must be an array.");
+  }
+  const serializedBytes = Buffer.byteLength(JSON.stringify(body), "utf8");
+  const maxBodyBytes = typedAction === "generateOrEditImage" ? GEMINI_LIMITS.MAX_IMAGE_BODY_BYTES : GEMINI_LIMITS.MAX_TEXT_BODY_BYTES;
+  if (serializedBytes > maxBodyBytes) {
+    return fail(
+      413,
+      "gemini/payload-too-large",
+      `Request payload size exceeds maximum allowed limit (${maxBodyBytes} bytes).`
+    );
+  }
+  switch (typedAction) {
+    case "chatWithPersona": {
+      if (args.length < 2 || args.length > 9) {
+        return fail(400, "gemini/invalid-args", "Action 'chatWithPersona' expects between 2 and 9 arguments.");
+      }
+      const personaRes = validatePersona(args[0], { requireSystemInstruction: true, requireName: false });
+      if (!personaRes.ok) return personaRes;
+      const msgRes = validateString(args[1], "message", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_MESSAGE_CHARS
+      });
+      if (!msgRes.ok) return msgRes;
+      const historyRes = validateHistory(args[2], { required: false, allowEmpty: true });
+      if (!historyRes.ok) return historyRes;
+      const modelRaw = args[3];
+      const model = isOmitted(modelRaw) ? "gemini-3.5-flash" : modelRaw;
+      if (typeof model !== "string" || !ALLOWED_CHAT_MODELS.includes(model)) {
+        return fail(
+          400,
+          "gemini/invalid-model",
+          `Disallowed or unsupported model. Allowed models: ${ALLOWED_CHAT_MODELS.join(", ")}.`
+        );
+      }
+      const mapsRes = validateOptionalBoolean(args[4], false, "includeMaps");
+      if (!mapsRes.ok) return mapsRes;
+      const searchRes = validateOptionalBoolean(args[5], true, "includeSearch");
+      if (!searchRes.ok) return searchRes;
+      const tempRes = validateOptionalTemperature(args[6], 0.9, "temperature");
+      if (!tempRes.ok) return tempRes;
+      let globalInstruction = void 0;
+      if (!isOmitted(args[7])) {
+        const globalRes = validateString(args[7], "globalInstruction", {
+          allowEmpty: true,
+          maxLength: GEMINI_LIMITS.MAX_GLOBAL_INSTRUCTION_CHARS
+        });
+        if (!globalRes.ok) return globalRes;
+        globalInstruction = globalRes.value;
+      }
+      const langRes = validateOptionalAppLanguage(args[8], "appLanguage");
+      if (!langRes.ok) return langRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [
+          personaRes.value,
+          msgRes.value,
+          historyRes.value,
+          model,
+          mapsRes.value,
+          searchRes.value,
+          tempRes.value,
+          globalInstruction,
+          langRes.value
+        ],
+        customApiKey: keyResult.value
+      };
+    }
+    case "generateNewPersona": {
+      if (args.length !== 2) {
+        return fail(400, "gemini/invalid-args", "Action 'generateNewPersona' expects 2 arguments.");
+      }
+      const personaRes = validatePersona(args[0], { requireSystemInstruction: false, requireName: false });
+      if (!personaRes.ok) return personaRes;
+      const promptRes = validateString(args[1], "prompt", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_PROMPT_CHARS
+      });
+      if (!promptRes.ok) return promptRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [personaRes.value, promptRes.value],
+        customApiKey: keyResult.value
+      };
+    }
+    case "summarizeConversation": {
+      if (args.length !== 1) {
+        return fail(400, "gemini/invalid-args", "Action 'summarizeConversation' expects 1 argument.");
+      }
+      const historyRes = validateHistory(args[0], { required: true, allowEmpty: false });
+      if (!historyRes.ok) return historyRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [historyRes.value],
+        customApiKey: keyResult.value
+      };
+    }
+    case "analyzeWorkflow": {
+      if (args.length !== 1) {
+        return fail(400, "gemini/invalid-args", "Action 'analyzeWorkflow' expects 1 argument.");
+      }
+      const wf = args[0];
+      if (!isPlainObject(wf)) {
+        return fail(400, "gemini/invalid-parameter", "Invalid 'workflow': expected an object.");
+      }
+      const nameRes = validateString(wf.name, "workflow.name", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_WORKFLOW_NAME_CHARS
+      });
+      if (!nameRes.ok) return nameRes;
+      const triggerRes = validateString(wf.trigger, "workflow.trigger", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_WORKFLOW_TRIGGER_CHARS
+      });
+      if (!triggerRes.ok) return triggerRes;
+      const actionRes = validateString(wf.action, "workflow.action", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_WORKFLOW_ACTION_CHARS
+      });
+      if (!actionRes.ok) return actionRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [{ name: nameRes.value, trigger: triggerRes.value, action: actionRes.value }],
+        customApiKey: keyResult.value
+      };
+    }
+    case "generatePersonaAvatar": {
+      if (args.length !== 1) {
+        return fail(400, "gemini/invalid-args", "Action 'generatePersonaAvatar' expects 1 argument.");
+      }
+      const personaRes = validatePersona(args[0], { requireSystemInstruction: false, requireName: true });
+      if (!personaRes.ok) return personaRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [personaRes.value],
+        customApiKey: keyResult.value
+      };
+    }
+    case "generateOrEditImage": {
+      if (args.length < 1 || args.length > 2) {
+        return fail(400, "gemini/invalid-args", "Action 'generateOrEditImage' expects 1 or 2 arguments.");
+      }
+      const promptRes = validateString(args[0], "prompt", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_IMAGE_PROMPT_CHARS
+      });
+      if (!promptRes.ok) return promptRes;
+      let imageBase64 = void 0;
+      if (!isOmitted(args[1])) {
+        const imgRes = validateString(args[1], "imageBase64", {
+          allowEmpty: false,
+          maxLength: GEMINI_LIMITS.MAX_IMAGE_BASE64_CHARS
+        });
+        if (!imgRes.ok) return imgRes;
+        const trimmedImg = imgRes.value.trim();
+        const isDataUri = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmedImg);
+        const isRawBase64 = /^[A-Za-z0-9+/=]{16,}$/.test(trimmedImg);
+        if (!isDataUri && !isRawBase64) {
+          return fail(400, "gemini/invalid-parameter", "Invalid 'imageBase64': expected base64 image payload.");
+        }
+        imageBase64 = trimmedImg;
+      }
+      return {
+        ok: true,
+        action: typedAction,
+        args: [promptRes.value, imageBase64],
+        customApiKey: keyResult.value
+      };
+    }
+    case "generateSpeech": {
+      if (args.length < 1 || args.length > 2) {
+        return fail(400, "gemini/invalid-args", "Action 'generateSpeech' expects 1 or 2 arguments.");
+      }
+      const textRes = validateString(args[0], "text", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_TTS_TEXT_CHARS
+      });
+      if (!textRes.ok) return textRes;
+      const voiceRaw = args[1];
+      const voiceName = isOmitted(voiceRaw) ? "Kore" : voiceRaw;
+      if (typeof voiceName !== "string" || !ALLOWED_TTS_VOICES.includes(voiceName)) {
+        return fail(
+          400,
+          "gemini/invalid-parameter",
+          `Invalid 'voiceName': allowed voices are ${ALLOWED_TTS_VOICES.join(", ")}.`
+        );
+      }
+      return {
+        ok: true,
+        action: typedAction,
+        args: [textRes.value, voiceName],
+        customApiKey: keyResult.value
+      };
+    }
+    case "architectTask": {
+      if (args.length < 1 || args.length > 2) {
+        return fail(400, "gemini/invalid-args", "Action 'architectTask' expects 1 or 2 arguments.");
+      }
+      const projectRes = validateString(args[0], "project", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_PROMPT_CHARS
+      });
+      if (!projectRes.ok) return projectRes;
+      const tempRes = validateOptionalTemperature(args[1], 0.9, "temperature");
+      if (!tempRes.ok) return tempRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [projectRes.value, tempRes.value],
+        customApiKey: keyResult.value
+      };
+    }
+    case "translateText": {
+      if (args.length !== 4) {
+        return fail(400, "gemini/invalid-args", "Action 'translateText' expects 4 arguments.");
+      }
+      const textRes = validateString(args[0], "text", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_TRANSLATE_TEXT_CHARS
+      });
+      if (!textRes.ok) return textRes;
+      if (typeof args[1] !== "string" || !ALLOWED_SOURCE_ROLES.includes(args[1])) {
+        return fail(400, "gemini/invalid-parameter", "Invalid 'sourceRole': must be 'Visitor' or 'Creative'.");
+      }
+      const targetLangRes = validateString(args[2], "targetLanguage", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_TARGET_LANGUAGE_CHARS
+      });
+      if (!targetLangRes.ok) return targetLangRes;
+      let systemInstruction = "";
+      if (!isOmitted(args[3])) {
+        const sysRes = validateString(args[3], "systemInstruction", {
+          allowEmpty: true,
+          maxLength: GEMINI_LIMITS.MAX_TRANSLATE_SYSTEM_CHARS
+        });
+        if (!sysRes.ok) return sysRes;
+        systemInstruction = sysRes.value;
+      }
+      return {
+        ok: true,
+        action: typedAction,
+        args: [textRes.value, args[1], targetLangRes.value, systemInstruction],
+        customApiKey: keyResult.value
+      };
+    }
+    case "generateTechSpec": {
+      if (args.length !== 2) {
+        return fail(400, "gemini/invalid-args", "Action 'generateTechSpec' expects 2 arguments.");
+      }
+      const titleRes = validateString(args[0], "title", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_TECH_SPEC_TITLE_CHARS
+      });
+      if (!titleRes.ok) return titleRes;
+      const categoryRes = validateString(args[1], "category", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_CATEGORY_CHARS
+      });
+      if (!categoryRes.ok) return categoryRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [titleRes.value, categoryRes.value],
+        customApiKey: keyResult.value
+      };
+    }
+    case "breakdownTask": {
+      if (args.length < 1 || args.length > 2) {
+        return fail(400, "gemini/invalid-args", "Action 'breakdownTask' expects 1 or 2 arguments.");
+      }
+      const taskRes = validateString(args[0], "taskContent", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_TASK_CHARS
+      });
+      if (!taskRes.ok) return taskRes;
+      const langRes = validateOptionalAppLanguage(args[1], "appLanguage");
+      if (!langRes.ok) return langRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [taskRes.value, langRes.value],
+        customApiKey: keyResult.value
+      };
+    }
+    case "generateStrategicObjective": {
+      if (args.length > 1) {
+        return fail(400, "gemini/invalid-args", "Action 'generateStrategicObjective' expects at most 1 argument.");
+      }
+      const langRes = validateOptionalAppLanguage(args[0], "appLanguage");
+      if (!langRes.ok) return langRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [langRes.value],
+        customApiKey: keyResult.value
+      };
+    }
+    case "expandObjectiveAnalysis": {
+      if (args.length < 2 || args.length > 3) {
+        return fail(400, "gemini/invalid-args", "Action 'expandObjectiveAnalysis' expects 2 or 3 arguments.");
+      }
+      const titleRes = validateString(args[0], "title", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_OBJECTIVE_TITLE_CHARS
+      });
+      if (!titleRes.ok) return titleRes;
+      const categoryRes = validateString(args[1], "category", {
+        required: true,
+        allowEmpty: false,
+        maxLength: GEMINI_LIMITS.MAX_CATEGORY_CHARS
+      });
+      if (!categoryRes.ok) return categoryRes;
+      const langRes = validateOptionalAppLanguage(args[2], "appLanguage");
+      if (!langRes.ok) return langRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [titleRes.value, categoryRes.value, langRes.value],
+        customApiKey: keyResult.value
+      };
+    }
+    case "detectClipIssues": {
+      if (args.length < 3 || args.length > 4) {
+        return fail(400, "gemini/invalid-args", "Action 'detectClipIssues' expects 3 or 4 arguments.");
+      }
+      const captionRes = validateString(args[0], "caption", {
+        allowEmpty: true,
+        maxLength: GEMINI_LIMITS.MAX_CAPTION_CHARS
+      });
+      if (!captionRes.ok) return captionRes;
+      if (typeof args[1] !== "number" || !Number.isFinite(args[1]) || args[1] <= 0 || args[1] > GEMINI_LIMITS.MAX_CLIP_DURATION_SEC) {
+        return fail(
+          400,
+          "gemini/invalid-parameter",
+          `Invalid 'duration': must be a finite number between 0 and ${GEMINI_LIMITS.MAX_CLIP_DURATION_SEC} seconds.`
+        );
+      }
+      if (!Array.isArray(args[2])) {
+        return fail(400, "gemini/invalid-parameter", "Invalid 'sampledBrightness': expected an array of numbers.");
+      }
+      if (args[2].length > GEMINI_LIMITS.MAX_BRIGHTNESS_SAMPLES) {
+        return fail(
+          400,
+          "gemini/input-too-large",
+          `Parameter 'sampledBrightness' exceeds maximum sample count (${GEMINI_LIMITS.MAX_BRIGHTNESS_SAMPLES}).`
+        );
+      }
+      for (let i = 0; i < args[2].length; i++) {
+        const sample = args[2][i];
+        if (typeof sample !== "number" || !Number.isFinite(sample) || sample < 0 || sample > 255) {
+          return fail(
+            400,
+            "gemini/invalid-parameter",
+            `Invalid 'sampledBrightness[${i}]': must be a finite number between 0 and 255.`
+          );
+        }
+      }
+      const langRes = validateOptionalAppLanguage(args[3], "appLanguage");
+      if (!langRes.ok) return langRes;
+      return {
+        ok: true,
+        action: typedAction,
+        args: [captionRes.value, args[1], args[2], langRes.value],
+        customApiKey: keyResult.value
+      };
+    }
+  }
+}
+
+// src/lib/gemini-server.ts
+var MAX_AI_CLIENT_CACHE = 32;
 var aiInstances = /* @__PURE__ */ new Map();
+function redactSensitive(input) {
+  const str = typeof input === "string" ? input : input?.message || String(input || "");
+  return str.replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").substring(0, 120);
+}
 function getAi(apiKeyOverride) {
   const rawKey = apiKeyOverride || process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
   if (!rawKey) {
@@ -3015,9 +3766,16 @@ function getAi(apiKeyOverride) {
   }
   const apiKey = rawKey.trim();
   if (!aiInstances.has(apiKey)) {
+    if (aiInstances.size >= MAX_AI_CLIENT_CACHE) {
+      const oldestKey = aiInstances.keys().next().value;
+      if (oldestKey !== void 0) {
+        aiInstances.delete(oldestKey);
+      }
+    }
     const instance = new GoogleGenAI({
       apiKey,
       httpOptions: {
+        timeout: GEMINI_LIMITS.REQUEST_TIMEOUT_MS,
         headers: {
           "User-Agent": "aistudio-build"
         }
@@ -3060,8 +3818,9 @@ async function callCloudflareWorkersAI(messages, options = {}) {
     body: JSON.stringify({
       messages,
       ...options.temperature !== void 0 ? { temperature: options.temperature } : {},
-      max_tokens: options.max_tokens ?? 2048
-    })
+      max_tokens: Math.min(Math.max(1, options.max_tokens ?? 2048), 2048)
+    }),
+    signal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS)
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || data && data.success === false) {
@@ -3104,6 +3863,8 @@ ${globalInstruction}` : ""}`.trim();
         systemInstruction,
         temperature,
         topP: 0.95,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_CHAT,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         tools: tools.length > 0 ? tools : void 0
       }
     });
@@ -3120,7 +3881,7 @@ ${globalInstruction}` : ""}`.trim();
     };
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] chatWithPersona rate-limited or error: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] chatWithPersona rate-limited or error: ${redactSensitive(errStr)}`);
     if (isRateLimitOrMissingKeyError(error)) {
       try {
         const cfMessages = [
@@ -3170,7 +3931,11 @@ async function generateNewPersona(basePersona, prompt, apiKeyOverride) {
     if (!ai) throw new Error("AI engine not initialized (GEMINI_API_KEY is missing on server)");
     const response = await ai.models.generateContent({
       model: "gemini-3.5-flash",
-      contents: [systemPrompt, prompt]
+      contents: [systemPrompt, prompt],
+      config: {
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS)
+      }
     });
     const text = response.text ? response.text.replace(/```json|```/g, "") : "{}";
     const newPersona = JSON.parse(text);
@@ -3178,7 +3943,7 @@ async function generateNewPersona(basePersona, prompt, apiKeyOverride) {
     return newPersona;
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateNewPersona fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateNewPersona fallback triggered: ${redactSensitive(errStr)}`);
     if (isRateLimitOrMissingKeyError(error)) {
       try {
         const cfResult = await callCloudflareWorkersAI([
@@ -3226,12 +3991,16 @@ async function summarizeConversation(history, apiKeyOverride) {
       contents: [
         ...history,
         { role: "user", parts: [{ text: "Summarize this conversation in a concise way, highlighting key points and actionable items." }] }
-      ]
+      ],
+      config: {
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS)
+      }
     });
     return response.text || "Could not generate summary.";
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] summarizeConversation fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] summarizeConversation fallback triggered: ${redactSensitive(errStr)}`);
     if (isRateLimitOrMissingKeyError(error)) {
       try {
         const cfMessages = [
@@ -3244,7 +4013,7 @@ async function summarizeConversation(history, apiKeyOverride) {
         const cfResult = await callCloudflareWorkersAI(cfMessages, { temperature: 0.5 });
         return cfResult.text;
       } catch (cfError) {
-        console.warn(`[Cloudflare Workers AI] summarizeConversation fallback failed: ${(cfError?.message || String(cfError)).substring(0, 120)}`);
+        console.warn(`[Cloudflare Workers AI] summarizeConversation fallback failed: ${redactSensitive(cfError)}`);
       }
     }
     return "\u{1F4A1} **\u10E1\u10D0\u10E3\u10D1\u10E0\u10D8\u10E1 \u10E8\u10D4\u10EF\u10D0\u10DB\u10D4\u10D1\u10D0 (Offline Mode)**:\n\n* **\u10D1\u10D8\u10D6\u10DC\u10D4\u10E1 \u10D8\u10D3\u10D4\u10D4\u10D1\u10D8:** \u10D2\u10D0\u10DC\u10EE\u10D8\u10DA\u10E3\u10DA\u10D8\u10D0 \u10E5\u10D0\u10E0\u10D7\u10E3\u10DA \u10D1\u10D0\u10D6\u10D0\u10E0\u10D6\u10D4 \u10DB\u10DD\u10E0\u10D2\u10D4\u10D1\u10E3\u10DA\u10D8 \u10D0\u10D5\u10D7\u10D4\u10DC\u10E2\u10E3\u10E0\u10D8 \u10DB\u10D0\u10E0\u10D9\u10D4\u10E2\u10D8\u10DC\u10D2\u10D8\u10E1\u10D0 \u10D3\u10D0 \u10E2\u10D4\u10E5\u10DC\u10DD\u10DA\u10DD\u10D2\u10D8\u10E3\u10E0\u10D8 \u10E1\u10E2\u10E0\u10D0\u10E2\u10D4\u10D2\u10D8\u10D4\u10D1\u10D8.\n* **\u10D0\u10D5\u10E2\u10DD\u10DB\u10D0\u10E2\u10D8\u10D6\u10D0\u10EA\u10D8\u10D0:** \u10D3\u10D0\u10D2\u10D4\u10D2\u10DB\u10D8\u10DA\u10D8\u10D0 \u10D1\u10D8\u10D6\u10DC\u10D4\u10E1 \u10DC\u10D0\u10D9\u10D0\u10D3\u10D4\u10D1\u10D8\u10E1 (Workflows) \u10D2\u10D0\u10D0\u10E5\u10E2\u10D8\u10E3\u10E0\u10D4\u10D1\u10D0 \u10D3\u10D0\u10E7\u10DD\u10D5\u10DC\u10D4\u10D1\u10D8\u10E1 \u10E8\u10D4\u10E1\u10D0\u10DB\u10EA\u10D8\u10E0\u10D4\u10D1\u10DA\u10D0\u10D3.\n* **\u10D2\u10D0\u10E4\u10D0\u10E0\u10D7\u10DD\u10D4\u10D1\u10D0:** \u10E0\u10D4\u10D9\u10DD\u10DB\u10D4\u10DC\u10D3\u10D4\u10D1\u10E3\u10DA\u10D8\u10D0 \u10DE\u10D0\u10E0\u10D0\u10DB\u10D4\u10E2\u10E0\u10D4\u10D1\u10E8\u10D8 \u201EAI \u10E1\u10D8\u10DB\u10E3\u10DA\u10D0\u10EA\u10D8\u10E3\u10E0\u10D8 \u10E0\u10D4\u10DF\u10D8\u10DB\u10D8\u10E1\u201C \u10E9\u10D0\u10E0\u10D7\u10D5\u10D0 \u10E8\u10D4\u10D6\u10E6\u10E3\u10D3\u10D5\u10D4\u10D1\u10D8\u10E1 \u10D0\u10E1\u10D0\u10EA\u10D8\u10DA\u10D4\u10D1\u10DA\u10D0\u10D3.";
@@ -3259,12 +4028,16 @@ async function analyzeWorkflow(workflow, apiKeyOverride) {
       contents: `Analyze the following workflow and suggest improvements for efficiency and scalability:
       Name: ${workflow.name}
       Trigger: ${workflow.trigger}
-      Action: ${workflow.action}`
+      Action: ${workflow.action}`,
+      config: {
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_TEXT,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS)
+      }
     });
     return response.text || "Could not analyze workflow.";
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] analyzeWorkflow fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] analyzeWorkflow fallback triggered: ${redactSensitive(errStr)}`);
     return `### \u{1F4CA} \u10D1\u10D8\u10D6\u10DC\u10D4\u10E1 \u10DC\u10D0\u10D9\u10D0\u10D3\u10D8\u10E1 \u10D3\u10D8\u10D0\u10D2\u10DC\u10DD\u10E1\u10E2\u10D8\u10D9\u10D0 \u10D3\u10D0 \u10DD\u10DE\u10E2\u10D8\u10DB\u10D8\u10D6\u10D0\u10EA\u10D8\u10D0 (Offline Mode)
   
 **\u10E1\u10D0\u10EE\u10D4\u10DA\u10D8:** ${workflow.name}
@@ -3298,6 +4071,7 @@ async function generatePersonaAvatar(persona, apiKeyOverride) {
         ]
       },
       config: {
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         imageConfig: {
           aspectRatio: "1:1"
         }
@@ -3314,7 +4088,7 @@ async function generatePersonaAvatar(persona, apiKeyOverride) {
     throw new Error("No image data returned from Gemini API");
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generatePersonaAvatar fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generatePersonaAvatar fallback triggered: ${redactSensitive(errStr)}`);
     return persona.avatar || "\u{1F916}";
   }
 }
@@ -3328,7 +4102,8 @@ async function generateOrEditImage(prompt, imageBase64, apiKeyOverride) {
       config: {
         numberOfImages: 1,
         outputMimeType: "image/jpeg",
-        aspectRatio: "1:1"
+        aspectRatio: "1:1",
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS)
       }
     });
     const imageBytes = response.generatedImages?.[0]?.image?.imageBytes;
@@ -3338,7 +4113,7 @@ async function generateOrEditImage(prompt, imageBase64, apiKeyOverride) {
     throw new Error("No image data returned from Gemini API");
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateOrEditImage fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateOrEditImage fallback triggered: ${redactSensitive(errStr)}`);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="100%" height="100%">
       <rect width="100%" height="100%" fill="#0c111d"/>
       <circle cx="200" cy="200" r="160" fill="url(#grad)" opacity="0.15"/>
@@ -3370,6 +4145,7 @@ async function generateSpeech(text, voiceName = "Kore", apiKeyOverride) {
       model: "gemini-3.1-flash-tts-preview",
       contents: [{ parts: [{ text }] }],
       config: {
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseModalities: [Modality.AUDIO],
         speechConfig: {
           voiceConfig: {
@@ -3385,7 +4161,7 @@ async function generateSpeech(text, voiceName = "Kore", apiKeyOverride) {
     return base64Audio.replace(/^data:audio\/[a-z0-9]+;base64,/, "");
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateSpeech fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateSpeech fallback triggered: ${redactSensitive(errStr)}`);
     return "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
   }
 }
@@ -3400,6 +4176,8 @@ async function architectTask(project, temperature = 0.9, apiKeyOverride) {
       Respond EXCLUSIVELY in the user's language (e.g. Georgian for Georgian, English for English).`,
       config: {
         temperature,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -3469,13 +4247,15 @@ async function translateText(text, sourceRole, targetLanguage, systemInstruction
       model: "gemini-3.5-flash",
       contents: `Translate this for the ${targetLanguage} speaker. Input from ${sourceRole}: ${text}`,
       config: {
-        systemInstruction
+        systemInstruction,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS)
       }
     });
     return response.text || "";
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] translateText fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] translateText fallback triggered: ${redactSensitive(errStr)}`);
     const textLower = text.toLowerCase();
     if (targetLanguage === "Georgian" || targetLanguage === "georgian" || targetLanguage.includes("\u10E5\u10D0\u10E0\u10D7\u10E3\u10DA")) {
       if (textLower.includes("hello") || textLower.includes("hi")) return "\u10D2\u10D0\u10DB\u10D0\u10E0\u10EF\u10DD\u10D1\u10D0, \u10E1\u10D0\u10E1\u10D8\u10D0\u10DB\u10DD\u10D5\u10DC\u10DD\u10D0 \u10D7\u10E5\u10D5\u10D4\u10DC\u10D7\u10D0\u10DC \u10E8\u10D4\u10EE\u10D5\u10D4\u10D3\u10E0\u10D0!";
@@ -3507,13 +4287,15 @@ async function generateTechSpec(title, category, apiKeyOverride) {
       - Maximum 500 characters.
       - Return only the description text.`,
       config: {
-        temperature: 0.7
+        temperature: 0.7,
+        maxOutputTokens: 1024,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS)
       }
     });
     return response.text || "";
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateTechSpec fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateTechSpec fallback triggered: ${redactSensitive(errStr)}`);
     return `Professional specification for **${title}** (${category}). Fully inspected, guaranteed high fidelity, and ready for immediate deployment in local workflows. Supports seamless integrations with modern services.`;
   }
 }
@@ -3522,7 +4304,7 @@ async function breakdownTask(taskContent, appLanguage = "en", apiKeyOverride) {
     const ai = getAi(apiKeyOverride);
     if (!ai) throw new Error("AI engine not initialized");
     const prompt = appLanguage === "ka" ? `\u10DB\u10DD\u10EA\u10D4\u10DB\u10E3\u10DA\u10D8\u10D0 \u10D3\u10D0\u10D5\u10D0\u10DA\u10D4\u10D1\u10D0: "${taskContent}". 
-\u10D3\u10D0\u10E7\u10D0\u10D5\u10D8 \u10D4\u10E1 \u10D3\u10D0\u10D5\u10D0\u10DA\u10D4\u10D1\u10D0 3-\u10D3\u10D0\u10DC 6-\u10DB\u10D3\u10D4 \u10D9\u10DD\u10DC\u10D9\u10E0\u10D4\u10E2\u10E3\u10DA, \u10DB\u10D0\u10E0\u10E2\u10D8\u10D5 \u10D3\u10D0 \u10DE\u10E0\u10D0\u10E5\u10E2\u10D8\u10D9\u10E3\u10DA \u10E5\u10D5\u10D4-\u10D3\u10D0\u10D5\u10D0\u10DA\u10D4\u10D1\u10D0\u10D3 (\u10DC\u10D0\u10D1\u10D8\u10EF\u10D0\u10D3), \u10E0\u10DD\u10DB\u10DA\u10D4\u10D1\u10D8\u10EA \u10E1\u10D0\u10ED\u10D8\u10E0\u10DD\u10D0 \u10DB\u10D8\u10E1 \u10E8\u10D4\u10E1\u10D0\u10E1\u10E0\u10E3\u10DA\u10D4\u10D1\u10DA\u10D0\u10D3.
+\u10D3\u10D0\u10E7\u10D0\u10D5\u10D8 \u10D4\u10E1 \u10D3\u10D0\u10D5\u10D0\u10DA\u10D4\u10D1\u10D0 3-\u10D3\u10D0\u10DC 6-\u10DB\u10D3\u10D4 \u10D9\u10DD\u10DC\u10D9\u10E0\u10D4\u10E2\u10E3\u10DA, \u10DB\u10D0\u10E0\u10E2\u10D8\u10D5 \u10D3\u10D0 \u10DE\u10E0\u10D0\u10E5\u10E2\u10D8\u10D9\u10E3\u10DA \u10E5\u10D5\u10D4-\u10D3\u10D0\u10D5\u10D0\u10DA\u10D4\u10D1\u10D0\u10D3 (\u10DC\u10D0\u10D1\u10D8\u10EF\u10D0\u10D3), \u10E0\u10DD\u10DB\u10DA\u10D4\u10D1\u10D8\u10EA \u10E1\u10D0\u10ED\u10D8\u10E0\u10DD\u10D0 \u10DB\u10D8\u10E1 \u10E8\u10D4\u10E1\u10D0\u10E1\u10E0\u10E3\u10DA\u10D4\u10D1\u10D0\u10D3.
 \u10DE\u10D0\u10E1\u10E3\u10EE\u10D8 \u10D3\u10D0\u10D0\u10D1\u10E0\u10E3\u10DC\u10D4 \u10D4\u10E5\u10E1\u10D9\u10DA\u10E3\u10D6\u10D8\u10E3\u10E0\u10D0\u10D3 JSON \u10E4\u10DD\u10E0\u10DB\u10D0\u10E2\u10E8\u10D8, \u10E0\u10DD\u10D2\u10DD\u10E0\u10EA \u10E2\u10D4\u10E5\u10E1\u10E2\u10E3\u10E0\u10D8 \u10DB\u10D0\u10E1\u10D8\u10D5\u10D8 (array of strings). \u10DB\u10D0\u10D2\u10D0\u10DA\u10D8\u10D7\u10D0\u10D3: ["\u10DC\u10D0\u10D1\u10D8\u10EF\u10D8 1", "\u10DC\u10D0\u10D1\u10D8\u10EF\u10D8 2", "\u10DC\u10D0\u10D1\u10D8\u10EF\u10D8 3"].
 \u10D0\u10E0 \u10D3\u10D0\u10EC\u10D4\u10E0\u10DD \u10D0\u10E0\u10D0\u10DC\u10D0\u10D8\u10E0\u10D8 \u10E1\u10EE\u10D5\u10D0 \u10E2\u10D4\u10E5\u10E1\u10E2\u10D8, \u10E8\u10D4\u10E1\u10D0\u10D5\u10D0\u10DA\u10D8 \u10D0\u10DC \u10D3\u10D0\u10E1\u10D9\u10D5\u10DC\u10D0, \u10DB\u10EE\u10DD\u10DA\u10DD\u10D3 \u10E1\u10E3\u10E4\u10D7\u10D0 JSON \u10DB\u10D0\u10E1\u10D8\u10D5\u10D8.` : `Given the task: "${taskContent}".
 Break down this task into 3 to 6 actionable, simple, and practical subtasks (steps) needed to complete it.
@@ -3533,6 +4315,8 @@ Do not include any other text, markdown wrapper, or explanation, just the raw JS
       contents: prompt,
       config: {
         temperature: 0.7,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.ARRAY,
@@ -3544,7 +4328,7 @@ Do not include any other text, markdown wrapper, or explanation, just the raw JS
     return JSON.parse(text);
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] breakdownTask fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] breakdownTask fallback triggered: ${redactSensitive(errStr)}`);
     if (appLanguage === "ka") {
       return [
         `\u10D3\u10D0\u10D2\u10D4\u10D2\u10DB\u10D4\u10D7 \u10E1\u10D0\u10EC\u10E7\u10D8\u10E1\u10D8 \u10D4\u10E2\u10D0\u10DE\u10D4\u10D1\u10D8 \u10D3\u10D0\u10D5\u10D0\u10DA\u10D4\u10D1\u10D8\u10E1\u10D7\u10D5\u10D8\u10E1: "${taskContent}"`,
@@ -3598,6 +4382,8 @@ Respond EXCLUSIVELY in JSON format following this schema:
       contents: prompt,
       config: {
         temperature: 0.85,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -3685,13 +4471,15 @@ The analysis must include:
       model: "gemini-3.5-flash",
       contents: prompt,
       config: {
-        temperature: 0.8
+        temperature: 0.8,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_TEXT,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS)
       }
     });
     return response.text || "No analysis could be generated.";
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] expandObjectiveAnalysis fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] expandObjectiveAnalysis fallback triggered: ${redactSensitive(errStr)}`);
     if (appLanguage === "ka") {
       return `### \u{1F4CA} \u10E1\u10E2\u10E0\u10D0\u10E2\u10D4\u10D2\u10D8\u10E3\u10DA\u10D8 \u10D0\u10DC\u10D0\u10DA\u10D8\u10D6\u10D8 (Offline Mode): ${title}
       
@@ -3776,6 +4564,8 @@ async function detectClipIssues(caption, duration, sampledBrightness, appLanguag
       contents: prompt,
       config: {
         temperature: 0.8,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.ARRAY,
@@ -3802,7 +4592,7 @@ async function detectClipIssues(caption, duration, sampledBrightness, appLanguag
     return JSON.parse(text);
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] detectClipIssues fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] detectClipIssues fallback triggered: ${redactSensitive(errStr)}`);
     const issues = [];
     if (sampledBrightness.length > 0 && sampledBrightness[0] < 40) {
       issues.push({
@@ -4262,6 +5052,445 @@ function resolveLegacyPublicRedirect(rawUrl) {
   return null;
 }
 
+// src/lib/apiKeyAuth.ts
+import crypto2 from "crypto";
+var PROTON_API_KEY_PREFIX = "proton_sk_";
+var PROTON_API_KEY_REGEX = /^proton_sk_([a-f0-9]{16})_([A-Za-z0-9_-]{43})$/;
+var DEFAULT_LAST_USED_THROTTLE_MS = 60 * 1e3;
+var DEFAULT_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1e3;
+var DEFAULT_RATE_LIMIT_MAX = 120;
+var DEFAULT_FAILED_AUTH_WINDOW_MS = 15 * 60 * 1e3;
+var DEFAULT_FAILED_AUTH_MAX = 20;
+function parseProtonApiKeyToken(token) {
+  if (typeof token !== "string") return null;
+  const trimmed = token.trim();
+  const match = PROTON_API_KEY_REGEX.exec(trimmed);
+  if (!match) return null;
+  return {
+    keyId: match[1],
+    secret: match[2]
+  };
+}
+function classifyBearerToken(token) {
+  if (typeof token !== "string") return "unknown";
+  const trimmed = token.trim();
+  if (!trimmed) return "unknown";
+  if (trimmed.startsWith(PROTON_API_KEY_PREFIX)) {
+    return "api_key";
+  }
+  const parts = trimmed.split(".");
+  if (parts.length === 3 && parts.every((part) => /^[A-Za-z0-9_-]+$/.test(part))) {
+    return "firebase_jwt";
+  }
+  return "unknown";
+}
+function hashProtonApiKey(token) {
+  return crypto2.createHash("sha256").update(token.trim(), "utf8").digest("hex");
+}
+function deriveNonReversibleRateLimitKeyId(token) {
+  const tokenHash = hashProtonApiKey(token);
+  return crypto2.createHash("sha256").update(`proton_api_key_rl_v1:${tokenHash}`, "utf8").digest("hex");
+}
+function extractBearerToken(req) {
+  const authHeader = req.headers?.authorization || req.headers?.Authorization;
+  if (typeof authHeader !== "string") return null;
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) return null;
+  const token = match[1].trim().replace(/^["']|["']$/g, "");
+  return token || null;
+}
+var OPAQUE_INVALID_KEY_FAILURE = {
+  ok: false,
+  status: 401,
+  error: "Unauthorized: Invalid or expired API access key",
+  code: "auth/invalid-api-key"
+};
+var OPAQUE_INSUFFICIENT_SCOPE_FAILURE = {
+  ok: false,
+  status: 403,
+  error: "Forbidden: API access key lacks required scope",
+  code: "auth/insufficient-scope"
+};
+var defaultCooldownCache = /* @__PURE__ */ new Map();
+async function verifyProtonApiKeyToken(options) {
+  const {
+    token,
+    getFirestore,
+    requiredScopes = [],
+    nowMs = () => Date.now(),
+    lastUsedThrottleMs = DEFAULT_LAST_USED_THROTTLE_MS,
+    lastUsedCooldownCache = defaultCooldownCache
+  } = options;
+  const parsed = parseProtonApiKeyToken(token);
+  if (!parsed) {
+    return OPAQUE_INVALID_KEY_FAILURE;
+  }
+  let db;
+  try {
+    db = await getFirestore();
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: "Service unavailable: API authentication store unavailable",
+      code: "auth/service-unavailable"
+    };
+  }
+  const tokenHash = hashProtonApiKey(token);
+  const hashDocRef = db.collection("access_key_hashes").doc(tokenHash);
+  let hashSnap;
+  try {
+    hashSnap = await hashDocRef.get();
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: "Service unavailable: API authentication store unavailable",
+      code: "auth/service-unavailable"
+    };
+  }
+  if (!hashSnap || !hashSnap.exists) {
+    return OPAQUE_INVALID_KEY_FAILURE;
+  }
+  const record = typeof hashSnap.data === "function" ? hashSnap.data() : hashSnap;
+  if (!record || typeof record !== "object") {
+    return OPAQUE_INVALID_KEY_FAILURE;
+  }
+  const uid = typeof record.uid === "string" ? record.uid.trim() : "";
+  const keyId = typeof record.keyId === "string" ? record.keyId.trim() : "";
+  if (!uid || !keyId || keyId !== parsed.keyId) {
+    return OPAQUE_INVALID_KEY_FAILURE;
+  }
+  if (record.revokedAt !== null && record.revokedAt !== void 0) {
+    return OPAQUE_INVALID_KEY_FAILURE;
+  }
+  const now = nowMs();
+  if (typeof record.expiresAt === "number" && record.expiresAt <= now) {
+    return OPAQUE_INVALID_KEY_FAILURE;
+  }
+  const keyScopes = Array.isArray(record.scopes) ? record.scopes.filter((s) => typeof s === "string") : [];
+  if (requiredScopes.length > 0) {
+    const missingScope = requiredScopes.some((reqScope) => !keyScopes.includes(reqScope));
+    if (missingScope) {
+      return OPAQUE_INSUFFICIENT_SCOPE_FAILURE;
+    }
+  }
+  const recordedLastUsed = typeof record.lastUsedAt === "number" ? record.lastUsedAt : 0;
+  const cachedLastUsed = lastUsedCooldownCache.get(tokenHash) ?? 0;
+  const effectiveLastUsed = Math.max(recordedLastUsed, cachedLastUsed);
+  let _lastUsedUpdatePromise;
+  if (now - effectiveLastUsed >= lastUsedThrottleMs) {
+    if (lastUsedCooldownCache.size > 5e3) {
+      lastUsedCooldownCache.clear();
+    }
+    lastUsedCooldownCache.set(tokenHash, now);
+    const userKeyRef = db.collection("users").doc(uid).collection("accessKeys").doc(keyId);
+    _lastUsedUpdatePromise = Promise.allSettled([
+      hashDocRef.update({ lastUsedAt: now }),
+      userKeyRef.update({ lastUsedAt: now })
+    ]).then(() => void 0).catch(() => {
+    });
+  }
+  return {
+    ok: true,
+    uid,
+    keyId,
+    scopes: keyScopes,
+    ..._lastUsedUpdatePromise ? { _lastUsedUpdatePromise } : {}
+  };
+}
+function createInMemoryApiKeyRateLimitStore(options = {}) {
+  const { nowMs = () => Date.now(), maxEntries = 1e4 } = options;
+  const buckets = /* @__PURE__ */ new Map();
+  function pruneExpired(now) {
+    for (const [k, entry] of buckets.entries()) {
+      if (entry.resetTimeMs <= now) {
+        buckets.delete(k);
+      }
+    }
+    if (buckets.size > maxEntries) {
+      buckets.clear();
+    }
+  }
+  return {
+    localOnly: true,
+    get(key) {
+      const now = nowMs();
+      const existing = buckets.get(key);
+      if (!existing) return void 0;
+      if (existing.resetTimeMs <= now) {
+        buckets.delete(key);
+        return void 0;
+      }
+      return {
+        totalHits: existing.totalHits,
+        resetTime: new Date(existing.resetTimeMs)
+      };
+    },
+    increment(key, windowMs) {
+      const now = nowMs();
+      const safeWindowMs = Number.isFinite(windowMs) && windowMs > 0 ? windowMs : DEFAULT_RATE_LIMIT_WINDOW_MS;
+      const existing = buckets.get(key);
+      if (existing && existing.resetTimeMs > now) {
+        existing.totalHits += 1;
+        return {
+          totalHits: existing.totalHits,
+          resetTime: new Date(existing.resetTimeMs)
+        };
+      }
+      if (buckets.size >= maxEntries) {
+        pruneExpired(now);
+      }
+      const resetTimeMs = now + safeWindowMs;
+      buckets.set(key, { totalHits: 1, resetTimeMs });
+      return {
+        totalHits: 1,
+        resetTime: new Date(resetTimeMs)
+      };
+    },
+    resetKey(key) {
+      buckets.delete(key);
+    }
+  };
+}
+function validateExpressTrustProxy(req) {
+  const trustProxy = typeof req.app?.get === "function" ? req.app.get("trust proxy") : void 0;
+  const socketIp = typeof req.socket?.remoteAddress === "string" && req.socket.remoteAddress || typeof req.connection?.remoteAddress === "string" && req.connection.remoteAddress || "";
+  const hasForwardedHeader = Boolean(req.headers?.["x-forwarded-for"]);
+  if (trustProxy === true) {
+    return {
+      valid: false,
+      mode: "permissive_boolean",
+      clientIp: socketIp || "unknown",
+      reason: "Express 'trust proxy' must not be set to boolean true; arbitrary X-Forwarded-For headers allow IP rate-limit bypass. Configure a bounded hop count (e.g. 1) or trusted proxy list."
+    };
+  }
+  if (typeof trustProxy === "number") {
+    return {
+      valid: true,
+      mode: "hops",
+      clientIp: typeof req.ip === "string" && req.ip || socketIp || "unknown"
+    };
+  }
+  if (typeof trustProxy === "function") {
+    return {
+      valid: true,
+      mode: "custom_fn",
+      clientIp: typeof req.ip === "string" && req.ip || socketIp || "unknown"
+    };
+  }
+  if (Boolean(trustProxy)) {
+    return {
+      valid: true,
+      mode: "subnet_or_list",
+      clientIp: typeof req.ip === "string" && req.ip || socketIp || "unknown"
+    };
+  }
+  return {
+    valid: true,
+    mode: "disabled",
+    clientIp: socketIp || typeof req.ip === "string" && req.ip || "unknown",
+    ...hasForwardedHeader ? {
+      warning: "X-Forwarded-For header present while Express 'trust proxy' is disabled; ignoring forwarded header and using socket address."
+    } : {}
+  };
+}
+function hashFailedAuthSubject(clientIp) {
+  return crypto2.createHash("sha256").update(`proton_failed_auth_ip_v1:${clientIp.trim() || "unknown"}`, "utf8").digest("hex");
+}
+function setStandardRateLimitHeaders(res, limit, record, nowMs, isExceeded) {
+  const remaining = Math.max(0, limit - record.totalHits);
+  res.setHeader("RateLimit-Limit", String(limit));
+  res.setHeader("RateLimit-Remaining", String(remaining));
+  if (record.resetTime instanceof Date && Number.isFinite(record.resetTime.getTime())) {
+    const resetSeconds = Math.max(1, Math.ceil((record.resetTime.getTime() - nowMs) / 1e3));
+    res.setHeader("RateLimit-Reset", String(resetSeconds));
+    if (isExceeded) {
+      res.setHeader("Retry-After", String(resetSeconds));
+    }
+  }
+}
+function createApiKeyAuthMiddleware(options) {
+  const {
+    getFirestore,
+    requiredScopes = [],
+    nowMs = () => Date.now(),
+    lastUsedThrottleMs = DEFAULT_LAST_USED_THROTTLE_MS,
+    rateLimitWindowMs = DEFAULT_RATE_LIMIT_WINDOW_MS,
+    rateLimitMax = DEFAULT_RATE_LIMIT_MAX,
+    failedAuthRateLimitWindowMs = rateLimitWindowMs,
+    failedAuthRateLimitMax = options.rateLimitMax !== void 0 ? Math.max(1, Math.min(DEFAULT_FAILED_AUTH_MAX, Math.floor(options.rateLimitMax / 2))) : DEFAULT_FAILED_AUTH_MAX,
+    rateLimitStore,
+    failedAuthRateLimitStore,
+    rejectPermissiveTrustProxy = true,
+    onTrustProxyWarning,
+    allowFirebaseFallback = false,
+    verifyFirebaseBearer
+  } = options;
+  const cooldownCache = /* @__PURE__ */ new Map();
+  const defaultStore = rateLimitStore || createInMemoryApiKeyRateLimitStore({ nowMs });
+  const validKeyStore = defaultStore;
+  const failedAuthStore = failedAuthRateLimitStore || defaultStore;
+  let trustProxyWarningEmitted = false;
+  const isActiveBucket = (record, now) => {
+    if (!record) return false;
+    if (record.resetTime instanceof Date && record.resetTime.getTime() <= now) {
+      return false;
+    }
+    return true;
+  };
+  const handleFailedAuth = async (res, failBucketKey, now, failureStatus, failureError, failureCode) => {
+    const failRecord = await failedAuthStore.increment(failBucketKey, failedAuthRateLimitWindowMs);
+    const exceeded = failRecord.totalHits > failedAuthRateLimitMax;
+    setStandardRateLimitHeaders(res, failedAuthRateLimitMax, failRecord, now, exceeded);
+    if (exceeded) {
+      return res.status(429).json({
+        error: "Too many failed authentication attempts. Please retry later.",
+        code: "auth/rate-limited"
+      });
+    }
+    return res.status(failureStatus).json({
+      error: failureError,
+      code: failureCode
+    });
+  };
+  const authenticate = async (req, res, next) => {
+    const now = nowMs();
+    const trustProxyCheck = validateExpressTrustProxy(req);
+    if (!trustProxyCheck.valid) {
+      if (!trustProxyWarningEmitted) {
+        trustProxyWarningEmitted = true;
+        onTrustProxyWarning?.(trustProxyCheck);
+      }
+      if (rejectPermissiveTrustProxy) {
+        return res.status(500).json({
+          error: "Server configuration error: insecure Express trust proxy setting",
+          code: "auth/invalid-trust-proxy-config"
+        });
+      }
+    } else if (trustProxyCheck.warning && !trustProxyWarningEmitted) {
+      trustProxyWarningEmitted = true;
+      onTrustProxyWarning?.(trustProxyCheck);
+    }
+    const failBucketKey = `api_key:failed:ip:${hashFailedAuthSubject(trustProxyCheck.clientIp)}`;
+    const token = extractBearerToken(req);
+    if (!token) {
+      return handleFailedAuth(
+        res,
+        failBucketKey,
+        now,
+        OPAQUE_INVALID_KEY_FAILURE.status,
+        OPAQUE_INVALID_KEY_FAILURE.error,
+        OPAQUE_INVALID_KEY_FAILURE.code
+      );
+    }
+    const tokenKind = classifyBearerToken(token);
+    if (tokenKind === "firebase_jwt" && allowFirebaseFallback && verifyFirebaseBearer) {
+      const fbResult = await verifyFirebaseBearer(req);
+      if (!fbResult.uid) {
+        return handleFailedAuth(
+          res,
+          failBucketKey,
+          now,
+          fbResult.status || 401,
+          fbResult.error || "Unauthorized: Invalid authentication token",
+          fbResult.code || "auth/invalid-id-token"
+        );
+      }
+      req.apiAuth = {
+        authType: "firebase",
+        uid: fbResult.uid,
+        email: fbResult.email
+      };
+      return next();
+    }
+    if (tokenKind !== "api_key" || !parseProtonApiKeyToken(token)) {
+      return handleFailedAuth(
+        res,
+        failBucketKey,
+        now,
+        OPAQUE_INVALID_KEY_FAILURE.status,
+        OPAQUE_INVALID_KEY_FAILURE.error,
+        OPAQUE_INVALID_KEY_FAILURE.code
+      );
+    }
+    if (typeof failedAuthStore.get === "function") {
+      const existingFailed = await failedAuthStore.get(failBucketKey);
+      if (isActiveBucket(existingFailed, now) && existingFailed.totalHits >= failedAuthRateLimitMax) {
+        setStandardRateLimitHeaders(res, failedAuthRateLimitMax, existingFailed, now, true);
+        return res.status(429).json({
+          error: "Too many failed authentication attempts. Please retry later.",
+          code: "auth/rate-limited"
+        });
+      }
+    }
+    const nonReversibleKeyBucketId = deriveNonReversibleRateLimitKeyId(token);
+    const validBucketKey = `api_key:valid:${nonReversibleKeyBucketId}`;
+    if (typeof validKeyStore.get === "function") {
+      const existingValid = await validKeyStore.get(validBucketKey);
+      if (isActiveBucket(existingValid, now) && existingValid.totalHits >= rateLimitMax) {
+        setStandardRateLimitHeaders(res, rateLimitMax, existingValid, now, true);
+        return res.status(429).json({
+          error: "Too many API authentication requests. Please retry later.",
+          code: "auth/rate-limited"
+        });
+      }
+    }
+    const result = await verifyProtonApiKeyToken({
+      token,
+      getFirestore,
+      requiredScopes,
+      nowMs,
+      lastUsedThrottleMs,
+      lastUsedCooldownCache: cooldownCache
+    });
+    if (result.ok === false) {
+      if (result.status === 401) {
+        return handleFailedAuth(
+          res,
+          failBucketKey,
+          now,
+          result.status,
+          result.error,
+          result.code
+        );
+      }
+      if (result.status === 403) {
+        const keyRecord = await validKeyStore.increment(validBucketKey, rateLimitWindowMs);
+        const exceeded2 = keyRecord.totalHits > rateLimitMax;
+        setStandardRateLimitHeaders(res, rateLimitMax, keyRecord, now, exceeded2);
+        if (exceeded2) {
+          return res.status(429).json({
+            error: "Too many API authentication requests. Please retry later.",
+            code: "auth/rate-limited"
+          });
+        }
+      }
+      return res.status(result.status).json({
+        error: result.error,
+        code: result.code
+      });
+    }
+    const validRecord = await validKeyStore.increment(validBucketKey, rateLimitWindowMs);
+    const exceeded = validRecord.totalHits > rateLimitMax;
+    setStandardRateLimitHeaders(res, rateLimitMax, validRecord, now, exceeded);
+    if (exceeded) {
+      return res.status(429).json({
+        error: "Too many API authentication requests. Please retry later.",
+        code: "auth/rate-limited"
+      });
+    }
+    req.apiAuth = {
+      authType: "api_key",
+      uid: result.uid,
+      keyId: result.keyId,
+      scopes: result.scopes
+    };
+    return next();
+  };
+  return [authenticate];
+}
+
 // src/serverApp.ts
 dotenv.config();
 var _adminAuthMap = /* @__PURE__ */ new Map();
@@ -4317,7 +5546,7 @@ async function verifyFirebaseTokenDirectly(idToken, trustedProjects = getTrusted
     const certs = certProvider ? await certProvider() : await getGooglePublicCerts();
     const cert = certs?.[header.kid];
     if (!cert) return null;
-    const verifier = crypto2.createVerify("RSA-SHA256");
+    const verifier = crypto3.createVerify("RSA-SHA256");
     verifier.update(`${parts[0]}.${parts[1]}`);
     const unpaddedSig = parts[2].replace(/-/g, "+").replace(/_/g, "/");
     const sigB64 = unpaddedSig + "=".repeat((4 - unpaddedSig.length % 4) % 4);
@@ -4389,6 +5618,15 @@ async function verifyBearerTokenFromRequest(req, customVerifier, customCertProvi
       return { error: e?.message || "Unauthorized", status: 401, code: e?.code || "auth/invalid-id-token" };
     }
   }
+  const tokenKind = classifyBearerToken(idToken);
+  if (tokenKind === "api_key") {
+    return {
+      error: "Unauthorized: This endpoint requires a Firebase ID token rather than a PROTON API access key",
+      status: 401,
+      code: "auth/invalid-id-token",
+      reason: "API access keys are not accepted on interactive Firebase routes."
+    };
+  }
   const tokenParts = idToken.split(".");
   if (tokenParts.length !== 3) {
     return {
@@ -4440,6 +5678,11 @@ async function verifyBearerTokenFromRequest(req, customVerifier, customCertProvi
 function createApiApp(options) {
   const app2 = express();
   const analyticsService = options?.analyticsService || new MarketAnalyticsService();
+  const resolveFirestore = options?.getAdminFirestore || getAdminFirestoreInstance;
+  app2.locals.createApiKeyAuth = (overrideOptions) => createApiKeyAuthMiddleware({
+    getFirestore: resolveFirestore,
+    ...overrideOptions
+  });
   app2.set("trust proxy", 1);
   app2.use(helmet({
     contentSecurityPolicy: false,
@@ -4465,6 +5708,7 @@ function createApiApp(options) {
       });
     }
   });
+  app2.use(["/api/gemini", "/gemini"], express.json({ limit: "2mb" }));
   app2.use(express.json({ limit: "10mb" }));
   app2.use((req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -4547,7 +5791,7 @@ function createApiApp(options) {
     const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://ntndwrpruyrttlpjptzf.supabase.co";
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
     const timestamp = Date.now();
-    const randomSuffix = crypto2.randomUUID().replace(/-/g, "").substring(0, 10);
+    const randomSuffix = crypto3.randomUUID().replace(/-/g, "").substring(0, 10);
     const cleanProdId = typeof productId === "string" ? productId.replace(/[^a-zA-Z0-9_-]/g, "_").substring(0, 32) : "prod";
     const storagePath = `${verifiedUid}/${cleanProdId}_${timestamp}_${randomSuffix}.${ext}`;
     if (!serviceRoleKey) {
@@ -4785,7 +6029,7 @@ function createApiApp(options) {
       });
     }
     const timestamp = Date.now();
-    const uniqueSuffix = crypto2.randomUUID().replace(/-/g, "").substring(0, 8);
+    const uniqueSuffix = crypto3.randomUUID().replace(/-/g, "").substring(0, 8);
     const storagePath = `${verifiedUid}/clip_${timestamp}_${uniqueSuffix}.${ext}`;
     const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://ntndwrpruyrttlpjptzf.supabase.co";
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
@@ -4910,8 +6154,17 @@ function createApiApp(options) {
   apiRouter.post("/storage/create-clip-upload-url", createClipUploadUrlHandler);
   apiRouter.post("/storage/delete-clip-video", deleteClipVideoHandler);
   const geminiHandler = async (req, res) => {
-    const { action, args } = req.body || {};
-    const customApiKey = req.headers["x-custom-api-key"];
+    const validation = validateGeminiRequest(req.body, {
+      contentLengthHeader: req.headers["content-length"],
+      customApiKeyHeader: req.headers["x-custom-api-key"]
+    });
+    if (!validation.ok) {
+      return res.status(validation.status).json({
+        error: validation.error,
+        code: validation.code
+      });
+    }
+    const { action, args, customApiKey } = validation;
     try {
       let result;
       switch (action) {
@@ -4968,13 +6221,12 @@ function createApiApp(options) {
         case "detectClipIssues":
           result = await detectClipIssues(args[0], args[1], args[2], args[3], customApiKey);
           break;
-        default:
-          return res.status(400).send(`Unknown action: ${action}`);
       }
       res.json(result);
     } catch (error) {
-      console.warn(`Gemini Request [action: ${action}] was handled via fallback/user configuration message:`, error);
-      const errStr = error.message || String(error);
+      const errStr = error?.message || String(error || "");
+      const safeErrSummary = errStr.replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").substring(0, 200);
+      console.warn(`Gemini Request [action: ${action}] error:`, safeErrSummary);
       if (errStr.includes("429") || errStr.toLowerCase().includes("quota") || errStr.toLowerCase().includes("limit") || errStr.includes("RESOURCE_EXHAUSTED")) {
         const errorMsg = JSON.stringify({
           isQuotaError: true,
@@ -4990,7 +6242,10 @@ function createApiApp(options) {
         });
         res.status(404).send(errorMsg);
       } else {
-        res.status(500).send(errStr);
+        res.status(500).json({
+          error: "Gemini processing failed. Please try again later.",
+          code: "gemini/internal-error"
+        });
       }
     }
   };
@@ -5303,7 +6558,7 @@ function createApiApp(options) {
           });
         }
       }
-      let listingId = `list-${crypto2.randomUUID()}`;
+      let listingId = `list-${crypto3.randomUUID()}`;
       if (body.id !== void 0 && body.id !== null && body.id !== "") {
         if (typeof body.id !== "string" || !VALID_LISTING_ID_REGEX.test(body.id.trim())) {
           return res.status(400).json({
@@ -5633,7 +6888,7 @@ function createApiApp(options) {
       const sellerNameRaw = typeof body.sellerName === "string" ? body.sellerName.trim() : "";
       const sellerName = (sellerNameRaw || (authRes.email ? String(authRes.email).split("@")[0] : "") || "Proton Merchant").slice(0, 120);
       const normalizedTitle = title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
-      const registryKey = crypto2.createHash("sha256").update(`${authRes.uid}_${category.toLowerCase()}_${normalizedTitle || title.toLowerCase()}`).digest("hex");
+      const registryKey = crypto3.createHash("sha256").update(`${authRes.uid}_${category.toLowerCase()}_${normalizedTitle || title.toLowerCase()}`).digest("hex");
       const dbAdmin = await (options?.getAdminFirestore ? options.getAdminFirestore() : getAdminFirestoreInstance());
       const registryRef = dbAdmin.collection("seller_freshness_registry").doc(registryKey);
       const listingRef = dbAdmin.collection("listings").doc(listingId);

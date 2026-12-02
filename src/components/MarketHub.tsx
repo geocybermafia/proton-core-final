@@ -64,7 +64,6 @@ import { db, auth } from '../firebase';
 import { cn } from '../lib/utils';
 import { Listing, Order, ShippingDetails, TrackingInfo, SellerOrderFilter, SupportedCurrency, resolvePreferredCurrency, ListingAnalyticsStats, SellerAnalyticsOverview } from '../types';
 import { useAuth } from '../contexts/AuthContext';
-import { useMarketHub } from '../contexts/MarketHubContext';
 import { useMarketChatUnread } from '../contexts/MarketChatUnreadContext';
 import { isRealListing } from './market-hub/MarketConstants';
 import { useSeller } from '../contexts/SellerContext';
