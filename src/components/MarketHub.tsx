@@ -53,6 +53,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  documentId,
   Timestamp,
   serverTimestamp,
   limit,
@@ -123,8 +124,18 @@ import {
   getDefaultCategoryForType,
   inferListingType,
   isCategoryValidForType,
+  isListingSold,
   resolvePreservedListingStatus
 } from './market-hub/MarketConstants';
+import {
+  FAVORITES_STORAGE_KEY,
+  FavoriteListingsQueryResult,
+  computeFavoritesBadgeCount,
+  fetchFavoriteListingsByIds,
+  isFavoriteListingInactive,
+  isRealFavoriteListing,
+  normalizeFavoriteIds
+} from '../lib/marketFavorites';
 import {
   buildVerifiedOrderPayload,
   completeDigitalAssetOrderInTransaction,
@@ -272,26 +283,111 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem('proton_market_favorites');
-      return saved ? JSON.parse(saved) : [];
+      const saved = localStorage.getItem(FAVORITES_STORAGE_KEY);
+      return saved ? normalizeFavoriteIds(JSON.parse(saved)) : [];
     } catch {
       return [];
     }
   });
   const [showOnlyFavorites, setShowOnlyFavorites] = useState(false);
+  const favoritesRef = useRef<string[]>(favorites);
+  favoritesRef.current = favorites;
+  const [favoriteDocsById, setFavoriteDocsById] = useState<Record<string, Listing>>({});
+  const [favoriteMissingIds, setFavoriteMissingIds] = useState<Set<string>>(() => new Set());
+  const [favoritesResolutionComplete, setFavoritesResolutionComplete] = useState<boolean>(
+    () => favorites.length === 0
+  );
+  const resolvedFavoriteIdsRef = useRef<Set<string>>(new Set());
+  const favoritesBadgeSyncSeqRef = useRef<number>(0);
+  const listingQuerySeqRef = useRef<number>(0);
+  const activeFavoritesSessionRef = useRef<boolean>(false);
+  const filteredListingsLengthRef = useRef<number>(0);
 
   useEffect(() => {
     try {
-      localStorage.setItem('proton_market_favorites', JSON.stringify(favorites));
+      localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favorites));
     } catch (e) {
       console.error(e);
     }
   }, [favorites]);
 
+  const fetchFavoriteChunkFromFirestore = useCallback(async (chunkIds: string[]): Promise<Listing[]> => {
+    const snap = await getDocs(
+      query(collection(db, 'listings'), where(documentId(), 'in', chunkIds))
+    );
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...d.data(),
+    })) as Listing[];
+  }, []);
+
+  const applyFavoriteResolution = useCallback((result: FavoriteListingsQueryResult) => {
+    const missingSet = new Set(result.missingIds);
+    for (const id of result.existingIds) {
+      resolvedFavoriteIdsRef.current.add(id);
+    }
+    for (const id of result.missingIds) {
+      resolvedFavoriteIdsRef.current.add(id);
+    }
+
+    setFavoriteDocsById((prev) => {
+      const next = { ...prev, ...result.docsById };
+      for (const id of result.missingIds) {
+        delete next[id];
+      }
+      return next;
+    });
+
+    if (result.missingIds.length > 0) {
+      setFavoriteMissingIds((prev) => {
+        const next = new Set(prev);
+        for (const id of result.missingIds) {
+          next.add(id);
+        }
+        return next;
+      });
+      setFavorites((prev) => {
+        const filtered = prev.filter((id) => !missingSet.has(id));
+        return filtered.length === prev.length ? prev : filtered;
+      });
+    }
+
+    if (!result.hadErrors) {
+      setFavoritesResolutionComplete(true);
+    }
+  }, []);
+
   const toggleFavorite = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    setFavorites(prev => 
-      prev.includes(id) ? prev.filter(fid => fid !== id) : [...prev, id]
+    const cleanId = typeof id === 'string' ? id.trim() : '';
+    if (!cleanId || cleanId.includes('/')) return;
+
+    const isCurrentlyFavorite = favorites.includes(cleanId);
+    if (!isCurrentlyFavorite) {
+      const knownListing =
+        listings.find((l) => l.id === cleanId) ||
+        (selectedListing?.id === cleanId ? selectedListing : undefined);
+      if (knownListing && isRealFavoriteListing(knownListing)) {
+        resolvedFavoriteIdsRef.current.add(cleanId);
+        setFavoriteDocsById((prev) => ({ ...prev, [cleanId]: knownListing }));
+        setFavoriteMissingIds((prev) => {
+          if (!prev.has(cleanId)) return prev;
+          const next = new Set(prev);
+          next.delete(cleanId);
+          return next;
+        });
+        if (showOnlyFavorites && viewMode === 'browse') {
+          setListings((prev) =>
+            prev.some((l) => l.id === cleanId) ? prev : [knownListing, ...prev]
+          );
+        }
+      }
+    }
+
+    setFavorites((prev) =>
+      prev.includes(cleanId)
+        ? prev.filter((fid) => fid !== cleanId)
+        : normalizeFavoriteIds([...prev, cleanId])
     );
   };
 
@@ -2541,8 +2637,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     if (isLoadingMore) return;
 
     if (isFilteredMode) {
-      // In filtered / search mode: reveal next page of matching results smoothly
-      if (searchVisibleLimit < listings.length) {
+      // In filtered / search / favorites mode: reveal next page of matching results smoothly
+      if (searchVisibleLimit < filteredListingsLengthRef.current) {
         setIsLoadingMore(true);
         setTimeout(() => {
           setSearchVisibleLimit(prev => prev + PAGE_SIZE);
@@ -2610,7 +2706,53 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
   useEffect(() => {
     if (authLoading) return;
+    if (showOnlyFavorites && viewMode === 'browse') return;
+
+    const normalized = normalizeFavoriteIds(favorites);
+    if (normalized.length === 0) {
+      resolvedFavoriteIdsRef.current.clear();
+      setFavoriteDocsById({});
+      setFavoriteMissingIds(new Set());
+      setFavoritesResolutionComplete(true);
+      return;
+    }
+
+    const unresolvedIds = normalized.filter(
+      (id) => !resolvedFavoriteIdsRef.current.has(id)
+    );
+    if (unresolvedIds.length === 0) {
+      setFavoritesResolutionComplete(true);
+      return;
+    }
+
+    let isActive = true;
+    const seq = ++favoritesBadgeSyncSeqRef.current;
+
+    fetchFavoriteListingsByIds({
+      favoriteIds: unresolvedIds,
+      fetchChunk: fetchFavoriteChunkFromFirestore,
+    }).then((result) => {
+      if (!isActive || seq !== favoritesBadgeSyncSeqRef.current) return;
+      applyFavoriteResolution(result);
+    });
+
+    return () => {
+      isActive = false;
+    };
+  }, [
+    authLoading,
+    showOnlyFavorites,
+    viewMode,
+    favorites,
+    fetchFavoriteChunkFromFirestore,
+    applyFavoriteResolution,
+  ]);
+
+  useEffect(() => {
+    if (authLoading) return;
     if (viewMode === 'my-listings' && !user) {
+      activeFavoritesSessionRef.current = false;
+      listingQuerySeqRef.current++;
       setListings([]);
       setLoading(false);
       return;
@@ -2618,13 +2760,76 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
     let unsub: (() => void) | null = null;
     let isActive = true;
+    const querySeq = ++listingQuerySeqRef.current;
+    const isFavoritesBrowseMode = viewMode === 'browse' && showOnlyFavorites;
 
     // Reset pagination state when filters or viewMode change
     appendedListingsRef.current = [];
     page1DocsRef.current = [];
     lastVisibleDocRef.current = null;
-    setHasMore(true);
     setSearchVisibleLimit(PAGE_SIZE);
+
+    if (isFavoritesBrowseMode) {
+      // DEDICATED FAVORITES RETRIEVAL (direct Firestore lookup by documentId() chunks)
+      setHasMore(false);
+      setIsSearchingBackend(false);
+
+      const currentFavoriteIds = normalizeFavoriteIds(favoritesRef.current);
+      if (currentFavoriteIds.length === 0) {
+        activeFavoritesSessionRef.current = true;
+        setListings([]);
+        setLoading(false);
+        setFavoritesResolutionComplete(true);
+        return () => {
+          isActive = false;
+        };
+      }
+
+      if (activeFavoritesSessionRef.current) {
+        // Sub-filter/search/category changed while Favorites dataset is already loaded
+        setLoading(false);
+        return () => {
+          isActive = false;
+        };
+      }
+
+      // Clear prior Browse dataset immediately so ordinary browse items never mix with Favorites
+      setListings([]);
+      setLoading(true);
+
+      const runFavoritesFetch = async () => {
+        try {
+          const result = await fetchFavoriteListingsByIds({
+            favoriteIds: currentFavoriteIds,
+            fetchChunk: fetchFavoriteChunkFromFirestore,
+          });
+          if (!isActive || querySeq !== listingQuerySeqRef.current) return;
+
+          applyFavoriteResolution(result);
+          setListings(result.listings);
+          activeFavoritesSessionRef.current = !result.hadErrors;
+        } catch (err) {
+          console.error('[MarketHub Favorites] Failed to fetch favorites:', err);
+        } finally {
+          if (isActive && querySeq === listingQuerySeqRef.current) {
+            setLoading(false);
+          }
+        }
+      };
+
+      void runFavoritesFetch();
+
+      return () => {
+        isActive = false;
+      };
+    }
+
+    if (activeFavoritesSessionRef.current) {
+      // Leaving Favorites mode: clear Favorites dataset immediately to prevent mixing with Browse
+      activeFavoritesSessionRef.current = false;
+      setListings([]);
+    }
+    setHasMore(true);
 
     if (isSearchActive) {
       // GLOBAL FIRESTORE SEARCH EXECUTION
@@ -2696,7 +2901,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             scopedPromise
           ]);
 
-          if (!isActive) return;
+          if (!isActive || querySeq !== listingQuerySeqRef.current) return;
 
           const docMap = new Map<string, Listing>();
 
@@ -2721,7 +2926,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
         } catch (err) {
           console.error("[MarketHub Search] Search execution exception:", err);
         } finally {
-          if (isActive) {
+          if (isActive && querySeq === listingQuerySeqRef.current) {
             setIsSearchingBackend(false);
             setLoading(false);
           }
@@ -2756,7 +2961,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               snap = await getDocs(query(coll, limit(200)));
             }
           }
-          if (!isActive || !snap) return;
+          if (!isActive || querySeq !== listingQuerySeqRef.current || !snap) return;
 
           const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Listing[];
           data.sort((a, b) => safeParseDate(b.createdAt) - safeParseDate(a.createdAt));
@@ -2765,7 +2970,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
         } catch (e) {
           console.warn("[MarketHub] Scoped filter fetch error:", e);
         } finally {
-          if (isActive) {
+          if (isActive && querySeq === listingQuerySeqRef.current) {
             setLoading(false);
           }
         }
@@ -2792,7 +2997,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
         currentUseOrderByRef.current = useOrderBy;
 
         unsub = onSnapshot(qListings, (snapshot) => {
-          if (!isActive) return;
+          if (!isActive || querySeq !== listingQuerySeqRef.current) return;
 
           const data = snapshot.docs.map(doc => ({
             id: doc.id,
@@ -2832,7 +3037,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
           if (useOrderBy) {
             currentUseOrderByRef.current = false;
             tryFetchListings(false);
-          } else {
+          } else if (isActive && querySeq === listingQuerySeqRef.current) {
             setLoading(false);
           }
         });
@@ -2841,7 +3046,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
         if (useOrderBy) {
           currentUseOrderByRef.current = false;
           tryFetchListings(false);
-        } else {
+        } else if (isActive && querySeq === listingQuerySeqRef.current) {
           setLoading(false);
         }
       }
@@ -2853,7 +3058,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       isActive = false;
       if (unsub) unsub();
     };
-  }, [user, authLoading, activeCategory, viewMode, search, activeCountry, activeCity, activeListingType, hasActivePriceFilter, showOnlyFavorites, isSearchActive, hasActiveFilters, getBaseQuery]);
+  }, [user, authLoading, activeCategory, viewMode, search, activeCountry, activeCity, activeListingType, hasActivePriceFilter, showOnlyFavorites, isSearchActive, hasActiveFilters, getBaseQuery, fetchFavoriteChunkFromFirestore, applyFavoriteResolution]);
 
   const clearFilters = useCallback(() => {
     setSearch('');
@@ -2926,8 +3131,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
         return l.sellerId === user?.uid;
       }
 
-      // Filter out sold items
-      if (l.status === 'sold' || (l as any).isSold) return false;
+      // Filter out sold or inactive items
+      if (isListingSold(l) || isFavoriteListingInactive(l)) return false;
 
       // Filter by Listing Type
       if (activeListingType !== 'all') {
@@ -3003,6 +3208,28 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
     return filtered.map(r => r.item);
   }, [listings, priceMap, search, activeCategory, activeCountry, activeCity, parsedMinPrice, parsedMaxPrice, viewMode, profileSubMode, activeListingType, language, sortBy, sellerRatings, user?.uid, displayCurrency, showOnlyFavorites, favoritesSet]);
+
+  filteredListingsLengthRef.current = filteredListings.length;
+
+  const listingsByIdMap = useMemo(() => {
+    const map = new Map<string, Listing>();
+    for (let i = 0; i < listings.length; i++) {
+      map.set(listings[i].id, listings[i]);
+    }
+    return map;
+  }, [listings]);
+
+  const favoritesBadgeCount = useMemo(
+    () =>
+      computeFavoritesBadgeCount({
+        favoriteIds: favorites,
+        resolvedDocsById: favoriteDocsById,
+        missingIds: favoriteMissingIds,
+        hasCompletedResolution: favoritesResolutionComplete,
+        fallbackListingsById: listingsByIdMap,
+      }),
+    [favorites, favoriteDocsById, favoriteMissingIds, favoritesResolutionComplete, listingsByIdMap]
+  );
 
   const displayedListings = useMemo(() => {
     if (isFilteredMode) {
@@ -4598,6 +4825,21 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       // Step 3: Delete the Firestore listing document first
       await deleteDoc(listingDocRef);
 
+      resolvedFavoriteIdsRef.current.add(id);
+      setFavoriteMissingIds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+      setFavoriteDocsById((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setFavorites((prev) => (prev.includes(id) ? prev.filter((fid) => fid !== id) : prev));
+
       // Step 4: Delete confirmed safe Storage objects
       let cleanupNotice: string | null = null;
       if (safeImagesToDelete.length > 0 && user?.uid && user.uid === sellerId) {
@@ -5230,9 +5472,12 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               title={language === 'ka' ? 'რჩეულები' : 'Favorites'}
             >
               <Heart size={16} fill={showOnlyFavorites ? "currentColor" : "none"} />
-              {favorites.length > 0 && (
-                <span className="absolute top-0.5 right-0.5 w-3.5 h-3.5 bg-proton-accent rounded-full text-[8px] font-black text-proton-on-accent flex items-center justify-center scale-90 border border-proton-card">
-                  {favorites.length}
+              {favoritesBadgeCount > 0 && (
+                <span
+                  data-testid="header-favorites-count-badge"
+                  className="absolute top-0.5 right-0.5 w-3.5 h-3.5 bg-proton-accent rounded-full text-[8px] font-black text-proton-on-accent flex items-center justify-center scale-90 border border-proton-card"
+                >
+                  {favoritesBadgeCount}
                 </span>
               )}
             </button>
