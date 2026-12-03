@@ -831,6 +831,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   const [filterExhausted, setFilterExhausted] = useState(false);
   const [filterScanBudgetPaused, setFilterScanBudgetPaused] = useState(false);
   const [filterScanError, setFilterScanError] = useState<'search' | 'filter' | 'load_more' | null>(null);
+  const [filterRetryNonce, setFilterRetryNonce] = useState(0);
   const filterCursorDocRef = useRef<any>(null);
   const filterExhaustedRef = useRef<boolean>(false);
   const filterScanBudgetPausedRef = useRef<boolean>(false);
@@ -2855,6 +2856,24 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     }
   }, [isLoadingMore, isFilteredMode, viewMode, showOnlyFavorites, searchVisibleLimit, fetchFilteredBatchFromFirestore, matchesCurrentBrowseFilters, hasMore, activeCategory, user?.uid, getBaseQuery]);
 
+  const handleRetryFilteredScan = useCallback(() => {
+    if (isLoadingMore || loading || isSearchingBackend) return;
+
+    const shouldRestartInitialScan =
+      viewMode === 'browse' &&
+      !showOnlyFavorites &&
+      filterCursorDocRef.current === null &&
+      listings.length === 0 &&
+      (filterScanError === 'search' || filterScanError === 'filter');
+
+    if (shouldRestartInitialScan) {
+      setFilterRetryNonce((prev) => prev + 1);
+      return;
+    }
+
+    void handleLoadMore();
+  }, [isLoadingMore, loading, isSearchingBackend, viewMode, showOnlyFavorites, listings.length, filterScanError, handleLoadMore]);
+
   useEffect(() => {
     if (authLoading) return;
     if (showOnlyFavorites && viewMode === 'browse') return;
@@ -3367,7 +3386,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       isActive = false;
       if (unsub) unsub();
     };
-  }, [user, authLoading, activeCategory, viewMode, search, activeCountry, activeCity, activeListingType, hasActivePriceFilter, priceFilterEffectKey, showOnlyFavorites, isSearchActive, hasActiveFilters, getBaseQuery, fetchFavoriteChunkFromFirestore, applyFavoriteResolution, fetchFilteredBatchFromFirestore, matchesCurrentBrowseFilters]);
+  }, [user, authLoading, activeCategory, viewMode, search, activeCountry, activeCity, activeListingType, hasActivePriceFilter, priceFilterEffectKey, showOnlyFavorites, isSearchActive, hasActiveFilters, filterRetryNonce, getBaseQuery, fetchFavoriteChunkFromFirestore, applyFavoriteResolution, fetchFilteredBatchFromFirestore, matchesCurrentBrowseFilters]);
 
   const clearFilters = useCallback(() => {
     setSearch('');
@@ -3419,8 +3438,10 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       return [];
     }
 
-    const searchLower = search ? search.toLowerCase() : null;
-    const activeCityLower = activeCity ? activeCity.toLowerCase() : null;
+    const normalizedSearch = search ? search.trim().toLowerCase() : '';
+    const searchLower = normalizedSearch || null;
+    const normalizedActiveCity = activeCity ? activeCity.trim().toLowerCase() : '';
+    const activeCityLower = normalizedActiveCity || null;
 
     // Single pass map with cached converted price and created timestamp
     const itemsWithMeta = listings.map(l => {
@@ -7486,8 +7507,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                 </p>
                 <button
                   type="button"
-                  onClick={handleLoadMore}
-                  disabled={isLoadingMore}
+                  onClick={handleRetryFilteredScan}
+                  disabled={isLoadingMore || loading || isSearchingBackend}
                   className="px-4 py-1.5 rounded-lg bg-proton-bg border border-proton-border text-[10px] font-black uppercase tracking-wider text-proton-text hover:border-proton-accent/40 transition-all cursor-pointer disabled:opacity-50"
                 >
                   {language === 'ka' ? 'ხელახლა ცდა' : 'Retry'}
@@ -7593,8 +7614,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                   <div className="flex flex-col gap-2">
                     <button
                       type="button"
-                      onClick={handleLoadMore}
-                      disabled={isLoadingMore}
+                      onClick={handleRetryFilteredScan}
+                      disabled={isLoadingMore || loading || isSearchingBackend}
                       className="px-5 py-2.5 rounded-xl bg-proton-bg border border-proton-border text-[10px] uppercase font-black tracking-widest text-proton-text hover:border-proton-accent/40 hover:text-proton-accent transition-all active:scale-95 cursor-pointer disabled:opacity-50"
                     >
                       {language === 'ka' ? 'ხელახლა ცდა' : 'Try Again'}
