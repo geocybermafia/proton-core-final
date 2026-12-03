@@ -599,6 +599,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     }
   }, [viewMode, cancelAndResetAiSpec]);
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
+  const [isInitialListingResolutionComplete, setIsInitialListingResolutionComplete] = useState(false);
 
   const handleOpenListingFromRankings = useCallback(async (listingId: string) => {
     const localMatch = listings.find((l) => l.id === listingId);
@@ -620,18 +621,26 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   const initialListingIdProcessedRef = useRef(false);
   useEffect(() => {
     if (initialListingIdProcessedRef.current) return;
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const urlListingId = params.get('listingId');
-      if (urlListingId) {
-        initialListingIdProcessedRef.current = true;
-        handleOpenListingFromRankings(urlListingId);
+    initialListingIdProcessedRef.current = true;
+
+    (async () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlListingId = params.get('listingId');
+        if (urlListingId) {
+          await handleOpenListingFromRankings(urlListingId);
+        }
+      } catch {
+        // Ignore
+      } finally {
+        setIsInitialListingResolutionComplete(true);
       }
-    } catch {}
+    })();
   }, [handleOpenListingFromRankings]);
 
   // Deep-linking: Update URL when selectedListing changes
   useEffect(() => {
+    if (!isInitialListingResolutionComplete) return;
     try {
       const url = new URL(window.location.href);
       if (selectedListing) {
@@ -643,7 +652,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     } catch (e) {
       console.error(e);
     }
-  }, [selectedListing]);
+  }, [selectedListing, isInitialListingResolutionComplete]);
 
   // Deep-linking: Handle browser back/forward navigation (popstate)
   useEffect(() => {
@@ -7334,7 +7343,10 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     isSeller={true}
     onCancelOrder={(order) => setOrderToCancel(order)}
     onUpdateOrderStatus={handleUpdateOrderStatus}
-    onOpenShipmentModal={(order) => setShipmentTrackingInput({ orderId: order.id, carrier: '', trackingNumber: '' })}
+    onOpenShipmentModal={(order) => {
+      setExpandedOrderId(order.id);
+      setShipmentTrackingInput({ orderId: order.id, carrier: '', trackingNumber: '' });
+    }}
     onMessageBuyer={handleStartOrderChat}
   />
 
