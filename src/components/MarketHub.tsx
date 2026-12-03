@@ -137,6 +137,17 @@ import {
   normalizeFavoriteIds
 } from '../lib/marketFavorites';
 import {
+  FILTER_BUDGET_PAUSED_NOTICE_EN,
+  FILTER_BUDGET_PAUSED_NOTICE_KA,
+  FILTERED_SEARCH_PAGE_SIZE,
+  MAX_DOCS_SCANNED_PER_ACTION,
+  SCAN_BATCH_SIZE,
+  buildTitlePrefixVariants,
+  computeBoundedPrefixQueryLimit,
+  matchesBrowseFilterCriteria,
+  scanFilteredListingsAction,
+} from '../lib/marketFilteredSearch';
+import {
   buildVerifiedOrderPayload,
   completeDigitalAssetOrderInTransaction,
   MarketOrderRuleError,
@@ -808,7 +819,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   }, [user?.displayName, shippingDetails.recipientName]);
   
   // Catalog Pagination & Scalable Discovery State
-  const PAGE_SIZE = 24;
+  const PAGE_SIZE = FILTERED_SEARCH_PAGE_SIZE;
   const [hasMore, setHasMore] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isSearchingBackend, setIsSearchingBackend] = useState(false);
@@ -817,14 +828,78 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   const appendedListingsRef = useRef<Listing[]>([]);
   const page1DocsRef = useRef<Listing[]>([]);
   const currentUseOrderByRef = useRef<boolean>(true);
+  const [filterExhausted, setFilterExhausted] = useState(false);
+  const [filterScanBudgetPaused, setFilterScanBudgetPaused] = useState(false);
+  const [filterScanError, setFilterScanError] = useState<'search' | 'filter' | 'load_more' | null>(null);
+  const filterCursorDocRef = useRef<any>(null);
+  const filterExhaustedRef = useRef<boolean>(false);
+  const filterScanBudgetPausedRef = useRef<boolean>(false);
+  const filterSeenIdsRef = useRef<Set<string>>(new Set());
 
   // Search & Filter state detection
   const parsedMinPrice = useMemo(() => parsePriceFilterInput(minPrice), [minPrice]);
   const parsedMaxPrice = useMemo(() => parsePriceFilterInput(maxPrice), [maxPrice]);
   const hasActivePriceFilter = parsedMinPrice !== null || parsedMaxPrice !== null;
+  const priceFilterEffectKey = hasActivePriceFilter
+    ? `${parsedMinPrice ?? ''}:${parsedMaxPrice ?? ''}:${displayCurrency}`
+    : '';
   const isSearchActive = search.trim().length > 0;
   const hasActiveFilters = activeCategory !== 'all' || activeCountry !== 'GLOBAL' || activeCity.trim().length > 0 || activeListingType !== 'all' || hasActivePriceFilter || showOnlyFavorites;
   const isFilteredMode = isSearchActive || hasActiveFilters;
+
+  const matchesCurrentBrowseFilters = useCallback(
+    (listing: Listing) =>
+      matchesBrowseFilterCriteria(listing, {
+        search,
+        activeCategory,
+        activeCountry,
+        activeCity,
+        activeListingType,
+        parsedMinPrice,
+        parsedMaxPrice,
+        displayCurrency,
+      }),
+    [
+      search,
+      activeCategory,
+      activeCountry,
+      activeCity,
+      activeListingType,
+      parsedMinPrice,
+      parsedMaxPrice,
+      displayCurrency,
+    ]
+  );
+
+  const fetchFilteredBatchFromFirestore = useCallback(
+    async ({ cursor, limitCount }: { cursor: any; limitCount: number }) => {
+      const coll = collection(db, 'listings');
+      const constraints: any[] = [];
+      if (activeCategory !== 'all') {
+        constraints.push(where('category', '==', activeCategory));
+      }
+      if (activeCountry !== 'GLOBAL') {
+        constraints.push(where('country', '==', activeCountry));
+      }
+      constraints.push(orderBy('createdAt', 'desc'));
+      if (cursor) {
+        constraints.push(startAfter(cursor));
+      }
+      constraints.push(limit(limitCount));
+
+      const snap = await getDocs(query(coll, ...constraints));
+      const docs = snap.docs.map((d) => ({
+        listing: { id: d.id, ...d.data() } as Listing,
+        snapshot: d,
+      }));
+      return {
+        docs,
+        rawCount: snap.docs.length,
+        lastSnapshot: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      };
+    },
+    [activeCategory, activeCountry]
+  );
 
   // Shopping Cart state
   const [cart, setCart] = useState<Listing[]>(() => {
@@ -2637,7 +2712,83 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     if (isLoadingMore) return;
 
     if (isFilteredMode) {
-      // In filtered / search / favorites mode: reveal next page of matching results smoothly
+      if (viewMode === 'browse' && !showOnlyFavorites) {
+        const nextVisibleLimit = searchVisibleLimit + PAGE_SIZE;
+        if (nextVisibleLimit <= filteredListingsLengthRef.current) {
+          setSearchVisibleLimit(nextVisibleLimit);
+          return;
+        }
+        if (filterExhaustedRef.current) {
+          if (searchVisibleLimit < filteredListingsLengthRef.current) {
+            setSearchVisibleLimit(nextVisibleLimit);
+          }
+          return;
+        }
+
+        const targetNewMatches = Math.max(1, nextVisibleLimit - filteredListingsLengthRef.current);
+        const expectedSeq = listingQuerySeqRef.current;
+        setIsLoadingMore(true);
+        setFilterScanError(null);
+
+        try {
+          const result = await scanFilteredListingsAction({
+            state: {
+              cursor: filterCursorDocRef.current,
+              seenIds: filterSeenIdsRef.current,
+              exhausted: filterExhaustedRef.current,
+              budgetPaused: filterScanBudgetPausedRef.current,
+            },
+            targetNewMatches,
+            batchSize: SCAN_BATCH_SIZE,
+            maxDocsScanned: MAX_DOCS_SCANNED_PER_ACTION,
+            fetchBatch: fetchFilteredBatchFromFirestore,
+            matchesListing: matchesCurrentBrowseFilters,
+            isStale: () => expectedSeq !== listingQuerySeqRef.current,
+          });
+
+          if (result.abortedAsStale || expectedSeq !== listingQuerySeqRef.current) {
+            return;
+          }
+
+          filterCursorDocRef.current = result.nextState.cursor;
+          filterExhaustedRef.current = result.nextState.exhausted;
+          filterScanBudgetPausedRef.current = result.nextState.budgetPaused;
+          filterSeenIdsRef.current = result.nextState.seenIds;
+
+          setFilterExhausted(result.nextState.exhausted);
+          setFilterScanBudgetPaused(result.nextState.budgetPaused);
+
+          if (result.items.length > 0) {
+            setListings((prev) => {
+              const existingIds = new Set(prev.map((l) => l.id));
+              const uniqueNew = result.items.filter((l) => !existingIds.has(l.id));
+              if (uniqueNew.length === 0) return prev;
+              const combined = [...prev, ...uniqueNew];
+              combined.sort((a, b) => safeParseDate(b.createdAt) - safeParseDate(a.createdAt));
+              return combined;
+            });
+          }
+
+          if (result.hadError) {
+            console.error('[MarketHub] Filtered Load More scan failed:', result.error);
+            setFilterScanError('load_more');
+          } else {
+            setSearchVisibleLimit(nextVisibleLimit);
+          }
+        } catch (e) {
+          if (expectedSeq === listingQuerySeqRef.current) {
+            console.error('[MarketHub] Error loading next filtered page of listings:', e);
+            setFilterScanError('load_more');
+          }
+        } finally {
+          if (expectedSeq === listingQuerySeqRef.current) {
+            setIsLoadingMore(false);
+          }
+        }
+        return;
+      }
+
+      // Favorites (B-3.1) / non-browse filtered reveal: reveal next page of matching results smoothly
       if (searchVisibleLimit < filteredListingsLengthRef.current) {
         setIsLoadingMore(true);
         setTimeout(() => {
@@ -2702,7 +2853,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     } finally {
       setIsLoadingMore(false);
     }
-  }, [isLoadingMore, isFilteredMode, searchVisibleLimit, listings.length, hasMore, activeCategory, viewMode, user?.uid, getBaseQuery]);
+  }, [isLoadingMore, isFilteredMode, viewMode, showOnlyFavorites, searchVisibleLimit, fetchFilteredBatchFromFirestore, matchesCurrentBrowseFilters, hasMore, activeCategory, user?.uid, getBaseQuery]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -2767,6 +2918,14 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     appendedListingsRef.current = [];
     page1DocsRef.current = [];
     lastVisibleDocRef.current = null;
+    filterCursorDocRef.current = null;
+    filterExhaustedRef.current = false;
+    filterScanBudgetPausedRef.current = false;
+    filterSeenIdsRef.current.clear();
+    setFilterExhausted(false);
+    setFilterScanBudgetPaused(false);
+    setFilterScanError(null);
+    setIsLoadingMore(false);
     setSearchVisibleLimit(PAGE_SIZE);
 
     if (isFavoritesBrowseMode) {
@@ -2831,8 +2990,183 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     }
     setHasMore(true);
 
+    if (viewMode === 'browse' && isSearchActive) {
+      // B-3.2 GLOBAL FIRESTORE SEARCH WITH BOUNDED PREFIX + CURSOR SCAN
+      setIsSearchingBackend(true);
+      setLoading(true);
+      setListings([]);
+
+      const runSearch = async () => {
+        try {
+          const coll = collection(db, 'listings');
+          const uniqueVariants = buildTitlePrefixVariants(search);
+          const prefixQueryCount = uniqueVariants.length * 2;
+          const prefixPerQueryLimit = computeBoundedPrefixQueryLimit(prefixQueryCount);
+
+          const result = await scanFilteredListingsAction({
+            state: {
+              cursor: null,
+              seenIds: new Set<string>(),
+              exhausted: false,
+              budgetPaused: false,
+            },
+            targetNewMatches: PAGE_SIZE,
+            batchSize: SCAN_BATCH_SIZE,
+            maxDocsScanned: MAX_DOCS_SCANNED_PER_ACTION,
+            runPrefixSearch: async () => {
+              const prefixPromises: Promise<any>[] = [];
+              uniqueVariants.forEach((variant) => {
+                prefixPromises.push(
+                  getDocs(
+                    query(
+                      coll,
+                      where('title', '>=', variant),
+                      where('title', '<=', variant + '\uf8ff'),
+                      limit(prefixPerQueryLimit)
+                    )
+                  ).catch((e) => {
+                    console.warn('[MarketHub Search] Title prefix query error:', e);
+                    return null;
+                  })
+                );
+                prefixPromises.push(
+                  getDocs(
+                    query(
+                      coll,
+                      where('titleGe', '>=', variant),
+                      where('titleGe', '<=', variant + '\uf8ff'),
+                      limit(prefixPerQueryLimit)
+                    )
+                  ).catch((e) => {
+                    console.warn('[MarketHub Search] TitleGe prefix query error:', e);
+                    return null;
+                  })
+                );
+              });
+
+              const prefixSnaps = await Promise.all(prefixPromises);
+              let rawCount = 0;
+              const docs: Listing[] = [];
+              for (const snap of prefixSnaps) {
+                if (snap && Array.isArray(snap.docs)) {
+                  rawCount += snap.docs.length;
+                  for (const d of snap.docs) {
+                    docs.push({ id: d.id, ...d.data() } as Listing);
+                  }
+                }
+              }
+              return { docs, rawCount };
+            },
+            fetchBatch: fetchFilteredBatchFromFirestore,
+            matchesListing: matchesCurrentBrowseFilters,
+            isStale: () => !isActive || querySeq !== listingQuerySeqRef.current,
+          });
+
+          if (result.abortedAsStale || !isActive || querySeq !== listingQuerySeqRef.current) {
+            return;
+          }
+
+          filterCursorDocRef.current = result.nextState.cursor;
+          filterExhaustedRef.current = result.nextState.exhausted;
+          filterScanBudgetPausedRef.current = result.nextState.budgetPaused;
+          filterSeenIdsRef.current = result.nextState.seenIds;
+
+          setFilterExhausted(result.nextState.exhausted);
+          setFilterScanBudgetPaused(result.nextState.budgetPaused);
+
+          const candidates = [...result.items].sort(
+            (a, b) => safeParseDate(b.createdAt) - safeParseDate(a.createdAt)
+          );
+          setListings(candidates);
+
+          if (result.hadError) {
+            console.error('[MarketHub Search] Search scan error:', result.error);
+            setFilterScanError('search');
+          }
+        } catch (err) {
+          if (isActive && querySeq === listingQuerySeqRef.current) {
+            console.error('[MarketHub Search] Search execution exception:', err);
+            setFilterScanError('search');
+          }
+        } finally {
+          if (isActive && querySeq === listingQuerySeqRef.current) {
+            setIsSearchingBackend(false);
+            setLoading(false);
+          }
+        }
+      };
+
+      void runSearch();
+
+      return () => {
+        isActive = false;
+      };
+    }
+
+    if (viewMode === 'browse' && hasActiveFilters) {
+      // B-3.2 SECONDARY FILTERS & CATEGORY-ONLY BROWSE WITH BOUNDED CURSOR SCAN
+      setLoading(true);
+      setListings([]);
+
+      const runScopedFilterFetch = async () => {
+        try {
+          const result = await scanFilteredListingsAction({
+            state: {
+              cursor: null,
+              seenIds: new Set<string>(),
+              exhausted: false,
+              budgetPaused: false,
+            },
+            targetNewMatches: PAGE_SIZE,
+            batchSize: SCAN_BATCH_SIZE,
+            maxDocsScanned: MAX_DOCS_SCANNED_PER_ACTION,
+            fetchBatch: fetchFilteredBatchFromFirestore,
+            matchesListing: matchesCurrentBrowseFilters,
+            isStale: () => !isActive || querySeq !== listingQuerySeqRef.current,
+          });
+
+          if (result.abortedAsStale || !isActive || querySeq !== listingQuerySeqRef.current) {
+            return;
+          }
+
+          filterCursorDocRef.current = result.nextState.cursor;
+          filterExhaustedRef.current = result.nextState.exhausted;
+          filterScanBudgetPausedRef.current = result.nextState.budgetPaused;
+          filterSeenIdsRef.current = result.nextState.seenIds;
+
+          setFilterExhausted(result.nextState.exhausted);
+          setFilterScanBudgetPaused(result.nextState.budgetPaused);
+
+          const sorted = [...result.items].sort(
+            (a, b) => safeParseDate(b.createdAt) - safeParseDate(a.createdAt)
+          );
+          setListings(sorted);
+
+          if (result.hadError) {
+            console.warn('[MarketHub] Scoped filter scan error:', result.error);
+            setFilterScanError('filter');
+          }
+        } catch (e) {
+          if (isActive && querySeq === listingQuerySeqRef.current) {
+            console.warn('[MarketHub] Scoped filter fetch error:', e);
+            setFilterScanError('filter');
+          }
+        } finally {
+          if (isActive && querySeq === listingQuerySeqRef.current) {
+            setLoading(false);
+          }
+        }
+      };
+
+      void runScopedFilterFetch();
+
+      return () => {
+        isActive = false;
+      };
+    }
+
     if (isSearchActive) {
-      // GLOBAL FIRESTORE SEARCH EXECUTION
+      // NON-BROWSE (my-listings B-3.3) SEARCH EXECUTION
       setIsSearchingBackend(true);
       setLoading(true);
 
@@ -2871,24 +3205,11 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             );
           });
 
-          // Scoped window query to capture keyword matches across descriptions, cities, sellerNames, categories, etc.
+          // Scoped window query for my-listings
           const scopedPromise = (async () => {
             try {
-              let qScoped;
-              if (viewMode === 'my-listings') {
-                if (!user) return null;
-                qScoped = query(coll, where('sellerId', '==', user.uid), limit(200));
-              } else if (activeCategory !== 'all') {
-                qScoped = query(coll, where('category', '==', activeCategory), limit(200));
-              } else {
-                try {
-                  qScoped = query(coll, orderBy('createdAt', 'desc'), limit(200));
-                  return await getDocs(qScoped);
-                } catch {
-                  qScoped = query(coll, limit(200));
-                  return await getDocs(qScoped);
-                }
-              }
+              if (!user) return null;
+              const qScoped = query(coll, where('sellerId', '==', user.uid), limit(200));
               return await getDocs(qScoped);
             } catch (err) {
               console.warn("[MarketHub Search] Scoped window query error:", err);
@@ -2940,27 +3261,15 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       };
     }
 
-    // If text search is not active, but secondary filters are active:
-    // Execute scoped query window directly against Firestore to prevent false zero-results
+    // NON-BROWSE (my-listings B-3.3) SECONDARY FILTERS
     if (hasActiveFilters && (activeCountry !== 'GLOBAL' || activeListingType !== 'all' || hasActivePriceFilter || activeCity.trim().length > 0)) {
       setLoading(true);
 
       const runScopedFilterFetch = async () => {
         try {
           const coll = collection(db, 'listings');
-          let snap;
-          if (viewMode === 'my-listings') {
-            if (!user) return;
-            snap = await getDocs(query(coll, where('sellerId', '==', user.uid), limit(200)));
-          } else if (activeCategory !== 'all') {
-            snap = await getDocs(query(coll, where('category', '==', activeCategory), limit(200)));
-          } else {
-            try {
-              snap = await getDocs(query(coll, orderBy('createdAt', 'desc'), limit(200)));
-            } catch {
-              snap = await getDocs(query(coll, limit(200)));
-            }
-          }
+          if (!user) return;
+          const snap = await getDocs(query(coll, where('sellerId', '==', user.uid), limit(200)));
           if (!isActive || querySeq !== listingQuerySeqRef.current || !snap) return;
 
           const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Listing[];
@@ -3058,7 +3367,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       isActive = false;
       if (unsub) unsub();
     };
-  }, [user, authLoading, activeCategory, viewMode, search, activeCountry, activeCity, activeListingType, hasActivePriceFilter, showOnlyFavorites, isSearchActive, hasActiveFilters, getBaseQuery, fetchFavoriteChunkFromFirestore, applyFavoriteResolution]);
+  }, [user, authLoading, activeCategory, viewMode, search, activeCountry, activeCity, activeListingType, hasActivePriceFilter, priceFilterEffectKey, showOnlyFavorites, isSearchActive, hasActiveFilters, getBaseQuery, fetchFavoriteChunkFromFirestore, applyFavoriteResolution, fetchFilteredBatchFromFirestore, matchesCurrentBrowseFilters]);
 
   const clearFilters = useCallback(() => {
     setSearch('');
@@ -3238,12 +3547,29 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     return filteredListings;
   }, [filteredListings, isFilteredMode, searchVisibleLimit]);
 
+  const isFavoritesBrowseMode = viewMode === 'browse' && showOnlyFavorites;
+
   const hasMoreToDisplay = useMemo(() => {
     if (isFilteredMode) {
+      if (viewMode === 'browse' && !showOnlyFavorites) {
+        return (
+          searchVisibleLimit < filteredListings.length ||
+          (!filterExhausted && !filterScanError)
+        );
+      }
       return searchVisibleLimit < filteredListings.length;
     }
     return hasMore;
-  }, [isFilteredMode, searchVisibleLimit, filteredListings.length, hasMore]);
+  }, [
+    isFilteredMode,
+    viewMode,
+    showOnlyFavorites,
+    searchVisibleLimit,
+    filteredListings.length,
+    filterExhausted,
+    filterScanError,
+    hasMore,
+  ]);
 
   const activeListingsCount = useMemo(() => {
     let active = 0;
@@ -7140,6 +7466,35 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               </p>
             )}
 
+            {isFilteredMode && !isFavoritesBrowseMode && filterScanBudgetPaused && !filterExhausted && (
+              <p
+                data-testid="filter-scan-budget-notice"
+                className="text-[11px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/25 px-4 py-2 rounded-xl text-center max-w-md"
+              >
+                {language === 'ka'
+                  ? FILTER_BUDGET_PAUSED_NOTICE_KA
+                  : FILTER_BUDGET_PAUSED_NOTICE_EN}
+              </p>
+            )}
+
+            {isFilteredMode && !isFavoritesBrowseMode && filterScanError && (
+              <div className="flex flex-col items-center gap-2 text-center bg-rose-500/10 border border-rose-500/25 px-4 py-3 rounded-xl max-w-md">
+                <p className="text-[11px] font-bold text-rose-400">
+                  {language === 'ka'
+                    ? 'დამატებითი განცხადებების ჩატვირთვა ვერ მოხერხდა.'
+                    : 'Could not load additional listings.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleLoadMore}
+                  disabled={isLoadingMore}
+                  className="px-4 py-1.5 rounded-lg bg-proton-bg border border-proton-border text-[10px] font-black uppercase tracking-wider text-proton-text hover:border-proton-accent/40 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {language === 'ka' ? 'ხელახლა ცდა' : 'Retry'}
+                </button>
+              </div>
+            )}
+
             {hasMoreToDisplay ? (
               <button
                 type="button"
@@ -7159,11 +7514,13 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                 </span>
                 <span className="text-[10px] text-proton-muted font-mono">
                   {isFilteredMode 
-                    ? `(${displayedListings.length} / ${filteredListings.length})` 
+                    ? (!isFavoritesBrowseMode && !filterExhausted
+                        ? `(${displayedListings.length} / ${filteredListings.length}+)`
+                        : `(${displayedListings.length} / ${filteredListings.length})`)
                     : `(${listings.length} loaded)`}
                 </span>
               </button>
-            ) : (
+            ) : !filterScanError ? (
               <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-widest text-proton-muted bg-proton-card px-4 py-2 rounded-xl border border-proton-border">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 <span>
@@ -7176,7 +7533,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                         : `All ${listings.length} available listings loaded • End of catalog`)}
                 </span>
               </div>
-            )}
+            ) : null}
           </div>
         )}
       </div>
@@ -7218,26 +7575,100 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             )}
 
             {(viewMode === 'browse' || (viewMode === 'my-listings' && profileSubMode === 'selling' && activeSellingTab === 'listings')) && !loading && !isSearchingBackend && isFilteredMode && filteredListings.length === 0 && (
-              <div className="py-24 text-center space-y-6 max-w-sm mx-auto bg-proton-card border border-proton-border p-8 rounded-2xl shadow-lg">
-                <div className="w-16 h-16 bg-proton-bg rounded-2xl flex items-center justify-center mx-auto border border-proton-border">
-                  <Search size={24} className="text-proton-muted" />
+              viewMode === 'browse' && !isFavoritesBrowseMode && filterScanError ? (
+                <div className="py-20 text-center space-y-6 max-w-md mx-auto bg-proton-card border border-rose-500/30 p-8 rounded-2xl shadow-lg">
+                  <div className="w-16 h-16 bg-rose-500/10 rounded-2xl flex items-center justify-center mx-auto border border-rose-500/25">
+                    <AlertTriangle size={24} className="text-rose-400" />
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-black uppercase tracking-widest text-rose-400">
+                      {language === 'ka' ? 'ჩატვირთვის შეცდომა' : 'Failed to Load Listings'}
+                    </p>
+                    <p className="text-[11px] text-proton-muted leading-relaxed font-semibold">
+                      {language === 'ka'
+                        ? 'განცხადებების მოძიება დროებით ვერ მოხერხდა. შეგიძლიათ ხელახლა სცადოთ.'
+                        : 'We could not complete this search or filter query. Please try again.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={handleLoadMore}
+                      disabled={isLoadingMore}
+                      className="px-5 py-2.5 rounded-xl bg-proton-bg border border-proton-border text-[10px] uppercase font-black tracking-widest text-proton-text hover:border-proton-accent/40 hover:text-proton-accent transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                    >
+                      {language === 'ka' ? 'ხელახლა ცდა' : 'Try Again'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="px-5 py-2.5 rounded-xl bg-proton-bg border border-proton-border text-[10px] uppercase font-black tracking-widest text-proton-muted hover:text-proton-text transition-all active:scale-95 cursor-pointer"
+                    >
+                      {language === 'ka' ? 'ფილტრების გასუფთავება' : 'Reset Filters'}
+                    </button>
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <p className="text-xs font-black uppercase tracking-widest text-proton-accent">{t.market.no_results}</p>
-                  <p className="text-[11px] text-proton-muted leading-relaxed font-semibold">
-                    {language === 'ka' ? 'სცადეთ საძიებო სიტყვის შეცვლა ან სხვა ფილტრების მონიშვნა.' : 'Try adjusting your search keywords, category tags, or location filters.'}
-                  </p>
+              ) : viewMode === 'browse' && !isFavoritesBrowseMode && !filterExhausted ? (
+                <div
+                  data-testid="filter-scan-budget-empty-notice"
+                  className="py-20 text-center space-y-6 max-w-md mx-auto bg-proton-card border border-amber-500/30 p-8 rounded-2xl shadow-lg"
+                >
+                  <div className="w-16 h-16 bg-amber-500/10 rounded-2xl flex items-center justify-center mx-auto border border-amber-500/25">
+                    <Search size={24} className="text-amber-400" />
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-black uppercase tracking-widest text-amber-400">
+                      {language === 'ka'
+                        ? 'შესაბამისი განცხადება ჯერ არ შეგვხვედრია'
+                        : 'No Matches Yet in Scanned Window'}
+                    </p>
+                    <p className="text-[11px] text-proton-muted leading-relaxed font-semibold">
+                      {language === 'ka'
+                        ? FILTER_BUDGET_PAUSED_NOTICE_KA
+                        : FILTER_BUDGET_PAUSED_NOTICE_EN}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={handleLoadMore}
+                      disabled={isLoadingMore}
+                      className={cn("px-5 py-2.5 rounded-xl text-[10px] uppercase font-black tracking-widest transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50", currentTheme.accentBg)}
+                    >
+                      {isLoadingMore && <Loader2 size={14} className="animate-spin" />}
+                      <span>{language === 'ka' ? 'მეტის ჩატვირთვა (Load More)' : 'Load More Listings'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="px-5 py-2.5 rounded-xl bg-proton-bg border border-proton-border text-[10px] uppercase font-black tracking-widest text-proton-text hover:border-proton-accent/40 hover:text-proton-accent transition-all active:scale-95 cursor-pointer"
+                    >
+                      {language === 'ka' ? 'ფილტრების გასუფთავება' : 'Reset Filters'}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={clearFilters}
-                    className="px-5 py-2.5 rounded-xl bg-proton-bg border border-proton-border text-[10px] uppercase font-black tracking-widest text-proton-text hover:border-proton-accent/40 hover:text-proton-accent transition-all active:scale-95 cursor-pointer"
-                  >
-                    {language === 'ka' ? 'ფილტრების გასუფთავება' : 'Reset Filters'}
-                  </button>
+              ) : (
+                <div className="py-24 text-center space-y-6 max-w-sm mx-auto bg-proton-card border border-proton-border p-8 rounded-2xl shadow-lg">
+                  <div className="w-16 h-16 bg-proton-bg rounded-2xl flex items-center justify-center mx-auto border border-proton-border">
+                    <Search size={24} className="text-proton-muted" />
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-black uppercase tracking-widest text-proton-accent">{t.market.no_results}</p>
+                    <p className="text-[11px] text-proton-muted leading-relaxed font-semibold">
+                      {language === 'ka' ? 'სცადეთ საძიებო სიტყვის შეცვლა ან სხვა ფილტრების მონიშვნა.' : 'Try adjusting your search keywords, category tags, or location filters.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="px-5 py-2.5 rounded-xl bg-proton-bg border border-proton-border text-[10px] uppercase font-black tracking-widest text-proton-text hover:border-proton-accent/40 hover:text-proton-accent transition-all active:scale-95 cursor-pointer"
+                    >
+                      {language === 'ka' ? 'ფილტრების გასუფთავება' : 'Reset Filters'}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )
             )}
 
             {(viewMode === 'browse' || (viewMode === 'my-listings' && profileSubMode === 'selling' && activeSellingTab === 'listings')) && (loading || isSearchingBackend) && (
