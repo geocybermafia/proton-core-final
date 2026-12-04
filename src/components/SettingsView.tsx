@@ -596,7 +596,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     return () => unsubscribe();
   }, [user]);
 
-  const estimatedCost = (userStats.aiTokens * 0.0000015) + (userStats.computeTimeHours * 0.05) + (userStats.storageGB * 0.02);
+
 
   const handleSaveSpendingLimit = async (limitVal: number) => {
     if (!user) return;
@@ -3297,24 +3297,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div className="p-6 bg-proton-secondary/10 border border-proton-border/50 rounded-2xl text-left h-full flex flex-col justify-between">
                       <div>
                         <p className="text-[10px] font-black uppercase tracking-wider text-proton-muted">
-                          {language === 'ka' ? 'დახარჯული თანხა' : 'Spent This Month'}
+                          {language === 'ka' ? 'ფინანსური ხარჯი' : 'Financial Cost'}
                         </p>
-                        <p className="text-3xl font-black text-proton-text mt-1">${estimatedCost.toFixed(3)}</p>
+                        <p className="text-lg font-black text-amber-400 mt-1">
+                          {language === 'ka' ? 'მიუწვდომელია' : 'Unavailable'}
+                        </p>
                       </div>
                       <span className="text-[9px] text-proton-muted uppercase font-bold tracking-wider block mt-2">
-                        {language === 'ka' ? 'მიმდინარე თვის ჯამი' : 'Total spent this month'}
+                        {language === 'ka' ? 'რეალური ბილინგი არ არის ინტეგრირებული' : 'Real billing integration pending'}
                       </span>
                     </div>
 
                     <div className="p-6 bg-proton-secondary/10 border border-proton-border/50 rounded-2xl text-left h-full flex flex-col justify-between">
                       <div>
                         <p className="text-[10px] font-black uppercase tracking-wider text-proton-muted">
-                          {language === 'ka' ? 'მაქსიმალური ლიმიტი' : 'Monthly Limit'}
+                          {language === 'ka' ? 'საინფორმაციო ზღვარი' : 'Informational Threshold'}
                         </p>
                         <p className="text-3xl font-black text-proton-accent mt-1">${spendingLimit.toFixed(2)}</p>
                       </div>
                       <span className="text-[9px] text-proton-muted uppercase font-bold tracking-wider block mt-2">
-                        {language === 'ka' ? 'თქვენი ბიუჯეტი' : 'Your set threshold'}
+                        {language === 'ka' ? 'მხოლოდ შეტყობინებისთვის (არა ჰარდ ლიმიტი)' : 'Informational only (Not a hard cap)'}
                       </span>
                     </div>
                   </div>
@@ -3372,6 +3374,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         {language === 'ka' 
                           ? 'ინახება დამოუკიდებლად (ზედა SAVE ღილაკის გარეშე)' 
                           : 'Saves immediately (independent of global Save button)'}
+                      </p>
+                      <p className="text-[10px] text-proton-muted font-bold uppercase tracking-wider text-center mt-2">
+                        {language === 'ka' 
+                          ? 'შენიშვნა: ეს არის საინფორმაციო ზღვარი და არ წარმოადგენს ავტომატურ ჰარდ ლიმიტს.' 
+                          : 'Note: This is an informational threshold and does not act as an automated hard enforcement cap.'}
                       </p>
                     </div>
                   </div>
