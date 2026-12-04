@@ -5444,7 +5444,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       {/* Main Proton Header (PROTON // მარკეტი) */}
       <div className="w-full bg-proton-card/95 border-b border-proton-border pt-[max(0.5rem,env(safe-area-inset-top,0px))] pb-2 md:pt-[max(0.875rem,env(safe-area-inset-top,0px))] md:pb-3.5 px-2.5 xs:px-3 sm:px-6 lg:px-8 flex flex-col gap-2 md:gap-3 sticky top-0 z-50 backdrop-blur-md">
         {/* Top bar layer */}
-        <div className="w-full max-w-[1680px] mx-auto flex flex-nowrap items-center justify-between gap-1 xs:gap-1.5 sm:gap-3 lg:gap-4">
+        <div className="w-full max-w-[1680px] mx-auto flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-1.5 gap-y-2 xs:gap-x-2 sm:gap-x-3 lg:gap-4">
           
           {/* Logo element */}
           <div 
@@ -5455,7 +5455,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               setActiveCategory('all'); 
               setShowOnlyFavorites(false); 
             }} 
-            className="flex items-center gap-2 cursor-pointer select-none grow-0 shrink-0"
+            className="order-1 lg:order-none flex items-center gap-2 cursor-pointer select-none grow-0 shrink-0"
           >
             <div className="flex items-center">
               <div className="bg-proton-bg border border-proton-border text-proton-text font-black px-2 xs:px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-l-xl text-[10px] xs:text-[11px] sm:text-sm tracking-tighter uppercase whitespace-nowrap flex items-center gap-1 sm:gap-1.5">
@@ -5468,10 +5468,10 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             </div>
           </div>
 
-          {/* Desktop Search Bar Grouping (Expanded to use freed space) */}
-          <div className="hidden md:flex flex-1 min-w-0 max-w-3xl items-center">
+          {/* Desktop Search Bar Grouping (Full row on tablet 768-1023px, inline flex-1 on 1024px+) */}
+          <div className="hidden md:flex order-4 basis-full lg:order-none lg:basis-auto lg:flex-1 min-w-0 max-w-none lg:max-w-3xl items-center">
             {/* Input search */}
-            <div className="flex-1 relative">
+            <div className="flex-1 min-w-0 relative">
               <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 opacity-70 text-proton-accent" />
               <input 
                 type="text"
@@ -5495,7 +5495,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
           </div>
 
           {/* Desktop Primary Navigation Dropdown Menu */}
-          <div className="hidden md:flex relative shrink-0 md:mr-auto" ref={desktopNavDropdownRef}>
+          <div className="hidden md:flex order-2 lg:order-none relative shrink-0 lg:mr-auto" ref={desktopNavDropdownRef}>
             {(() => {
               const isBrowseActive = viewMode === 'browse' && activeBottomTab !== 'messages' && !showOnlyFavorites;
               const isSellerActive = viewMode === 'my-listings' && profileSubMode === 'selling' && activeBottomTab !== 'messages';
@@ -5545,7 +5545,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                   )}
                 >
                   <LayoutGrid size={14} className="text-proton-accent shrink-0" />
-                  <span className="max-w-[115px] lg:max-w-[150px] xl:max-w-[210px] truncate">
+                  <span className="max-w-[140px] lg:max-w-[150px] xl:max-w-[210px] truncate">
                     {isBrowseActive ? (
                       language === 'ka' ? 'ბაზარი' : 'Browse'
                     ) : isSellerActive ? (
@@ -5606,7 +5606,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                     setIsDesktopNavDropdownOpen(false);
                   }
                 }}
-                className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-proton-card/95 border border-proton-border shadow-2xl z-[100] p-2 space-y-1 backdrop-blur-xl"
+                className="absolute left-0 lg:left-auto lg:right-0 top-full mt-2 w-56 rounded-2xl bg-proton-card/95 border border-proton-border shadow-2xl z-[100] p-2 space-y-1 backdrop-blur-xl"
               >
                 {/* Browse */}
                 <button
@@ -5740,7 +5740,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
           </div>
 
           {/* Action buttons list (Utilities + Single Add Listing CTA) */}
-          <div className="flex items-center gap-0.5 xs:gap-1 sm:gap-1.5 shrink-0">
+          <div className="order-3 lg:order-none ml-auto lg:ml-0 flex items-center gap-1 xs:gap-1.5 shrink-0">
             {/* Create Listing Button (Single canonical location on both Mobile & Desktop) */}
             <button
               type="button"
@@ -5755,11 +5755,11 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                 resetListingForm();
                 setViewMode('create');
               }}
-              className={cn("relative flex font-black px-2 xs:px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs items-center justify-center gap-1 transition-all shadow-md cursor-pointer hover:scale-[1.02] active:scale-[0.98] shrink-0 before:absolute before:-inset-y-2 before:-inset-x-1 sm:before:hidden", currentTheme.accentBg)}
+              className={cn("relative flex font-black px-2.5 xs:px-3 sm:px-3.5 py-2 rounded-xl text-[10px] sm:text-xs items-center justify-center gap-1 transition-all shadow-md cursor-pointer hover:scale-[1.02] active:scale-[0.98] shrink-0 whitespace-nowrap", currentTheme.accentBg)}
               title={language === 'ka' ? 'განცხადების დამატება' : 'Create Listing'}
             >
               <Plus size={14} className="stroke-[3]" />
-              <span className="md:hidden lg:inline">{language === 'ka' ? 'დამატება' : 'Add'}</span>
+              <span>{language === 'ka' ? 'დამატება' : 'Add'}</span>
               <span className="hidden xl:inline">{language === 'ka' ? ' განცხადება' : ' Listing'}</span>
             </button>
 
@@ -5782,7 +5782,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                 setActiveBottomTab('messages');
               }}
               className={cn(
-                "hidden md:flex p-2 sm:p-2.5 rounded-xl transition-all relative border cursor-pointer",
+                "hidden md:flex p-2 sm:p-2.5 rounded-xl transition-all relative border cursor-pointer shrink-0",
                 activeBottomTab === 'messages'
                   ? "bg-proton-accent/15 text-proton-accent border-proton-accent/40 shadow-sm"
                   : "text-proton-muted hover:text-proton-accent hover:bg-proton-bg border-transparent"
@@ -5794,7 +5794,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               {globalUnreadBadgeLabel && (
                 <span
                   data-testid="desktop-messages-unread-badge"
-                  className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 rounded-full text-[9px] font-black leading-none flex items-center justify-center text-white border border-proton-card tabular-nums"
+                  className="pointer-events-none absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 rounded-full text-[9px] font-black leading-none flex items-center justify-center text-white border border-proton-card tabular-nums"
                 >
                   {globalUnreadBadgeLabel}
                 </span>
@@ -5811,7 +5811,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                 setViewMode('browse');
               }}
               className={cn(
-                "relative p-1.5 xs:p-2 sm:p-2.5 rounded-xl transition-all cursor-pointer border flex items-center justify-center before:absolute before:-inset-2 sm:before:hidden",
+                "relative p-2 sm:p-2.5 rounded-xl transition-all cursor-pointer border flex items-center justify-center shrink-0",
                 showOnlyFavorites 
                   ? "text-rose-500 bg-rose-500/10 border-rose-500/30" 
                   : "text-proton-muted hover:text-proton-accent hover:bg-proton-bg border-transparent"
@@ -5822,7 +5822,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               {favoritesBadgeCount > 0 && (
                 <span
                   data-testid="header-favorites-count-badge"
-                  className="absolute top-0.5 right-0.5 w-3.5 h-3.5 bg-proton-accent rounded-full text-[8px] font-black text-proton-on-accent flex items-center justify-center scale-90 border border-proton-card"
+                  className="pointer-events-none absolute top-0 right-0 h-3.5 min-w-[14px] px-1 bg-proton-accent rounded-full text-[8px] font-black leading-none text-proton-on-accent flex items-center justify-center border border-proton-card tabular-nums"
                 >
                   {favoritesBadgeCount}
                 </span>
@@ -5833,12 +5833,12 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             <button 
               type="button"
               onClick={() => setIsCartOpen(true)}
-              className="relative p-1.5 xs:p-2 sm:p-2.5 text-proton-muted hover:text-proton-accent hover:bg-proton-bg rounded-xl transition-all cursor-pointer flex items-center justify-center before:absolute before:-inset-2 sm:before:hidden"
+              className="relative p-2 sm:p-2.5 text-proton-muted hover:text-proton-accent hover:bg-proton-bg rounded-xl transition-all cursor-pointer flex items-center justify-center border border-transparent shrink-0"
               title={language === 'ka' ? 'კალათა' : 'Shopping Cart'}
             >
               <ShoppingBag size={16} />
               {cart.length > 0 && (
-                <span className="absolute top-0.5 right-0.5 w-3.5 h-3.5 bg-proton-accent text-proton-on-accent rounded-full text-[8px] font-black flex items-center justify-center scale-90 border border-proton-card">
+                <span className="pointer-events-none absolute top-0 right-0 h-3.5 min-w-[14px] px-1 bg-proton-accent text-proton-on-accent rounded-full text-[8px] font-black leading-none flex items-center justify-center border border-proton-card tabular-nums">
                   {cart.length}
                 </span>
               )}
@@ -5849,7 +5849,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               <button 
                 type="button"
                 onClick={onBack}
-                className="relative p-1.5 xs:p-2 md:px-3 md:py-2 bg-proton-bg hover:bg-proton-accent/10 border border-proton-border hover:border-proton-accent/40 text-proton-text hover:text-proton-accent font-black rounded-xl text-[10px] sm:text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:scale-[1.02] active:scale-[0.98] before:absolute before:-inset-2 sm:before:hidden"
+                className="relative p-2 md:px-3 md:py-2 bg-proton-bg hover:bg-proton-accent/10 border border-proton-border hover:border-proton-accent/40 text-proton-text hover:text-proton-accent font-black rounded-xl text-[10px] sm:text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:scale-[1.02] active:scale-[0.98] shrink-0 whitespace-nowrap"
                 title={language === 'ka' ? 'მთავარზე დაბრუნება' : 'Return to Dashboard'}
               >
                 <LayoutDashboard size={14} className="text-proton-accent" />
@@ -5935,7 +5935,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             <span className="truncate max-w-full">{language === 'ka' ? 'კაბინეტი' : 'Selling'}</span>
             {sellerOrderCounts.actionRequired > 0 && (
               <span className={cn(
-                "absolute top-1 right-1.5 inline-flex items-center justify-center h-3.5 min-w-[14px] px-1 text-[8px] font-black leading-none rounded-full",
+                "pointer-events-none absolute top-0.5 right-0.5 sm:top-1 sm:right-1.5 inline-flex items-center justify-center h-3.5 min-w-[14px] px-1 text-[8px] font-black leading-none rounded-full tabular-nums",
                 viewMode === 'my-listings' && profileSubMode === 'selling' && activeBottomTab !== 'messages'
                   ? "bg-black/20 text-proton-on-accent"
                   : "bg-amber-500 text-zinc-950"
@@ -5969,7 +5969,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             <span className="truncate max-w-full">{language === 'ka' ? 'შეკვეთები' : 'Orders'}</span>
             {buyerOrders.length > 0 && (
               <span className={cn(
-                "absolute top-1 right-1.5 inline-flex items-center justify-center h-3.5 min-w-[14px] px-1 text-[8px] font-black leading-none rounded-full",
+                "pointer-events-none absolute top-0.5 right-0.5 sm:top-1 sm:right-1.5 inline-flex items-center justify-center h-3.5 min-w-[14px] px-1 text-[8px] font-black leading-none rounded-full tabular-nums",
                 viewMode === 'my-listings' && profileSubMode === 'buying' && activeBottomTab !== 'messages'
                   ? "bg-black/20 text-proton-on-accent"
                   : "bg-proton-accent text-proton-on-accent"
@@ -6008,7 +6008,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
               <span
                 data-testid="mobile-messages-unread-badge"
                 className={cn(
-                  "absolute top-1 right-1.5 inline-flex items-center justify-center h-3.5 min-w-[14px] px-1 text-[8px] font-black leading-none rounded-full tabular-nums",
+                  "pointer-events-none absolute top-0.5 right-0.5 sm:top-1 sm:right-1.5 inline-flex items-center justify-center h-3.5 min-w-[14px] px-1 text-[8px] font-black leading-none rounded-full tabular-nums",
                   activeBottomTab === 'messages'
                     ? "bg-black/20 text-proton-on-accent"
                     : "bg-rose-500 text-white"
@@ -6538,7 +6538,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
           <div className="flex flex-col md:flex-row gap-8 items-stretch md:items-start w-full">
             {/* Desktop Left Sidebar: Categories/Filters */}
             {viewMode === 'browse' && (
-              <aside className="hidden md:block w-72 shrink-0 space-y-6 sticky top-20 animate-in fade-in slide-in-from-left duration-300">
+              <aside className="hidden md:block w-72 shrink-0 space-y-6 sticky top-32 lg:top-20 animate-in fade-in slide-in-from-left duration-300">
                 <div className={cn("p-6 rounded-xl backdrop-blur-xl", currentTheme.card)}>
                   <MarketFilterPanel
                     language={language}
