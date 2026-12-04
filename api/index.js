@@ -6910,6 +6910,7 @@ function createApiApp(options) {
       const sellerName = (sellerNameRaw || (authRes.email ? String(authRes.email).split("@")[0] : "") || "Proton Merchant").slice(0, 120);
       const normalizedTitle = title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
       const registryKey = crypto3.createHash("sha256").update(`${authRes.uid}_${category.toLowerCase()}_${normalizedTitle || title.toLowerCase()}`).digest("hex");
+      const { Timestamp } = await import("firebase-admin/firestore");
       const dbAdmin = await (options?.getAdminFirestore ? options.getAdminFirestore() : getAdminFirestoreInstance());
       const registryRef = dbAdmin.collection("seller_freshness_registry").doc(registryKey);
       const listingRef = dbAdmin.collection("listings").doc(listingId);
@@ -6936,6 +6937,7 @@ function createApiApp(options) {
             createdAt: nowMs
           });
         }
+        const createdAtTimestamp = Timestamp.fromMillis(firstPublishedAt);
         const listingData = {
           id: listingId,
           title,
@@ -6967,14 +6969,21 @@ function createApiApp(options) {
           serviceTerms,
           status: "active",
           isSold: false,
-          createdAt: firstPublishedAt,
+          createdAt: createdAtTimestamp,
           updatedAt: nowMs
         };
         if (sanitizedTags !== void 0) {
           listingData.tags = sanitizedTags;
         }
         transaction.set(listingRef, listingData);
-        return { conflict: false, listingData };
+        return {
+          conflict: false,
+          listingData: {
+            ...listingData,
+            createdAt: firstPublishedAt,
+            updatedAt: nowMs
+          }
+        };
       });
       if (txResult.conflict) {
         return res.status(409).json({

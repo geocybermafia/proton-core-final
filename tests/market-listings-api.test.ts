@@ -1,10 +1,30 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { Timestamp } from 'firebase-admin/firestore';
 import { createApiApp } from '../src/serverApp.js';
 
 interface StoredCollection {
   docs: Map<string, Record<string, any>>;
+}
+
+function cloneFirestoreData<T>(value: T): T {
+  if (value instanceof Timestamp) {
+    return new Timestamp(value.seconds, value.nanoseconds) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => cloneFirestoreData(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = cloneFirestoreData(v);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 function createInMemoryAdminFirestore() {
@@ -27,7 +47,7 @@ function createInMemoryAdminFirestore() {
       return {
         exists: data !== undefined,
         id: docId,
-        data: () => (data ? structuredClone(data) : undefined),
+        data: () => (data ? cloneFirestoreData(data) : undefined),
       };
     },
   });
@@ -49,14 +69,14 @@ function createInMemoryAdminFirestore() {
           return {
             exists: data !== undefined,
             id: docRef.__docId,
-            data: () => (data ? structuredClone(data) : undefined),
+            data: () => (data ? cloneFirestoreData(data) : undefined),
           };
         },
         set(docRef: { __colName: string; __docId: string }, data: Record<string, any>) {
           pendingWrites.push({
             colName: docRef.__colName,
             docId: docRef.__docId,
-            data: structuredClone(data),
+            data: cloneFirestoreData(data),
           });
         },
       };
@@ -383,7 +403,13 @@ describe('POST /api/market/listings — Full Schema, Location, Security & Freshn
       },
     });
     assert.equal(recreated.status, 201);
+    assert.equal(typeof recreated.body.createdAt, 'number');
     assert.equal(recreated.body.createdAt, originalTimestamp);
+
+    const recreatedDoc = mockDb.collections.get('listings')?.docs.get('lst-legacy-compat-2');
+    assert.ok(recreatedDoc);
+    assert.equal(recreatedDoc.createdAt instanceof Timestamp, true);
+    assert.equal(recreatedDoc.createdAt.toMillis(), originalTimestamp);
   });
 
   it('10 (TASK-03). Supports free/empty Jobs, Collaboration, and Negotiable listings while rejecting invalid/negative/zero paid prices', async () => {
@@ -520,5 +546,101 @@ describe('POST /api/market/listings — Full Schema, Location, Security & Freshn
       assert.equal(badRes.status, 400, `Expected 400 for ${badCase.title}, got ${badRes.status}`);
     }
   });
-});
 
+  it('11. Stores createdAt as genuine Firestore Timestamp with exact millis while keeping numeric HTTP response, freshness registry, republication, and edit immutability', async () => {
+    const { app, mockDb } = buildTestHarness();
+    const beforeCreateMs = Date.now();
+
+    const createRes = await callListingEndpoint(app, {
+      token: 'valid-seller-a',
+      body: {
+        id: 'lst-ts-verify-01',
+        title: 'Studio Microphone Kit',
+        description: 'Condenser mic with shock mount',
+        price: 350,
+        currency: 'USD',
+        category: 'technics',
+        country: 'GEO',
+        city: 'Tbilisi',
+      },
+    });
+    const afterCreateMs = Date.now();
+
+    assert.equal(createRes.status, 201);
+    assert.equal(typeof createRes.body.createdAt, 'number');
+    assert.equal(typeof createRes.body.updatedAt, 'number');
+    assert.ok(createRes.body.createdAt >= beforeCreateMs && createRes.body.createdAt <= afterCreateMs);
+
+    // 1 & 2. Firestore stores genuine Firebase Admin Timestamp with exact millisecond value
+    const storedListing = mockDb.collections.get('listings')?.docs.get('lst-ts-verify-01');
+    assert.ok(storedListing);
+    assert.equal(storedListing.createdAt instanceof Timestamp, true);
+    assert.equal(storedListing.createdAt.toMillis(), createRes.body.createdAt);
+
+    // 4. seller_freshness_registry keeps firstPublishedAt numeric
+    const regEntries = Array.from(mockDb.collections.get('seller_freshness_registry')!.docs.values());
+    assert.equal(regEntries.length, 1);
+    assert.equal(typeof regEntries[0].firstPublishedAt, 'number');
+    assert.equal(regEntries[0].firstPublishedAt, createRes.body.createdAt);
+
+    // 6a. Duplicate POST on existing listing ID rejects with 409 and does NOT overwrite createdAt Timestamp
+    const originalCreatedAtMs = storedListing.createdAt.toMillis();
+    const conflictRes = await callListingEndpoint(app, {
+      token: 'valid-seller-a',
+      body: {
+        id: 'lst-ts-verify-01',
+        title: 'Studio Microphone Kit Edited',
+        description: 'Should not overwrite',
+        price: 390,
+        currency: 'USD',
+        category: 'technics',
+        country: 'GEO',
+        city: 'Tbilisi',
+      },
+    });
+    assert.equal(conflictRes.status, 409);
+    const unchangedListing = mockDb.collections.get('listings')?.docs.get('lst-ts-verify-01');
+    assert.ok(unchangedListing);
+    assert.equal(unchangedListing.createdAt instanceof Timestamp, true);
+    assert.equal(unchangedListing.createdAt.toMillis(), originalCreatedAtMs);
+
+    // 5. Republishing a deleted listing preserves original millisecond timestamp as Firestore Timestamp + numeric JSON
+    const historicalFirstPublishedMs = 1765000123456;
+    regEntries[0].firstPublishedAt = historicalFirstPublishedMs;
+    mockDb.collections.get('listings')?.docs.delete('lst-ts-verify-01');
+
+    const republishRes = await callListingEndpoint(app, {
+      token: 'valid-seller-a',
+      body: {
+        id: 'lst-ts-verify-02',
+        title: 'Studio Microphone Kit',
+        description: 'Republished after deletion',
+        price: 340,
+        currency: 'USD',
+        category: 'technics',
+        country: 'GEO',
+        city: 'Tbilisi',
+      },
+    });
+    assert.equal(republishRes.status, 201);
+    assert.equal(typeof republishRes.body.createdAt, 'number');
+    assert.equal(republishRes.body.createdAt, historicalFirstPublishedMs);
+
+    const republishedListing = mockDb.collections.get('listings')?.docs.get('lst-ts-verify-02');
+    assert.ok(republishedListing);
+    assert.equal(republishedListing.createdAt instanceof Timestamp, true);
+    assert.equal(republishedListing.createdAt.toMillis(), historicalFirstPublishedMs);
+    assert.equal(typeof regEntries[0].firstPublishedAt, 'number');
+    assert.equal(regEntries[0].firstPublishedAt, historicalFirstPublishedMs);
+
+    // 6b. Client edit path strips createdAt and Firestore rules enforce createdAt immutability
+    const marketHubSrc = await fs.readFile(path.resolve('src/components/MarketHub.tsx'), 'utf8');
+    const rulesSrc = await fs.readFile(path.resolve('firestore.rules'), 'utf8');
+    assert.equal(
+      marketHubSrc.includes('const { createdAt, ...updateData } = listingData;\n        await updateDoc(doc(db, \'listings\', editingListing.id), updateData);') ||
+        marketHubSrc.includes('const { createdAt, ...updateData } = listingData;\r\n        await updateDoc(doc(db, \'listings\', editingListing.id), updateData);'),
+      true
+    );
+    assert.equal(rulesSrc.includes('incoming().createdAt == existing().createdAt'), true);
+  });
+});

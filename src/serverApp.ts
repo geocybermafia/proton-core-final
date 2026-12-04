@@ -1801,6 +1801,7 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
         .update(`${authRes.uid}_${category.toLowerCase()}_${normalizedTitle || title.toLowerCase()}`)
         .digest('hex');
 
+      const { Timestamp } = await import("firebase-admin/firestore");
       const dbAdmin = await (options?.getAdminFirestore ? options.getAdminFirestore() : getAdminFirestoreInstance());
       const registryRef = dbAdmin.collection('seller_freshness_registry').doc(registryKey);
       const listingRef = dbAdmin.collection('listings').doc(listingId);
@@ -1830,6 +1831,8 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
             createdAt: nowMs,
           });
         }
+
+        const createdAtTimestamp = Timestamp.fromMillis(firstPublishedAt);
 
         const listingData: Record<string, any> = {
           id: listingId,
@@ -1861,7 +1864,7 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
           serviceTerms,
           status: 'active',
           isSold: false,
-          createdAt: firstPublishedAt,
+          createdAt: createdAtTimestamp,
           updatedAt: nowMs,
         };
 
@@ -1870,7 +1873,14 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
         }
 
         transaction.set(listingRef, listingData);
-        return { conflict: false as const, listingData };
+        return {
+          conflict: false as const,
+          listingData: {
+            ...listingData,
+            createdAt: firstPublishedAt,
+            updatedAt: nowMs,
+          },
+        };
       });
 
       if (txResult.conflict) {
