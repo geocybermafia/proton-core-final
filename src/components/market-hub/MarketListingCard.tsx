@@ -134,7 +134,7 @@ export const ListingCardImage = React.memo(function ListingCardImage({
           />
         </>
       ) : (
-        <div className="w-full h-full flex items-center justify-center bg-slate-800/60">
+        <div className="w-full h-full flex items-center justify-center bg-proton-card/70 border-b border-proton-border/60">
           <span className="text-3xl select-none" aria-hidden="true">
             {CATEGORY_EMOJIS[category || ''] || '🏷️'}
           </span>
@@ -663,7 +663,7 @@ export const MarketListingCard = React.memo(function MarketListingCard({
               }}
               aria-label={`${language === 'ka' ? 'პროდუქტის დეტალების ნახვა' : 'View details'}: ${displayTitle}`}
               className={cn(
-                "w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] cursor-pointer",
+                "w-full min-h-[44px] py-2.5 px-3 sm:px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] cursor-pointer",
                 currentTheme.accentBg
               )}
             >
