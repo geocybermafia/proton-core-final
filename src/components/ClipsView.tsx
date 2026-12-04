@@ -33,8 +33,7 @@ import {
   arrayUnion, 
   arrayRemove 
 } from 'firebase/firestore';
-import { signInWithPopup } from 'firebase/auth';
-import { db, auth, googleProvider } from '../firebase';
+import { db, auth, googleProvider, signInWithGoogleRobust } from '../firebase';
 import { uploadClipVideo, deleteClipVideoFromStorage } from '../lib/storageUtils';
 import { cn } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -1758,12 +1757,18 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                   onClick={async () => {
                     try {
                       beginAuthVisitorLinkIntent('google_popup', auth.currentUser?.uid);
-                      await signInWithPopup(auth, googleProvider);
-                      setShowAuthModalPrompt(false);
+                      const result = await signInWithGoogleRobust(auth, googleProvider);
+                      if (result) {
+                        setShowAuthModalPrompt(false);
+                      }
                     } catch (err: any) {
                       cancelAuthVisitorLinkIntent();
-                      console.warn('Sign in popup error:', err);
-                      if (onOpenAuthModal) onOpenAuthModal();
+                      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
+                        // user cancelled
+                      } else {
+                        console.warn('Sign in popup error:', err);
+                        if (onOpenAuthModal) onOpenAuthModal();
+                      }
                     }
                   }}
                   className="w-full min-h-[44px] py-3 px-4 bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent rounded-2xl font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"

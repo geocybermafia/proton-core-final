@@ -7,12 +7,11 @@ import { useThemeSchedule } from './hooks/useThemeSchedule';
 import { useFocusTrap } from './hooks/useFocusTrap';
 import { AutomationEngine } from './components/AutomationEngine';
 
-import { auth, db, googleProvider } from './firebase';
+import { auth, db, googleProvider, signInWithGoogleRobust } from './firebase';
 import { useAuth } from './contexts/AuthContext';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from './utils/marketAnalyticsClient';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
-import { signInWithPopup } from 'firebase/auth';
 import { doc, getDoc, setDoc, getDocs, collection, deleteDoc, updateDoc, increment, runTransaction, onSnapshot } from 'firebase/firestore';
 const SettingsView = lazyWithRetry(() => import('./components/SettingsView').then(module => ({ default: module.SettingsView })), 'SettingsView');
 import { useToast } from './components/Toast';
@@ -2735,20 +2734,26 @@ export default function App() {
     try {
       addLog('info', 'Starting Google Sign-In');
       beginAuthVisitorLinkIntent('google_popup', user?.uid);
-      const result = await signInWithPopup(auth, googleProvider);
-      addLog('info', `Signed in as ${result.user.email}`);
-      const userDocRef = doc(db, 'users', result.user.uid);
-      const userDoc = await trackFirestore(getDoc(userDocRef), 'get', userDocRef.path);
-      if (!userDoc.exists()) {
-        await trackFirestore(setDoc(userDocRef, {
-          uid: result.user.uid,
-          email: result.user.email,
-          displayName: result.user.displayName
-        }), 'create', userDocRef.path);
+      const result = await signInWithGoogleRobust(auth, googleProvider);
+      if (result?.user) {
+        addLog('info', `Signed in as ${result.user.email}`);
+        const userDocRef = doc(db, 'users', result.user.uid);
+        const userDoc = await trackFirestore(getDoc(userDocRef), 'get', userDocRef.path);
+        if (!userDoc.exists()) {
+          await trackFirestore(setDoc(userDocRef, {
+            uid: result.user.uid,
+            email: result.user.email,
+            displayName: result.user.displayName
+          }), 'create', userDocRef.path);
+        }
       }
-    } catch (error) {
+    } catch (error: any) {
       cancelAuthVisitorLinkIntent();
-      addLog('error', 'Google Sign-In failed', error);
+      if (error?.code === 'auth/popup-closed-by-user' || error?.code === 'auth/cancelled-popup-request') {
+        addLog('info', 'Google Sign-In popup closed by user');
+      } else {
+        addLog('error', 'Google Sign-In failed', error);
+      }
     }
   };
   

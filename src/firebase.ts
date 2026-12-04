@@ -6,6 +6,8 @@ import {
   browserLocalPersistence, 
   browserSessionPersistence, 
   inMemoryPersistence,
+  signInWithPopup,
+  signInWithRedirect,
   Auth 
 } from 'firebase/auth';
 import { initializeFirestore, getFirestore } from 'firebase/firestore';
@@ -95,4 +97,36 @@ initAuthPersistence().catch((err) => {
 });
 
 export const googleProvider = new GoogleAuthProvider();
+
+export function isInAppBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = navigator.userAgent || navigator.vendor || (window as any).opera || '';
+  return /FBAN|FBAV|Instagram|Line|MicroMessenger|TikTok|Snapchat|Telegram/i.test(ua);
+}
+
+export async function signInWithGoogleRobust(authInstance: Auth = auth, provider = googleProvider) {
+  if (isInAppBrowser()) {
+    await signInWithRedirect(authInstance, provider);
+    return null;
+  }
+  try {
+    const result = await signInWithPopup(authInstance, provider);
+    return result;
+  } catch (err: any) {
+    const code = err?.code || '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      isInAppBrowser()
+    ) {
+      await signInWithRedirect(authInstance, provider);
+      return null;
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw err;
+    }
+    throw err;
+  }
+}
+
 

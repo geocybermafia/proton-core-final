@@ -3,8 +3,7 @@ import { UserProfile } from '../types';
 import { User as UserIcon, Camera, Mail, Globe, Bell, Shield, Save, RefreshCw, Layers, Settings, Palette, Sun, Moon, Zap, Sparkles, Circle, Trees, Sunrise, Heart, CreditCard, Star, ExternalLink, ZapOff, Gift, TrendingUp, ShoppingBag, Package, Clock, ShieldCheck, LogIn } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { doc, updateDoc } from 'firebase/firestore';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
-import { db, auth } from '../firebase';
+import { db, auth, googleProvider, signInWithGoogleRobust } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from '../utils/marketAnalyticsClient';
 import { useSeller } from '../contexts/SellerContext';
@@ -81,11 +80,14 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
   const handleGoogleSignIn = async () => {
     try {
       beginAuthVisitorLinkIntent('google_popup', user?.uid);
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
-    } catch (err) {
+      await signInWithGoogleRobust(auth, googleProvider);
+    } catch (err: any) {
       cancelAuthVisitorLinkIntent();
-      console.error("Sign in failed:", err);
+      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
+        // user cancelled
+      } else {
+        console.error("Sign in failed:", err);
+      }
     }
   };
 

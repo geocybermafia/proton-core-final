@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { User, onAuthStateChanged, onIdTokenChanged, signOut } from 'firebase/auth';
-import { auth, initAuthPersistence } from '../firebase';
+import { User, onAuthStateChanged, onIdTokenChanged, signOut, getRedirectResult } from 'firebase/auth';
+import { auth, db, initAuthPersistence } from '../firebase';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   PendingGuestLinkContext,
   consumePendingAuthVisitorLinkIntent,
@@ -179,6 +180,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     initAuthPersistence()
       .then(() => {
         if (isCancelled) return;
+
+        getRedirectResult(auth)
+          .then(async (result) => {
+            if (result?.user && !isCancelled) {
+              const userDocRef = doc(db, 'users', result.user.uid);
+              const userDoc = await getDoc(userDocRef);
+              if (!userDoc.exists()) {
+                await setDoc(userDocRef, {
+                  uid: result.user.uid,
+                  email: result.user.email,
+                  displayName: result.user.displayName,
+                  language: 'ka'
+                }, { merge: true });
+              }
+            }
+          })
+          .catch((redirectErr) => {
+            console.warn('[AuthContext] getRedirectResult error:', redirectErr);
+          });
 
         // Safety timeout: Diagnostic warning only (does not force initialized = true or guest state prematurely)
         fallbackTimer = setTimeout(() => {
