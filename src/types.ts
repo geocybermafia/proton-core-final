@@ -110,7 +110,7 @@ export interface GeminiMetadata {
   latency?: number;
 }
 
-export type View = 'landing' | 'translator' | 'dashboard' | 'compute' | 'personas' | 'blueprints' | 'workflows' | 'profile' | 'settings' | 'image' | 'organizer' | 'documentation' | 'market' | 'commercial' | 'market-hub' | 'finance' | 'business-hub' | 'creative-studio' | 'copywriting' | 'clips';
+export type View = 'landing' | 'translator' | 'dashboard' | 'compute' | 'personas' | 'blueprints' | 'workflows' | 'profile' | 'settings' | 'image' | 'organizer' | 'documentation' | 'market' | 'commercial' | 'market-hub' | 'finance' | 'business-hub' | 'creative-studio' | 'copywriting' | 'clips' | 'public-profile';
 
 export type Task = {
   id: string;
@@ -592,4 +592,83 @@ export interface VerifiedMarkerClaimResult {
   duplicate: boolean;
   markerId: string;
 }
+
+// ======================================================
+// PUBLIC PROFESSIONAL PROFILE (/u/{username}) — Milestone 1
+// ======================================================
+
+export type ProfessionKey =
+  | 'designer'
+  | 'developer'
+  | 'marketer'
+  | 'photographer'
+  | 'videographer'
+  | 'copywriter'
+  | 'consultant'
+  | 'tutor'
+  | 'craftsman'
+  | 'business'
+  | 'other';
+
+export type PublicProfileThemePreset =
+  | 'minimal'
+  | 'editorial'
+  | 'dark-studio'
+  | 'emerald';
+
+export type PublicProfileAvailability =
+  | 'available'
+  | 'busy'
+  | 'unavailable';
+
+export interface PortfolioItem {
+  id: string;
+  title: string;
+  description?: string;
+  imageUrl?: string;
+  externalUrl?: string;
+  category?: string;
+}
+
+export interface PublicProfileContacts {
+  website?: string;
+  email?: string;
+  phone?: string;
+  whatsapp?: string;
+  telegram?: string;
+  instagram?: string;
+  linkedin?: string;
+  facebook?: string;
+  behance?: string;
+  github?: string;
+}
+
+export interface PublicProfile {
+  uid: string;
+  handle: string;
+  displayName: string;
+  headline: string;
+  professionKey: ProfessionKey;
+  bio: string;
+  location: string;
+  avatarUrl: string;
+  coverUrl: string;
+  skills: string[];
+  portfolioItems: PortfolioItem[];
+  contacts: PublicProfileContacts;
+  availability: PublicProfileAvailability;
+  themePreset: PublicProfileThemePreset;
+  isPublished: boolean;
+  showListings: boolean;
+  showReviews: boolean;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface UsernameRecord {
+  uid: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
 

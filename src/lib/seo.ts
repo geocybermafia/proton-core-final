@@ -1,3 +1,5 @@
+import { extractPublicHandleFromPathname, validatePublicHandle } from './publicProfile';
+
 export const DEFAULT_PRODUCTION_ORIGIN = 'https://proton-core-final.vercel.app';
 
 export interface RouteSeoMetadata {
@@ -246,6 +248,31 @@ export function resolveRouteSeoMetadata(params: {
       preserveListingMeta: false,
       isPublicRoute: true,
     };
+  }
+
+  // 5b. Public Professional Profile ('/u/{handle}')
+  //     Valid, non-reserved single-segment handles are public & indexable.
+  //     Invalid / reserved / dotted / multi-segment /u/... URLs fall through to noindex.
+  if (cleanPath.startsWith('/u/')) {
+    const rawHandle = extractPublicHandleFromPathname(cleanPath);
+    const validation = rawHandle ? validatePublicHandle(rawHandle) : null;
+    if (validation?.valid) {
+      const url = `${cleanOrigin}/u/${validation.normalized}`;
+      return {
+        indexable: true,
+        robots: 'index, follow',
+        canonicalUrl: url,
+        ogUrl: url,
+        title: isKa
+          ? `@${validation.normalized} — პროფესიული პროფილი | PROTON`
+          : `@${validation.normalized} — Professional Profile | PROTON`,
+        description: isKa
+          ? `იხილეთ @${validation.normalized}-ის საჯარო პროფესიული გვერდი, პორტფოლიო და სერვისები PROTON-ზე.`
+          : `Explore @${validation.normalized}'s public professional profile, portfolio, and services on PROTON.`,
+        preserveListingMeta: false,
+        isPublicRoute: true,
+      };
+    }
   }
 
   // 6. All Private Workspace Routes, AI Tool Sub-views (/image, /copywriting, /translator),

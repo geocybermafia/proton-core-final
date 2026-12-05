@@ -25,6 +25,7 @@ const CreativeStudioHub = lazyWithRetry(() => import('./components/CreativeStudi
 const CopywritingView = lazyWithRetry(() => import('./components/CreativeStudioHub').then(module => ({ default: module.CopywritingView })), 'CopywritingView');
 const MarketHub = lazyWithRetry(() => import('./components/MarketHub').then(module => ({ default: module.MarketHub || module.default })), 'MarketHub');
 const ClipsView = lazyWithRetry(() => import('./components/ClipsView').then(module => ({ default: module.default })), 'ClipsView');
+const PublicProfileRouteShell = lazyWithRetry(() => import('./components/public-profile/PublicProfileRouteShell').then(module => ({ default: module.PublicProfileRouteShell })), 'PublicProfileRouteShell');
 import { HeaderQuickSearch } from './components/HeaderQuickSearch';
 import { NotificationCenter } from './components/NotificationCenter';
 import { PullToRefreshIndicator } from './components/PullToRefreshIndicator';
@@ -1322,6 +1323,7 @@ export default function App() {
   // Helper mapping pathnames to specific Views
   const getActiveViewFromPathname = React.useCallback((pathname: string): View => {
     if (pathname === '/') return 'landing';
+    if (pathname === '/u' || pathname.startsWith('/u/')) return 'public-profile';
     if (pathname.startsWith('/clips')) return 'clips';
     if (pathname.startsWith('/reels')) return 'clips';
     if (pathname.startsWith('/creative-studio')) return 'creative-studio';
@@ -3102,6 +3104,28 @@ export default function App() {
         language={language}
         onLanguageChange={handleLanguageChange}
       />
+    );
+  }
+
+  if (activeView === 'public-profile') {
+    return (
+      <ViewErrorBoundary viewName="PublicProfile">
+        <Suspense
+          fallback={
+            <div className="min-h-[100dvh] w-full bg-zinc-950 text-zinc-400 flex items-center justify-center">
+              <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
+            </div>
+          }
+        >
+          <PublicProfileRouteShell
+            pathname={location.pathname}
+            language={language}
+            currentUid={user?.uid ?? null}
+            onNavigateHome={() => navigate(user ? '/dashboard' : '/')}
+            onOpenMarket={() => navigate('/market-hub')}
+          />
+        </Suspense>
+      </ViewErrorBoundary>
     );
   }
 

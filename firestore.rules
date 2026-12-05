@@ -49,6 +49,87 @@ service cloud.firestore {
       return id is string && id.size() >= 3 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    // Public Professional Profile (/u/{handle}) handle validator:
+    // Strictly 3-30 chars, lowercase a-z, 0-9, underscore, hyphen. Dots forbidden.
+    function isValidPublicHandle(handle) {
+      return handle is string
+        && handle.size() >= 3
+        && handle.size() <= 30
+        && handle.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isReservedPublicHandle(handle) {
+      return handle in [
+        'admin', 'administrator', 'api', 'app', 'auth', 'about', 'account', 'accounts',
+        'billing', 'blueprints', 'business', 'business-hub',
+        'clips', 'commercial', 'compute', 'contact', 'copywriting', 'creative-studio',
+        'dashboard', 'docs', 'documentation',
+        'explore', 'finance', 'help', 'home',
+        'image', 'images', 'index',
+        'landing', 'legal', 'login', 'logout',
+        'market', 'market-hub', 'me', 'messages', 'mod', 'moderator',
+        'null', 'official', 'organizer',
+        'personas', 'pricing', 'privacy', 'profile', 'profiles', 'proton',
+        'reels', 'register', 'root',
+        'search', 'security', 'settings', 'signin', 'signup', 'sitemap', 'static', 'status', 'studio', 'support', 'system',
+        'terms', 'translator', 'undefined', 'user', 'users', 'u',
+        'verify', 'workflows', 'workspace', 'www'
+      ];
+    }
+
+    function isEmptyOrHttpUrl(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (val == '' || val.matches('^https?://.+'));
+    }
+
+    function isValidPublicProfileContacts(contacts) {
+      return contacts is map
+        && contacts.keys().hasOnly([
+          'website', 'email', 'phone', 'whatsapp', 'telegram',
+          'instagram', 'linkedin', 'facebook', 'behance', 'github'
+        ])
+        && (!('website' in contacts) || isEmptyOrHttpUrl(contacts.website, 300))
+        && (!('instagram' in contacts) || isEmptyOrHttpUrl(contacts.instagram, 300))
+        && (!('linkedin' in contacts) || isEmptyOrHttpUrl(contacts.linkedin, 300))
+        && (!('facebook' in contacts) || isEmptyOrHttpUrl(contacts.facebook, 300))
+        && (!('behance' in contacts) || isEmptyOrHttpUrl(contacts.behance, 300))
+        && (!('github' in contacts) || isEmptyOrHttpUrl(contacts.github, 300))
+        && (!('email' in contacts) || (contacts.email is string && contacts.email.size() <= 120))
+        && (!('phone' in contacts) || (contacts.phone is string && contacts.phone.size() <= 40))
+        && (!('whatsapp' in contacts) || (contacts.whatsapp is string && contacts.whatsapp.size() <= 40))
+        && (!('telegram' in contacts) || (contacts.telegram is string && contacts.telegram.size() <= 100));
+    }
+
+    function isValidPublicProfileData(data, uid) {
+      return data.keys().hasOnly([
+          'uid', 'handle', 'displayName', 'headline', 'professionKey', 'bio', 'location',
+          'avatarUrl', 'coverUrl', 'skills', 'portfolioItems', 'contacts',
+          'availability', 'themePreset', 'isPublished', 'showListings', 'showReviews',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid
+        && isValidPublicHandle(data.handle) && !isReservedPublicHandle(data.handle)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.headline is string && data.headline.size() <= 140
+        && data.professionKey is string && data.professionKey in [
+          'designer', 'developer', 'marketer', 'photographer', 'videographer',
+          'copywriter', 'consultant', 'tutor', 'craftsman', 'business', 'other'
+        ]
+        && data.bio is string && data.bio.size() <= 1500
+        && data.location is string && data.location.size() <= 100
+        && isEmptyOrHttpUrl(data.avatarUrl, 2000)
+        && isEmptyOrHttpUrl(data.coverUrl, 2000)
+        && data.skills is list && data.skills.size() <= 12
+        && data.portfolioItems is list && data.portfolioItems.size() <= 12
+        && isValidPublicProfileContacts(data.contacts)
+        && data.availability is string && data.availability in ['available', 'busy', 'unavailable']
+        && data.themePreset is string && data.themePreset in ['minimal', 'editorial', 'dark-studio', 'emerald']
+        && data.isPublished is bool
+        && data.showListings is bool
+        && data.showReviews is bool;
+    }
+
     // Safely get string property or default
     function getStr(data, key, defVal) {
       return (key in data && data[key] is string) ? data[key] : defVal;
@@ -555,7 +636,14 @@ service cloud.firestore {
         getStr(resource.data, 'senderId', '') == request.auth.uid || 
         getStr(resource.data, 'receiverId', '') == request.auth.uid
       );
-      allow create: if isVerified() && isValidId(messageId) 
+      allow create: if isVerified() && isValidId(messageId)
+        && incoming().keys().hasOnly([
+          'conversationId', 'listingId', 'listingTitle',
+          'senderId', 'senderName', 'senderAvatar',
+          'text', 'createdAt',
+          'sellerId', 'buyerId', 'receiverId', 'participants',
+          'orderId'
+        ])
         && incoming().senderId == request.auth.uid
         && incoming().participants is list
         && incoming().participants.size() == 2
@@ -566,8 +654,12 @@ service cloud.firestore {
         && incoming().listingId is string && isValidId(incoming().listingId)
         && incoming().participants.hasAll([incoming().buyerId, incoming().sellerId])
         && incoming().conversationId is string
+        && incoming().conversationId == incoming().listingId + '_' + incoming().buyerId
+        && incoming().receiverId is string
+        && incoming().receiverId == (request.auth.uid == incoming().sellerId ? incoming().buyerId : incoming().sellerId)
+        && incoming().createdAt == request.time
         && incoming().text is string && incoming().text.size() > 0 && incoming().text.size() <= 2000
-        && (!('listingTitle' in incoming()) || incoming().listingTitle is string && incoming().listingTitle.size() <= 300)
+        && (!('listingTitle' in incoming()) || (incoming().listingTitle is string && incoming().listingTitle.size() <= 300))
         && (!('orderId' in incoming()) || (incoming().orderId is string && isValidId(incoming().orderId)))
         && (!('senderAvatar' in incoming()) || (incoming().senderAvatar is string && incoming().senderAvatar.size() <= 2000))
         && (!('senderName' in incoming()) || (incoming().senderName is string && incoming().senderName.size() <= 200));
@@ -702,6 +794,72 @@ service cloud.firestore {
     // ======================================================
     match /access_key_hashes/{hash} {
       allow read, write: if false; // Strictly server Admin SDK only; stores SHA-256 hash lookup
+    }
+
+    // ======================================================
+    // 13. PUBLIC PROFESSIONAL PROFILE (/u/{handle})
+    // ======================================================
+    // Strict 1:1 atomic handle registry (no listing/enumeration allowed)
+    match /usernames/{handle} {
+      allow get: if isValidPublicHandle(handle);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidPublicHandle(handle)
+        && !isReservedPublicHandle(handle)
+        && incoming().keys().hasOnly(['uid', 'createdAt', 'updatedAt'])
+        && incoming().uid is string
+        && isValidId(incoming().uid)
+        && isOwner(incoming().uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/public_profiles/$(incoming().uid))
+        && getAfter(/databases/$(database)/documents/public_profiles/$(incoming().uid)).data.handle == handle;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidPublicHandle(handle)
+        && isOwner(existing().uid)
+        && (
+          !existsAfter(/databases/$(database)/documents/public_profiles/$(existing().uid))
+          || getAfter(/databases/$(database)/documents/public_profiles/$(existing().uid)).data.handle != handle
+        );
+    }
+
+    // Isolated public profile documents (users/{uid} remains strictly private)
+    match /public_profiles/{uid} {
+      allow get: if isValidId(uid) && (
+        resource == null ? isOwner(uid) : (resource.data.isPublished == true || isOwner(uid))
+      );
+      allow list: if false;
+
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && isValidPublicProfileData(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/usernames/$(incoming().handle))
+        && getAfter(/databases/$(database)/documents/usernames/$(incoming().handle)).data.uid == uid;
+
+      allow update: if isOwner(uid)
+        && isValidId(uid)
+        && isValidPublicProfileData(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().handle == existing().handle
+          || (
+            !existsAfter(/databases/$(database)/documents/usernames/$(existing().handle))
+            && existsAfter(/databases/$(database)/documents/usernames/$(incoming().handle))
+            && getAfter(/databases/$(database)/documents/usernames/$(incoming().handle)).data.uid == uid
+          )
+        );
+
+      allow delete: if isOwner(uid)
+        && isValidId(uid)
+        && !existsAfter(/databases/$(database)/documents/usernames/$(existing().handle));
     }
   }
 }
