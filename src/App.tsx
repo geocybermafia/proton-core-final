@@ -25,7 +25,7 @@ const CreativeStudioHub = lazyWithRetry(() => import('./components/CreativeStudi
 const CopywritingView = lazyWithRetry(() => import('./components/CreativeStudioHub').then(module => ({ default: module.CopywritingView })), 'CopywritingView');
 const MarketHub = lazyWithRetry(() => import('./components/MarketHub').then(module => ({ default: module.MarketHub || module.default })), 'MarketHub');
 const ClipsView = lazyWithRetry(() => import('./components/ClipsView').then(module => ({ default: module.default })), 'ClipsView');
-const PublicProfileRouteShell = lazyWithRetry(() => import('./components/public-profile/PublicProfileRouteShell').then(module => ({ default: module.PublicProfileRouteShell })), 'PublicProfileRouteShell');
+const PublicProfileView = lazyWithRetry(() => import('./components/public-profile/PublicProfileView').then(module => ({ default: module.PublicProfileView })), 'PublicProfileView');
 import { HeaderQuickSearch } from './components/HeaderQuickSearch';
 import { NotificationCenter } from './components/NotificationCenter';
 import { PullToRefreshIndicator } from './components/PullToRefreshIndicator';
@@ -3112,17 +3112,21 @@ export default function App() {
       <ViewErrorBoundary viewName="PublicProfile">
         <Suspense
           fallback={
-            <div className="min-h-[100dvh] w-full bg-zinc-950 text-zinc-400 flex items-center justify-center">
-              <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
+            <div className="min-h-[100dvh] w-full theme-bg-main bg-proton-bg text-proton-muted flex items-center justify-center">
+              <Loader2 className="w-6 h-6 animate-spin text-proton-accent" />
             </div>
           }
         >
-          <PublicProfileRouteShell
+          <PublicProfileView
             pathname={location.pathname}
             language={language}
+            onLanguageChange={handleLanguageChange}
             currentUid={user?.uid ?? null}
             onNavigateHome={() => navigate(user ? '/dashboard' : '/')}
             onOpenMarket={() => navigate('/market-hub')}
+            onOpenListing={(listingId: string) =>
+              navigate(`/market-hub?listingId=${encodeURIComponent(listingId)}`)
+            }
           />
         </Suspense>
       </ViewErrorBoundary>

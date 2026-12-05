@@ -3,7 +3,9 @@ import type {
   ProfessionKey,
   PublicProfile,
   PublicProfileAvailability,
+  PublicProfileContactKey,
   PublicProfileContacts,
+  PublicProfileEnabledContacts,
   PublicProfileThemePreset,
 } from '../types';
 
@@ -329,7 +331,7 @@ export function sanitizePublicProfileInput(
     }
   }
 
-  return {
+  const result: PublicProfileWriteInput = {
     handle: validation.normalized,
     displayName,
     headline: (typeof input.headline === 'string' ? input.headline : '').trim().slice(0, 140),
@@ -347,4 +349,283 @@ export function sanitizePublicProfileInput(
     showListings: input.showListings !== false,
     showReviews: input.showReviews !== false,
   };
+
+  if (typeof input.bioKa === 'string') {
+    result.bioKa = input.bioKa.trim().slice(0, 1500);
+  }
+  if (typeof input.bioEn === 'string') {
+    result.bioEn = input.bioEn.trim().slice(0, 1500);
+  }
+  if (input.enabledContacts && typeof input.enabledContacts === 'object') {
+    const cleanEnabled: PublicProfileEnabledContacts = {};
+    for (const key of PUBLIC_PROFILE_CONTACT_KEYS) {
+      if (typeof input.enabledContacts[key] === 'boolean') {
+        cleanEnabled[key] = input.enabledContacts[key];
+      }
+    }
+    result.enabledContacts = cleanEnabled;
+  }
+
+  return result;
 }
+
+export const PUBLIC_PROFILE_CONTACT_KEYS: readonly PublicProfileContactKey[] = [
+  'website',
+  'email',
+  'phone',
+  'whatsapp',
+  'telegram',
+  'instagram',
+  'linkedin',
+  'facebook',
+  'behance',
+  'github',
+] as const;
+
+export const PROFESSION_LABELS: Record<ProfessionKey, { ka: string; en: string }> = {
+  designer: { ka: 'დიზაინერი', en: 'Designer' },
+  developer: { ka: 'დეველოპერი', en: 'Developer' },
+  marketer: { ka: 'მარკეტერი', en: 'Marketer' },
+  photographer: { ka: 'ფოტოგრაფი', en: 'Photographer' },
+  videographer: { ka: 'ვიდეოგრაფი', en: 'Videographer' },
+  copywriter: { ka: 'კოპირაიტერი', en: 'Copywriter' },
+  consultant: { ka: 'კონსულტანტი', en: 'Consultant' },
+  tutor: { ka: 'მენტორი / რეპეტიტორი', en: 'Tutor & Mentor' },
+  craftsman: { ka: 'ოსტატი / ხელოვანი', en: 'Craftsman' },
+  business: { ka: 'ბიზნესი / სტუდია', en: 'Business / Studio' },
+  other: { ka: 'სპეციალისტი', en: 'Specialist' },
+};
+
+export const AVAILABILITY_LABELS: Record<PublicProfileAvailability, { ka: string; en: string }> = {
+  available: { ka: 'ხელმისაწვდომია', en: 'Available for work' },
+  busy: { ka: 'დაკავებულია', en: 'Limited availability' },
+  unavailable: { ka: 'მიუწვდომელია', en: 'Unavailable' },
+};
+
+export interface LocalizedBioResult {
+  text: string;
+  activeLanguage: 'ka' | 'en';
+  hasKa: boolean;
+  hasEn: boolean;
+  hasBilingualPair: boolean;
+}
+
+/**
+ * Resolves the display bio for Georgian or English with graceful fallback to legacy `bio`.
+ */
+export function resolveLocalizedPublicBio(
+  profile: Pick<PublicProfile, 'bio' | 'bioKa' | 'bioEn'>,
+  preferredLanguage: 'ka' | 'en'
+): LocalizedBioResult {
+  const bioKa = typeof profile.bioKa === 'string' ? profile.bioKa.trim() : '';
+  const bioEn = typeof profile.bioEn === 'string' ? profile.bioEn.trim() : '';
+  const fallbackBio = typeof profile.bio === 'string' ? profile.bio.trim() : '';
+
+  const hasKa = Boolean(bioKa);
+  const hasEn = Boolean(bioEn);
+  const hasBilingualPair = hasKa && hasEn && bioKa !== bioEn;
+
+  if (preferredLanguage === 'ka') {
+    if (bioKa) return { text: bioKa, activeLanguage: 'ka', hasKa, hasEn, hasBilingualPair };
+    if (fallbackBio) return { text: fallbackBio, activeLanguage: 'ka', hasKa, hasEn, hasBilingualPair };
+    if (bioEn) return { text: bioEn, activeLanguage: 'en', hasKa, hasEn, hasBilingualPair };
+    return { text: '', activeLanguage: 'ka', hasKa, hasEn, hasBilingualPair };
+  }
+
+  if (bioEn) return { text: bioEn, activeLanguage: 'en', hasKa, hasEn, hasBilingualPair };
+  if (fallbackBio) return { text: fallbackBio, activeLanguage: 'en', hasKa, hasEn, hasBilingualPair };
+  if (bioKa) return { text: bioKa, activeLanguage: 'ka', hasKa, hasEn, hasBilingualPair };
+  return { text: '', activeLanguage: 'en', hasKa, hasEn, hasBilingualPair };
+}
+
+export interface SafePublicContactLink {
+  key: PublicProfileContactKey;
+  href: string;
+  labelKa: string;
+  labelEn: string;
+  isExternal: boolean;
+}
+
+const CONTACT_CHANNEL_LABELS: Record<PublicProfileContactKey, { ka: string; en: string }> = {
+  website: { ka: 'ვებსაიტი', en: 'Website' },
+  email: { ka: 'ელ-ფოსტა', en: 'Email' },
+  phone: { ka: 'დარეკვა', en: 'Call' },
+  whatsapp: { ka: 'WhatsApp', en: 'WhatsApp' },
+  telegram: { ka: 'Telegram', en: 'Telegram' },
+  instagram: { ka: 'Instagram', en: 'Instagram' },
+  linkedin: { ka: 'LinkedIn', en: 'LinkedIn' },
+  facebook: { ka: 'Facebook', en: 'Facebook' },
+  behance: { ka: 'Behance', en: 'Behance' },
+  github: { ka: 'GitHub', en: 'GitHub' },
+};
+
+const SAFE_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+const SAFE_TELEGRAM_USERNAME_REGEX = /^[a-zA-Z0-9_]{5,32}$/;
+
+/**
+ * Returns ONLY user-enabled, non-empty, strictly validated contact links.
+ * Any channel with `enabledContacts[key] === false` is NEVER returned.
+ */
+export function getEnabledPublicContactLinks(
+  contacts?: PublicProfileContacts | null,
+  enabledContacts?: PublicProfileEnabledContacts | null
+): SafePublicContactLink[] {
+  if (!contacts || typeof contacts !== 'object') return [];
+  const links: SafePublicContactLink[] = [];
+
+  for (const key of PUBLIC_PROFILE_CONTACT_KEYS) {
+    if (enabledContacts && enabledContacts[key] === false) {
+      continue;
+    }
+
+    const raw = contacts[key];
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+
+    const labels = CONTACT_CHANNEL_LABELS[key];
+
+    if (
+      key === 'website' ||
+      key === 'instagram' ||
+      key === 'linkedin' ||
+      key === 'facebook' ||
+      key === 'behance' ||
+      key === 'github'
+    ) {
+      const safeUrl = sanitizePublicExternalUrl(trimmed, 300);
+      if (!safeUrl) continue;
+      links.push({
+        key,
+        href: safeUrl,
+        labelKa: labels.ka,
+        labelEn: labels.en,
+        isExternal: true,
+      });
+      continue;
+    }
+
+    if (key === 'email') {
+      if (trimmed.length > 120 || !SAFE_EMAIL_REGEX.test(trimmed)) continue;
+      links.push({
+        key,
+        href: `mailto:${trimmed}`,
+        labelKa: labels.ka,
+        labelEn: labels.en,
+        isExternal: false,
+      });
+      continue;
+    }
+
+    if (key === 'phone') {
+      const hasPlus = trimmed.startsWith('+');
+      const digits = trimmed.replace(/\D/g, '');
+      if (digits.length < 7 || digits.length > 16) continue;
+      links.push({
+        key,
+        href: `tel:${hasPlus ? '+' : ''}${digits}`,
+        labelKa: labels.ka,
+        labelEn: labels.en,
+        isExternal: false,
+      });
+      continue;
+    }
+
+    if (key === 'whatsapp') {
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        const safeUrl = sanitizePublicExternalUrl(trimmed, 300);
+        if (!safeUrl) continue;
+        try {
+          const parsed = new URL(safeUrl);
+          if (parsed.hostname !== 'wa.me' && !parsed.hostname.endsWith('.whatsapp.com') && parsed.hostname !== 'whatsapp.com') {
+            continue;
+          }
+          links.push({
+            key,
+            href: safeUrl,
+            labelKa: labels.ka,
+            labelEn: labels.en,
+            isExternal: true,
+          });
+        } catch {
+          continue;
+        }
+      } else {
+        const digits = trimmed.replace(/\D/g, '');
+        if (digits.length < 7 || digits.length > 15) continue;
+        links.push({
+          key,
+          href: `https://wa.me/${digits}`,
+          labelKa: labels.ka,
+          labelEn: labels.en,
+          isExternal: true,
+        });
+      }
+      continue;
+    }
+
+    if (key === 'telegram') {
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        const safeUrl = sanitizePublicExternalUrl(trimmed, 300);
+        if (!safeUrl) continue;
+        try {
+          const parsed = new URL(safeUrl);
+          if (parsed.hostname !== 't.me' && parsed.hostname !== 'telegram.me') {
+            continue;
+          }
+          links.push({
+            key,
+            href: safeUrl,
+            labelKa: labels.ka,
+            labelEn: labels.en,
+            isExternal: true,
+          });
+        } catch {
+          continue;
+        }
+      } else {
+        const username = trimmed.replace(/^@+/, '');
+        if (!SAFE_TELEGRAM_USERNAME_REGEX.test(username)) continue;
+        links.push({
+          key,
+          href: `https://t.me/${username}`,
+          labelKa: labels.ka,
+          labelEn: labels.en,
+          isExternal: true,
+        });
+      }
+    }
+  }
+
+  return links;
+}
+
+export interface PublicProfileCompleteness {
+  isComplete: boolean;
+  missingFields: ('headline' | 'bio' | 'contacts' | 'skills' | 'portfolio')[];
+}
+
+export function evaluatePublicProfileCompleteness(
+  profile: PublicProfile
+): PublicProfileCompleteness {
+  const missingFields: PublicProfileCompleteness['missingFields'] = [];
+  if (!profile.headline?.trim()) missingFields.push('headline');
+  if (!profile.bio?.trim() && !profile.bioKa?.trim() && !profile.bioEn?.trim()) {
+    missingFields.push('bio');
+  }
+  if (getEnabledPublicContactLinks(profile.contacts, profile.enabledContacts).length === 0) {
+    missingFields.push('contacts');
+  }
+  if (!Array.isArray(profile.skills) || profile.skills.length === 0) {
+    missingFields.push('skills');
+  }
+  if (!Array.isArray(profile.portfolioItems) || profile.portfolioItems.length === 0) {
+    missingFields.push('portfolio');
+  }
+
+  return {
+    isComplete: missingFields.length === 0,
+    missingFields,
+  };
+}
+

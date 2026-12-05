@@ -379,3 +379,56 @@ export function applyListingSeoMetadataToDom(params: {
   upsertMetaTag('name', 'twitter:description', truncatedDesc);
   upsertMetaTag('name', 'twitter:url', canonicalUrl);
 }
+
+export function applyPublicProfileSeoMetadataToDom(params: {
+  handle?: string | null;
+  displayName?: string | null;
+  description?: string | null;
+  isIndexable: boolean;
+  language?: 'en' | 'ka';
+  baseUrl?: string;
+}): void {
+  if (typeof document === 'undefined') return;
+  const isKa = params.language === 'ka';
+  const baseUrl = (params.baseUrl || getClientCanonicalBaseUrl()).replace(/\/+$/, '');
+
+  if (!params.isIndexable || !params.handle) {
+    const title = isKa ? 'პროფილი ვერ მოიძებნა | PROTON' : 'Profile not found | PROTON';
+    const desc = isKa
+      ? 'ეს საჯარო პროფილი არ არსებობს ან ჯერ არ არის გამოქვეყნებული.'
+      : 'This public profile does not exist or is not published yet.';
+    document.title = title;
+    upsertMetaTag('name', 'robots', 'noindex, nofollow');
+    setCanonicalLink(null);
+    upsertMetaTag('name', 'description', desc);
+    upsertMetaTag('property', 'og:title', title);
+    upsertMetaTag('property', 'og:description', desc);
+    upsertMetaTag('name', 'twitter:title', title);
+    upsertMetaTag('name', 'twitter:description', desc);
+    return;
+  }
+
+  const cleanHandle = params.handle.trim().toLowerCase();
+  const canonicalUrl = `${baseUrl}/u/${encodeURIComponent(cleanHandle)}`;
+  const title = params.displayName?.trim()
+    ? `${params.displayName.trim()} (@${cleanHandle}) | PROTON`
+    : `@${cleanHandle} | PROTON`;
+  const truncatedDesc = (
+    params.description?.trim() ||
+    (isKa
+      ? `იხილეთ @${cleanHandle}-ის საჯარო პროფესიული გვერდი PROTON-ზე.`
+      : `Explore @${cleanHandle}'s public professional profile on PROTON.`)
+  ).slice(0, 160);
+
+  document.title = title;
+  upsertMetaTag('name', 'robots', 'index, follow');
+  setCanonicalLink(canonicalUrl);
+  upsertMetaTag('name', 'description', truncatedDesc);
+  upsertMetaTag('property', 'og:title', title);
+  upsertMetaTag('property', 'og:description', truncatedDesc);
+  upsertMetaTag('property', 'og:url', canonicalUrl);
+  upsertMetaTag('name', 'twitter:title', title);
+  upsertMetaTag('name', 'twitter:description', truncatedDesc);
+  upsertMetaTag('name', 'twitter:url', canonicalUrl);
+}
+

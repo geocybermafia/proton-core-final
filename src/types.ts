@@ -643,6 +643,10 @@ export interface PublicProfileContacts {
   github?: string;
 }
 
+export type PublicProfileContactKey = keyof PublicProfileContacts;
+
+export type PublicProfileEnabledContacts = Partial<Record<PublicProfileContactKey, boolean>>;
+
 export interface PublicProfile {
   uid: string;
   handle: string;
@@ -650,12 +654,15 @@ export interface PublicProfile {
   headline: string;
   professionKey: ProfessionKey;
   bio: string;
+  bioKa?: string;
+  bioEn?: string;
   location: string;
   avatarUrl: string;
   coverUrl: string;
   skills: string[];
   portfolioItems: PortfolioItem[];
   contacts: PublicProfileContacts;
+  enabledContacts?: PublicProfileEnabledContacts;
   availability: PublicProfileAvailability;
   themePreset: PublicProfileThemePreset;
   isPublished: boolean;

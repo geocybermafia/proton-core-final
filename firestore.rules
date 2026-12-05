@@ -101,10 +101,30 @@ service cloud.firestore {
         && (!('telegram' in contacts) || (contacts.telegram is string && contacts.telegram.size() <= 100));
     }
 
+    function isValidEnabledContacts(enabled) {
+      return enabled is map
+        && enabled.keys().hasOnly([
+          'website', 'email', 'phone', 'whatsapp', 'telegram',
+          'instagram', 'linkedin', 'facebook', 'behance', 'github'
+        ])
+        && (!('website' in enabled) || enabled.website is bool)
+        && (!('email' in enabled) || enabled.email is bool)
+        && (!('phone' in enabled) || enabled.phone is bool)
+        && (!('whatsapp' in enabled) || enabled.whatsapp is bool)
+        && (!('telegram' in enabled) || enabled.telegram is bool)
+        && (!('instagram' in enabled) || enabled.instagram is bool)
+        && (!('linkedin' in enabled) || enabled.linkedin is bool)
+        && (!('facebook' in enabled) || enabled.facebook is bool)
+        && (!('behance' in enabled) || enabled.behance is bool)
+        && (!('github' in enabled) || enabled.github is bool);
+    }
+
     function isValidPublicProfileData(data, uid) {
       return data.keys().hasOnly([
-          'uid', 'handle', 'displayName', 'headline', 'professionKey', 'bio', 'location',
-          'avatarUrl', 'coverUrl', 'skills', 'portfolioItems', 'contacts',
+          'uid', 'handle', 'displayName', 'headline', 'professionKey',
+          'bio', 'bioKa', 'bioEn', 'location',
+          'avatarUrl', 'coverUrl', 'skills', 'portfolioItems',
+          'contacts', 'enabledContacts',
           'availability', 'themePreset', 'isPublished', 'showListings', 'showReviews',
           'createdAt', 'updatedAt'
         ])
@@ -117,12 +137,15 @@ service cloud.firestore {
           'copywriter', 'consultant', 'tutor', 'craftsman', 'business', 'other'
         ]
         && data.bio is string && data.bio.size() <= 1500
+        && (!('bioKa' in data) || (data.bioKa is string && data.bioKa.size() <= 1500))
+        && (!('bioEn' in data) || (data.bioEn is string && data.bioEn.size() <= 1500))
         && data.location is string && data.location.size() <= 100
         && isEmptyOrHttpUrl(data.avatarUrl, 2000)
         && isEmptyOrHttpUrl(data.coverUrl, 2000)
         && data.skills is list && data.skills.size() <= 12
         && data.portfolioItems is list && data.portfolioItems.size() <= 12
         && isValidPublicProfileContacts(data.contacts)
+        && (!('enabledContacts' in data) || isValidEnabledContacts(data.enabledContacts))
         && data.availability is string && data.availability in ['available', 'busy', 'unavailable']
         && data.themePreset is string && data.themePreset in ['minimal', 'editorial', 'dark-studio', 'emerald']
         && data.isPublished is bool
