@@ -1,5 +1,10 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import {
+  getPublicProfileSummaryByUid,
+  type PublicProfileLinkSummary,
+} from '../services/publicProfileService';
 import { 
   Search, 
   ShoppingBag, 
@@ -1434,11 +1439,57 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   }, [authLoading, user?.uid, resetListingForm]);
 
   // Trust & Reviews States
+  const navigate = useNavigate();
   const [reviews, setReviews] = useState<any[]>([]);
   const [selectedVendor, setSelectedVendor] = useState<{ id: string, name: string } | null>(null);
+  const [sellerPublicProfiles, setSellerPublicProfiles] = useState<Record<string, PublicProfileLinkSummary | null>>({});
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [reviewText, setReviewText] = useState<string>('');
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
+
+  // Lazy, deduplicated public profile lookup ONLY for currently opened listing/vendor modals
+  // (never fetched eagerly for every visible listing card).
+  useEffect(() => {
+    const targetUids = Array.from(
+      new Set(
+        [selectedListing?.sellerId, selectedVendor?.id].filter(
+          (id): id is string => typeof id === 'string' && id.trim().length > 0
+        )
+      )
+    );
+    if (targetUids.length === 0) return;
+
+    let active = true;
+    targetUids.forEach((uid) => {
+      if (Object.prototype.hasOwnProperty.call(sellerPublicProfiles, uid)) return;
+      getPublicProfileSummaryByUid(uid).then((summary) => {
+        if (!active) return;
+        setSellerPublicProfiles((prev) =>
+          Object.prototype.hasOwnProperty.call(prev, uid) ? prev : { ...prev, [uid]: summary }
+        );
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedListing?.sellerId, selectedVendor?.id, sellerPublicProfiles]);
+
+  const handleOpenPublicProfile = useCallback(
+    (handle: string) => {
+      const cleanHandle = handle.trim().toLowerCase();
+      if (!cleanHandle) return;
+      const returnTo = selectedListing?.id
+        ? `/market-hub?listingId=${encodeURIComponent(selectedListing.id)}`
+        : '/market-hub';
+      setSelectedVendor(null);
+      setSelectedListing(null);
+      navigate(`/u/${encodeURIComponent(cleanHandle)}`, {
+        state: { fromMarketHub: true, returnTo },
+      });
+    },
+    [navigate, selectedListing?.id]
+  );
 
   const vendorModalRef = useFocusTrap<HTMLDivElement>({
     isOpen: !!selectedVendor,
@@ -7858,6 +7909,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     priceMap={priceMap}
     convertPrice={convertPrice}
     sellerRating={selectedListing ? sellerRatings[selectedListing.sellerId] : undefined}
+    sellerPublicProfile={selectedListing ? (sellerPublicProfiles[selectedListing.sellerId] ?? null) : null}
+    onOpenPublicProfile={handleOpenPublicProfile}
     isInCart={Boolean(selectedListing && cart.some(item => item.id === selectedListing.id))}
     isFavorite={Boolean(selectedListing && favoritesSet.has(selectedListing.id))}
     onToggleFavorite={toggleFavorite}
@@ -7957,6 +8010,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     isCheckingEligibility={isCheckingEligibility}
     eligibilityError={eligibilityError}
     onRetryEligibility={() => setEligibilityRetryCount(c => c + 1)}
+    sellerPublicProfile={selectedVendor ? (sellerPublicProfiles[selectedVendor.id] ?? null) : null}
+    onOpenPublicProfile={handleOpenPublicProfile}
   />
 
   {/* Safe Order Cancellation Confirmation Modal */}

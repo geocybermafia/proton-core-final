@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShieldCheck, X, Star, Trash2, Loader2, Info, Clock, CheckCircle } from 'lucide-react';
+import { ShieldCheck, X, Star, Trash2, Loader2, Info, Clock, CheckCircle, ExternalLink } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { MarketTheme } from './MarketConstants';
+import type { PublicProfileLinkSummary } from '../../services/publicProfileService';
+import { sanitizePublicExternalUrl } from '../../lib/publicProfile';
 
 export interface VendorReviewItem {
   id: string;
@@ -55,6 +57,8 @@ export interface VendorReviewsModalProps {
   onChangeReviewText: (text: string) => void;
   onSubmitReview: (e: React.FormEvent) => void;
   isSubmittingReview: boolean;
+  sellerPublicProfile?: PublicProfileLinkSummary | null;
+  onOpenPublicProfile?: (handle: string) => void;
 }
 
 export const VendorReviewsModal = React.memo(function VendorReviewsModal({
@@ -82,8 +86,21 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
   reviewText,
   onChangeReviewText,
   onSubmitReview,
-  isSubmittingReview
+  isSubmittingReview,
+  sellerPublicProfile,
+  onOpenPublicProfile
 }: VendorReviewsModalProps) {
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [selectedVendor?.id, sellerPublicProfile?.avatarUrl]);
+
+  const safeAvatarUrl =
+    !avatarFailed && sellerPublicProfile?.avatarUrl
+      ? sanitizePublicExternalUrl(sellerPublicProfile.avatarUrl, 2000)
+      : '';
+
   return (
     <AnimatePresence>
       {selectedVendor && (
@@ -113,28 +130,57 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
           >
             <div className="p-6 sm:p-8 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pb-8 space-y-6 flex flex-col max-h-[90vh] overflow-y-auto scrollbar-none">
               {/* Header */}
-              <div className="flex items-center justify-between border-b border-proton-border pb-4">
-                <div className="flex items-center gap-3">
-                  <div className={cn("w-12 h-12 rounded-2xl bg-proton-bg border border-proton-border flex items-center justify-center font-black text-sm", currentTheme.accent)}>
-                    {selectedVendor.name.substring(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-black uppercase text-proton-text tracking-tight flex items-center gap-2">
-                      {selectedVendor.name}
-                      <ShieldCheck size={16} className={currentTheme.accent} />
+              <div className="flex items-center justify-between gap-3 border-b border-proton-border pb-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  {safeAvatarUrl ? (
+                    <img
+                      src={safeAvatarUrl}
+                      alt={selectedVendor.name}
+                      onError={() => setAvatarFailed(true)}
+                      className="w-12 h-12 rounded-2xl bg-proton-bg border border-proton-border object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className={cn("w-12 h-12 rounded-2xl bg-proton-bg border border-proton-border flex items-center justify-center font-black text-sm shrink-0", currentTheme.accent)}>
+                      {selectedVendor.name.substring(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-black uppercase text-proton-text tracking-tight flex items-center gap-2 truncate">
+                      <span className="truncate">{selectedVendor.name}</span>
+                      <ShieldCheck size={16} className={cn("shrink-0", currentTheme.accent)} />
                     </h3>
-                    <p className={cn("text-[10px] uppercase font-black tracking-widest opacity-70", currentTheme.muted)}>
-                      {language === 'ka' ? 'ავტორიზებული გამყიდველი' : 'Authorized Vendor'}
+                    <p className={cn("text-[10px] font-black tracking-widest opacity-70 truncate", sellerPublicProfile?.handle ? "font-mono normal-case" : "uppercase", currentTheme.muted)}>
+                      {sellerPublicProfile?.handle
+                        ? `@${sellerPublicProfile.handle}`
+                        : (language === 'ka' ? 'ავტორიზებული გამყიდველი' : 'Authorized Vendor')}
                     </p>
                   </div>
                 </div>
-                <button 
-                  onClick={onClose}
-                  className="p-2.5 bg-proton-bg border border-proton-border rounded-xl hover:bg-proton-accent/10 transition-colors text-proton-text"
-                  aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
-                >
-                  <X size={18} />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {sellerPublicProfile?.handle && onOpenPublicProfile && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPublicProfile(sellerPublicProfile.handle)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-proton-border bg-proton-bg hover:border-proton-accent/60 hover:text-proton-accent text-proton-text text-[11px] font-bold transition-colors cursor-pointer"
+                      aria-label={language === 'ka' ? 'საჯარო პროფილის გახსნა' : 'Open Public Profile'}
+                    >
+                      <span className="hidden xs:inline">
+                        {language === 'ka' ? 'საჯარო პროფილი' : 'Open Public Profile'}
+                      </span>
+                      <span className="xs:hidden">
+                        {language === 'ka' ? 'პროფილი' : 'Profile'}
+                      </span>
+                      <ExternalLink size={12} className="shrink-0" />
+                    </button>
+                  )}
+                  <button 
+                    onClick={onClose}
+                    className="p-2.5 bg-proton-bg border border-proton-border rounded-xl hover:bg-proton-accent/10 transition-colors text-proton-text"
+                    aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
               </div>
 
               {/* Score Breakdown Section */}

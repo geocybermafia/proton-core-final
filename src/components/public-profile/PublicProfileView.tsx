@@ -43,6 +43,8 @@ import {
   fetchPublicProfileListings,
   fetchPublicProfileReviews,
   getPublicProfileByHandle,
+  getPublicProfileListingCoverImage,
+  getPublicProfileReviewText,
 } from '../../services/publicProfileService';
 import { applyPublicProfileSeoMetadataToDom, getClientCanonicalBaseUrl } from '../../lib/seo';
 import { cn } from '../../lib/utils';
@@ -52,6 +54,8 @@ export interface PublicProfileViewProps {
   language: 'en' | 'ka';
   onLanguageChange?: (lang: 'en' | 'ka') => void;
   currentUid?: string | null;
+  cameFromMarket?: boolean;
+  onBackToMarket?: () => void;
   onNavigateHome: () => void;
   onOpenMarket: () => void;
   onOpenListing?: (listingId: string) => void;
@@ -139,13 +143,7 @@ function formatReviewDate(value: any, isKa: boolean): string {
 }
 
 function getListingCoverImage(listing: PublicProfileListingSummary): string {
-  if (Array.isArray(listing.images)) {
-    for (const img of listing.images) {
-      const safe = sanitizePublicExternalUrl(img, 2000);
-      if (safe) return safe;
-    }
-  }
-  return sanitizePublicExternalUrl(listing.imageUrl, 2000);
+  return getPublicProfileListingCoverImage(listing);
 }
 
 const MISSING_FIELD_LABELS = {
@@ -161,6 +159,8 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   language,
   onLanguageChange,
   currentUid,
+  cameFromMarket = false,
+  onBackToMarket,
   onNavigateHome,
   onOpenMarket,
   onOpenListing,
@@ -437,11 +437,15 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2 min-w-0">
           <button
             type="button"
-            onClick={onNavigateHome}
+            onClick={cameFromMarket ? (onBackToMarket || onOpenMarket) : onNavigateHome}
             className="inline-flex items-center gap-2 text-xs font-mono tracking-widest uppercase font-semibold text-proton-text hover:text-proton-accent transition-colors shrink-0 min-h-[36px]"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>PROTON</span>
+            <span>
+              {cameFromMarket
+                ? (isKa ? 'Market Hub' : 'Back to Market')
+                : 'PROTON'}
+            </span>
           </button>
 
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -1101,11 +1105,15 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                                 )}
                               </div>
                             </div>
-                            {review.comment && (
-                              <p className="text-sm text-proton-text/90 leading-relaxed whitespace-pre-line break-words">
-                                {review.comment}
-                              </p>
-                            )}
+                            {(() => {
+                              const reviewBody = getPublicProfileReviewText(review);
+                              if (!reviewBody) return null;
+                              return (
+                                <p className="text-sm text-proton-text/90 leading-relaxed whitespace-pre-line break-words">
+                                  {reviewBody}
+                                </p>
+                              );
+                            })()}
                           </div>
                         );
                       })}

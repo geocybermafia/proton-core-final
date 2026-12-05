@@ -3108,6 +3108,16 @@ export default function App() {
   }
 
   if (activeView === 'public-profile') {
+    const navState = (location.state as { fromMarketHub?: boolean; returnTo?: string } | null) || null;
+    const safeReturnTo =
+      navState?.returnTo &&
+      typeof navState.returnTo === 'string' &&
+      navState.returnTo.startsWith('/market-hub') &&
+      !navState.returnTo.startsWith('//')
+        ? navState.returnTo
+        : '/market-hub';
+    const cameFromMarket = Boolean(navState?.fromMarketHub);
+
     return (
       <ViewErrorBoundary viewName="PublicProfile">
         <Suspense
@@ -3122,6 +3132,8 @@ export default function App() {
             language={language}
             onLanguageChange={handleLanguageChange}
             currentUid={user?.uid ?? null}
+            cameFromMarket={cameFromMarket}
+            onBackToMarket={() => navigate(safeReturnTo)}
             onNavigateHome={() => navigate(user ? '/dashboard' : '/')}
             onOpenMarket={() => navigate('/market-hub')}
             onOpenListing={(listingId: string) =>

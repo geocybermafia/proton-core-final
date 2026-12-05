@@ -11,16 +11,25 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import type { PublicProfile } from '../types';
+import type { ProfessionKey, PublicProfile } from '../types';
 import {
   PublicHandleValidationError,
   PublicProfileWriteInput,
+  sanitizePublicExternalUrl,
   sanitizePublicProfileInput,
   validatePublicHandle,
 } from '../lib/publicProfile';
 
 export const PUBLIC_PROFILES_COLLECTION = 'public_profiles';
 export const USERNAMES_COLLECTION = 'usernames';
+
+export interface PublicProfileLinkSummary {
+  uid: string;
+  handle: string;
+  displayName: string;
+  avatarUrl: string;
+  professionKey: ProfessionKey;
+}
 
 export interface HandleAvailabilityResult {
   available: boolean;
@@ -41,6 +50,7 @@ export interface PublicProfileListingSummary {
   listingType?: string;
   status?: string;
   images?: string[];
+  image?: string;
   imageUrl?: string;
   location?: string;
   createdAt?: any;
@@ -56,8 +66,155 @@ export interface PublicProfileReviewSummary {
   listingId?: string;
   listingTitle?: string;
   rating: number;
+  text?: string;
   comment?: string;
   createdAt?: any;
+}
+
+const VALID_UID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+/**
+ * Resolves the primary safe cover image for a listing, supporting `images[]`,
+ * legacy/MarketHub single-image `image`, and `imageUrl`.
+ */
+export function getPublicProfileListingCoverImage(
+  listing: Pick<PublicProfileListingSummary, 'images' | 'image' | 'imageUrl'>
+): string {
+  if (Array.isArray(listing.images)) {
+    for (const img of listing.images) {
+      const safe = sanitizePublicExternalUrl(img, 2000);
+      if (safe) return safe;
+    }
+  }
+  const fromImage = sanitizePublicExternalUrl(listing.image, 2000);
+  if (fromImage) return fromImage;
+  return sanitizePublicExternalUrl(listing.imageUrl, 2000);
+}
+
+/**
+ * Resolves review body text supporting MarketHub's `text` field and legacy `comment`.
+ */
+export function getPublicProfileReviewText(
+  review: Pick<PublicProfileReviewSummary, 'text' | 'comment'>
+): string {
+  if (typeof review.text === 'string' && review.text.trim()) {
+    return review.text.trim();
+  }
+  if (typeof review.comment === 'string' && review.comment.trim()) {
+    return review.comment.trim();
+  }
+  return '';
+}
+
+function toPublicProfileLinkSummary(
+  uid: string,
+  data: Partial<PublicProfile> | null | undefined
+): PublicProfileLinkSummary | null {
+  if (!data || data.isPublished !== true) {
+    return null;
+  }
+  const handleCheck = typeof data.handle === 'string' ? validatePublicHandle(data.handle) : null;
+  if (!handleCheck || !handleCheck.valid) {
+    return null;
+  }
+  const displayName =
+    typeof data.displayName === 'string' && data.displayName.trim()
+      ? data.displayName.trim().slice(0, 100)
+      : handleCheck.normalized;
+
+  return {
+    uid,
+    handle: handleCheck.normalized,
+    displayName,
+    avatarUrl: sanitizePublicExternalUrl(data.avatarUrl, 2000),
+    professionKey: (data.professionKey || 'other') as ProfessionKey,
+  };
+}
+
+/**
+ * Factory creating a cached, in-flight-deduplicated `public_profiles/{uid}` summary loader.
+ * Firestore rules forbid `list` queries on `public_profiles`, so lookups are strictly single-doc `get`.
+ * `permission-denied` (expected for guests querying missing or unpublished profiles) is cached as `null`.
+ * Transient network errors are NOT cached so subsequent clicks can retry.
+ */
+export function createPublicProfileSummaryLoader(
+  fetchRawProfile: (uid: string) => Promise<Partial<PublicProfile> | null>
+) {
+  const cache = new Map<string, PublicProfileLinkSummary | null>();
+  const inFlight = new Map<string, Promise<PublicProfileLinkSummary | null>>();
+
+  const getByUid = async (rawUid: string): Promise<PublicProfileLinkSummary | null> => {
+    const uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+    if (!uid || uid === 'guest-seller' || !VALID_UID_REGEX.test(uid)) {
+      return null;
+    }
+
+    if (cache.has(uid)) {
+      return cache.get(uid) ?? null;
+    }
+
+    const existingPromise = inFlight.get(uid);
+    if (existingPromise) {
+      return existingPromise;
+    }
+
+    const promise = (async (): Promise<PublicProfileLinkSummary | null> => {
+      try {
+        const raw = await fetchRawProfile(uid);
+        const summary = toPublicProfileLinkSummary(uid, raw);
+        cache.set(uid, summary);
+        return summary;
+      } catch (err) {
+        const code = getFirestoreErrorCode(err);
+        if (code === 'permission-denied') {
+          // Expected for guests/non-owners when profile is missing (resource == null) or unpublished
+          cache.set(uid, null);
+          return null;
+        }
+        return null;
+      } finally {
+        inFlight.delete(uid);
+      }
+    })();
+
+    inFlight.set(uid, promise);
+    return promise;
+  };
+
+  return {
+    getByUid,
+    invalidate: (uid?: string) => {
+      if (uid) {
+        cache.delete(uid);
+        inFlight.delete(uid);
+      } else {
+        cache.clear();
+        inFlight.clear();
+      }
+    },
+    getCacheSize: () => cache.size,
+  };
+}
+
+const defaultSummaryLoader = createPublicProfileSummaryLoader(async (uid: string) => {
+  const snap = await getDoc(doc(db, PUBLIC_PROFILES_COLLECTION, uid));
+  if (!snap.exists()) return null;
+  return snap.data() as Partial<PublicProfile>;
+});
+
+/**
+ * Lazily reads `public_profiles/{uid}` directly (1 doc get, no list query),
+ * returning only minimal link fields for published profiles.
+ * Cached in-memory for the session and deduplicated across concurrent callers.
+ */
+export function getPublicProfileSummaryByUid(
+  uid: string
+): Promise<PublicProfileLinkSummary | null> {
+  return defaultSummaryLoader.getByUid(uid);
+}
+
+export function clearPublicProfileSummaryCache(uid?: string): void {
+  defaultSummaryLoader.invalidate(uid);
 }
 
 function getFirestoreErrorCode(err: unknown): string {
@@ -242,6 +399,7 @@ export async function saveMyPublicProfile(
     });
   });
 
+  defaultSummaryLoader.invalidate(uid);
   const saved = await getMyPublicProfile(uid);
   if (!saved) {
     return { uid, ...sanitized };
@@ -270,6 +428,7 @@ export async function deleteMyPublicProfile(uid: string): Promise<void> {
     }
     tx.delete(profileRef);
   });
+  defaultSummaryLoader.invalidate(uid);
 }
 
 /**

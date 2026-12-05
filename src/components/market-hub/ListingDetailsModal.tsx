@@ -40,6 +40,8 @@ import { trackEvent } from '../../utils/analytics';
 import { fetchSingleListingAnalytics, sendListingAnalyticsEvent } from '../../utils/marketAnalyticsClient';
 import { AchievementBadge } from './AchievementBadge';
 import { getListingPriceDisplayMode } from '../../lib/listingPricing';
+import type { PublicProfileLinkSummary } from '../../services/publicProfileService';
+import { sanitizePublicExternalUrl } from '../../lib/publicProfile';
 
 export interface ListingDetailsModalProps {
   listing: Listing | null;
@@ -53,6 +55,8 @@ export interface ListingDetailsModalProps {
   priceMap: Map<string, number>;
   convertPrice: (price: number, from: string, to: string) => number;
   sellerRating?: { avg: number; count: number };
+  sellerPublicProfile?: PublicProfileLinkSummary | null;
+  onOpenPublicProfile?: (handle: string) => void;
   isInCart: boolean;
   isFavorite: boolean;
   onToggleFavorite: (id: string, e?: React.MouseEvent) => void;
@@ -76,6 +80,8 @@ export const ListingDetailsModal = React.memo(function ListingDetailsModal({
   priceMap,
   convertPrice,
   sellerRating,
+  sellerPublicProfile,
+  onOpenPublicProfile,
   isInCart,
   isFavorite,
   onToggleFavorite,
@@ -86,6 +92,16 @@ export const ListingDetailsModal = React.memo(function ListingDetailsModal({
   onStartEdit,
   onDeleteListing
 }: ListingDetailsModalProps) {
+  const [sellerAvatarFailed, setSellerAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setSellerAvatarFailed(false);
+  }, [listing?.id, sellerPublicProfile?.avatarUrl]);
+
+  const safeSellerAvatar =
+    !sellerAvatarFailed && sellerPublicProfile?.avatarUrl
+      ? sanitizePublicExternalUrl(sellerPublicProfile.avatarUrl, 2000)
+      : '';
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
   const [isActiveImageLoaded, setIsActiveImageLoaded] = useState(false);
@@ -843,9 +859,9 @@ export const ListingDetailsModal = React.memo(function ListingDetailsModal({
                     )}
 
                     {activeDetailTab === 'seller' && (
-                      <div className="space-y-4 animate-in fade-in duration-200">
-                        {/* Seller Info & Rating */}
-                        <div className={cn('pt-1', currentTheme.border)}>
+                      <div className="space-y-3 animate-in fade-in duration-200">
+                        {/* Seller Info & Rating (opens existing VendorReviewsModal) */}
+                        <div className={cn('pt-1 space-y-2.5', currentTheme.border)}>
                           <button
                             type="button"
                             onClick={() =>
@@ -861,21 +877,39 @@ export const ListingDetailsModal = React.memo(function ListingDetailsModal({
                             )}
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <div
-                                className={cn(
-                                  'w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 border',
-                                  currentTheme.border,
-                                  currentTheme.card
-                                )}
-                              >
-                                {(sellerName || 'S').substring(0, 2).toUpperCase()}
-                              </div>
+                              {safeSellerAvatar ? (
+                                <img
+                                  src={safeSellerAvatar}
+                                  alt={sellerName}
+                                  onError={() => setSellerAvatarFailed(true)}
+                                  className={cn(
+                                    'w-10 h-10 rounded-xl object-cover shrink-0 border',
+                                    currentTheme.border,
+                                    currentTheme.card
+                                  )}
+                                />
+                              ) : (
+                                <div
+                                  className={cn(
+                                    'w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 border',
+                                    currentTheme.border,
+                                    currentTheme.card
+                                  )}
+                                >
+                                  {(sellerName || 'S').substring(0, 2).toUpperCase()}
+                                </div>
+                              )}
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span className={cn('text-sm font-bold truncate', currentTheme.text)}>
                                     {sellerName}
                                   </span>
                                 </div>
+                                {sellerPublicProfile?.handle && (
+                                  <p className={cn('text-[11px] font-mono truncate', currentTheme.muted)}>
+                                    @{sellerPublicProfile.handle}
+                                  </p>
+                                )}
                                 <div className="flex items-center gap-1.5 text-xs mt-0.5">
                                   {sellerRating && sellerRating.count > 0 ? (
                                     <>
@@ -898,9 +932,24 @@ export const ListingDetailsModal = React.memo(function ListingDetailsModal({
                             </div>
 
                             <span className={cn('text-xs font-medium shrink-0', currentTheme.muted)}>
-                              {language === 'ka' ? 'პროფილი' : 'Reviews'}
+                              {language === 'ka'
+                                ? (sellerPublicProfile?.handle ? 'შეფასებები' : 'პროფილი')
+                                : 'Reviews'}
                             </span>
                           </button>
+
+                          {sellerPublicProfile?.handle && onOpenPublicProfile && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenPublicProfile(sellerPublicProfile.handle)}
+                              className="w-full min-h-[42px] px-4 py-2.5 rounded-xl border border-proton-border bg-proton-bg hover:border-proton-accent/60 hover:text-proton-accent text-proton-text text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                            >
+                              <span>
+                                {language === 'ka' ? 'საჯარო პროფილის ნახვა' : 'View Public Profile'}
+                              </span>
+                              <ExternalLink size={13} className="shrink-0" />
+                            </button>
+                          )}
                         </div>
 
                         {/* Owner-Only Real Listing Analytics */}
