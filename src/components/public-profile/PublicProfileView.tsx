@@ -59,6 +59,9 @@ export interface PublicProfileViewProps {
   onNavigateHome: () => void;
   onOpenMarket: () => void;
   onOpenListing?: (listingId: string) => void;
+  /** Optional in-memory profile for live editor preview (reuses renderer without fetching by handle or mutating document SEO). */
+  previewProfile?: PublicProfile | null;
+  onClosePreview?: () => void;
 }
 
 type ProfileLoadState = 'loading' | 'invalid' | 'not_found' | 'error' | 'ready';
@@ -164,7 +167,10 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   onNavigateHome,
   onOpenMarket,
   onOpenListing,
+  previewProfile = null,
+  onClosePreview,
 }) => {
+  const isPreviewMode = Boolean(previewProfile);
   const isKa = language === 'ka';
   const rawHandle = useMemo(() => extractPublicHandleFromPathname(pathname), [pathname]);
   const validation = useMemo(
@@ -198,12 +204,20 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   }, [language, rawHandle]);
 
   // 1. Fetch public profile via 2-step usernames/{handle} -> public_profiles/{uid}
-  //    Never reads users/{uid}.
+  //    Never reads users/{uid}. In previewMode, render the supplied draft directly.
   useEffect(() => {
     let active = true;
     setAvatarFailed(false);
     setCoverFailed(false);
     setActivePortfolioItem(null);
+
+    if (previewProfile) {
+      setProfile(previewProfile);
+      setLoadState('ready');
+      return () => {
+        active = false;
+      };
+    }
 
     if (!rawHandle || !validation || !validation.valid) {
       setProfile(null);
@@ -234,7 +248,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     return () => {
       active = false;
     };
-  }, [rawHandle, validation, reloadNonce]);
+  }, [rawHandle, validation, reloadNonce, previewProfile]);
 
   // 2. Fetch active listings & seller reviews independently once profile loads
   useEffect(() => {
@@ -297,8 +311,9 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     };
   }, [profile]);
 
-  // 3. Dynamic SEO metadata (strictly noindex for invalid / not_found / draft)
+  // 3. Dynamic SEO metadata (strictly noindex for invalid / not_found / draft; skipped in editor preview)
   useEffect(() => {
+    if (isPreviewMode) return;
     if (loadState === 'ready' && profile) {
       const resolvedBio = resolveLocalizedPublicBio(profile, language);
       applyPublicProfileSeoMetadataToDom({
@@ -314,7 +329,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         language,
       });
     }
-  }, [loadState, profile, language]);
+  }, [loadState, profile, language, isPreviewMode]);
 
   // Close portfolio modal on Escape
   useEffect(() => {
@@ -437,14 +452,22 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2 min-w-0">
           <button
             type="button"
-            onClick={cameFromMarket ? (onBackToMarket || onOpenMarket) : onNavigateHome}
+            onClick={
+              isPreviewMode
+                ? (onClosePreview || onNavigateHome)
+                : cameFromMarket
+                  ? (onBackToMarket || onOpenMarket)
+                  : onNavigateHome
+            }
             className="inline-flex items-center gap-2 text-xs font-mono tracking-widest uppercase font-semibold text-proton-text hover:text-proton-accent transition-colors shrink-0 min-h-[36px]"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
             <span>
-              {cameFromMarket
-                ? (isKa ? 'Market Hub' : 'Back to Market')
-                : 'PROTON'}
+              {isPreviewMode
+                ? (isKa ? 'რედაქტორში დაბრუნება' : 'Back to Editor')
+                : cameFromMarket
+                  ? (isKa ? 'Market Hub' : 'Back to Market')
+                  : 'PROTON'}
             </span>
           </button>
 
@@ -482,36 +505,49 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={onOpenMarket}
-              className="hidden xs:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-proton-border bg-proton-card text-xs text-proton-muted hover:text-proton-text transition-colors shrink-0"
-            >
-              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-              <span>Market Hub</span>
-            </button>
-
-            {loadState === 'ready' && profile && (
+            {!isPreviewMode && (
               <button
                 type="button"
-                onClick={handleShare}
-                aria-label={isKa ? 'პროფილის გაზიარება' : 'Share profile'}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent text-xs font-medium transition-colors shrink-0"
+                onClick={onOpenMarket}
+                className="hidden xs:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-proton-border bg-proton-card text-xs text-proton-muted hover:text-proton-text transition-colors shrink-0"
               >
-                {shareState === 'copied' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isKa ? 'დაკოპირდა' : 'Copied'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden sm:inline">
-                      {isKa ? 'გაზიარება' : 'Share'}
-                    </span>
-                  </>
-                )}
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                <span>Market Hub</span>
               </button>
+            )}
+
+            {isPreviewMode && onClosePreview ? (
+              <button
+                type="button"
+                onClick={onClosePreview}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-proton-border bg-proton-card hover:border-proton-accent/50 text-proton-text text-xs font-medium transition-colors shrink-0"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" />
+                <span>{isKa ? 'დახურვა' : 'Close'}</span>
+              </button>
+            ) : (
+              loadState === 'ready' && profile && (
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  aria-label={isKa ? 'პროფილის გაზიარება' : 'Share profile'}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent text-xs font-medium transition-colors shrink-0"
+                >
+                  {shareState === 'copied' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isKa ? 'დაკოპირდა' : 'Copied'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">
+                        {isKa ? 'გაზიარება' : 'Share'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              )
             )}
           </div>
         </div>
@@ -615,8 +651,25 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         {/* READY: PUBLISHED PROFILE OR OWNER DRAFT PREVIEW */}
         {loadState === 'ready' && profile && (
           <article className="space-y-6 sm:space-y-8 min-w-0">
+            {/* Editor Live Preview Banner */}
+            {isPreviewMode && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-proton-accent/40 bg-proton-accent/10 text-proton-text text-xs sm:text-sm"
+              >
+                <div className="min-w-0 break-words">
+                  <span className="font-semibold text-proton-accent">
+                    {isKa ? 'წინასწარი ნახვა: ' : 'Live Preview: '}
+                  </span>
+                  {isKa
+                    ? 'ნაჩვენებია რედაქტორში შეტანილი მიმდინარე მონაცემები (შეუნახავი ცვლილებების ჩათვლით).'
+                    : 'Showing your current editor state, including any unsaved edits.'}
+                </div>
+              </div>
+            )}
+
             {/* Owner-only Unpublished / Draft Banner */}
-            {!profile.isPublished && isOwner && (
+            {!isPreviewMode && !profile.isPublished && isOwner && (
               <div
                 role="status"
                 className="flex items-start gap-3 px-4 py-3 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-200 text-xs sm:text-sm"
@@ -1155,6 +1208,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
+          data-portfolio-lightbox="true"
           aria-labelledby="portfolio-modal-title"
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-6"
           onClick={() => setActivePortfolioItem(null)}

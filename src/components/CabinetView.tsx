@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, Suspense, lazy } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { UserProfile } from '../types';
-import { User as UserIcon, Camera, Mail, Globe, Bell, Shield, Save, RefreshCw, Layers, Settings, Palette, Sun, Moon, Zap, Sparkles, Circle, Trees, Sunrise, Heart, CreditCard, Star, ExternalLink, ZapOff, Gift, TrendingUp, ShoppingBag, Package, Clock, ShieldCheck, LogIn } from 'lucide-react';
+import { User as UserIcon, Camera, Mail, Globe, Bell, Shield, Save, RefreshCw, Layers, Settings, Palette, Sun, Moon, Zap, Sparkles, Circle, Trees, Sunrise, Heart, CreditCard, Star, ExternalLink, ZapOff, Gift, TrendingUp, ShoppingBag, Package, Clock, ShieldCheck, LogIn, Briefcase } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db, auth, googleProvider, signInWithGoogleRobust } from '../firebase';
@@ -14,18 +15,36 @@ import { isProjectAssetOrder, isServiceOrder } from '../lib/listingClassificatio
 import { isCompletableDigitalAssetOrderStatus, MarketOrderRuleError } from '../lib/marketOrderRules';
 import AvatarEditorModal from './AvatarEditorModal';
 
+const PublicProfileEditor = lazy(() => import('./public-profile/PublicProfileEditor'));
+
+type CabinetTab = 'overview' | 'public-profile';
+
 interface CabinetViewProps {
   profile: UserProfile | null;
   onUpdateProfile?: (updates: Partial<UserProfile>) => void;
 }
 
 export default function CabinetView({ profile, onUpdateProfile }: CabinetViewProps) {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { sellerListings, sellerOrders, loading, updateOrderStatus } = useSeller();
   const { revenueByCurrency: currencyRevenueMap, completedOrderCount } = useSellerStats();
+  const [activeTab, setActiveTab] = useState<CabinetTab>('overview');
+  const [isPublicProfileDirty, setIsPublicProfileDirty] = useState(false);
+  const [pendingTabSwitch, setPendingTabSwitch] = useState<CabinetTab | null>(null);
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [orderActionError, setOrderActionError] = useState<string | null>(null);
+
+  const handleSelectTab = (nextTab: CabinetTab) => {
+    if (nextTab === activeTab) return;
+    if (activeTab === 'public-profile' && isPublicProfileDirty) {
+      setPendingTabSwitch(nextTab);
+      return;
+    }
+    setPendingTabSwitch(null);
+    setActiveTab(nextTab);
+  };
 
   if (!profile) return null;
   const rawLang = profile.language?.toLowerCase() || 'ka';
@@ -176,6 +195,133 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
          </div>
       </section>
 
+      {/* CABINET SECTION NAVIGATION */}
+      <div className="flex flex-col gap-3">
+        <div
+          role="tablist"
+          aria-label={lang === 'ka' ? 'კაბინეტის სექციები' : 'Cabinet sections'}
+          className="inline-flex items-center gap-1 p-1 rounded-xl border border-proton-border bg-proton-card w-fit max-w-full overflow-x-auto"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'overview'}
+            onClick={() => handleSelectTab('overview')}
+            className={cn(
+              'inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap min-h-[38px] cursor-pointer',
+              activeTab === 'overview'
+                ? 'bg-proton-accent text-proton-on-accent'
+                : 'text-proton-muted hover:text-proton-text'
+            )}
+          >
+            <ShoppingBag size={14} />
+            <span>{lang === 'ka' ? 'მიმოხილვა' : 'Overview'}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'public-profile'}
+            onClick={() => handleSelectTab('public-profile')}
+            className={cn(
+              'inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap min-h-[38px] cursor-pointer',
+              activeTab === 'public-profile'
+                ? 'bg-proton-accent text-proton-on-accent'
+                : 'text-proton-muted hover:text-proton-text'
+            )}
+          >
+            <Briefcase size={14} />
+            <span>
+              {lang === 'ka' ? 'ჩემი პროფესიული პროფილი' : 'My Professional Profile'}
+            </span>
+          </button>
+        </div>
+
+        {pendingTabSwitch && (
+          <div
+            role="alertdialog"
+            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-proton-text"
+          >
+            <span>
+              {lang === 'ka'
+                ? 'პროფესიულ პროფილში გაქვთ შეუნახავი ცვლილებები. მაინც გსურთ გასვლა?'
+                : 'You have unsaved changes in your professional profile. Leave anyway?'}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingTabSwitch;
+                  setPendingTabSwitch(null);
+                  setIsPublicProfileDirty(false);
+                  setActiveTab(target);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-500 text-black font-semibold hover:brightness-110 cursor-pointer"
+              >
+                {lang === 'ka' ? 'გასვლა' : 'Leave'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingTabSwitch(null)}
+                className="px-3 py-1.5 rounded-lg border border-proton-border bg-proton-bg text-proton-text hover:border-proton-accent/50 cursor-pointer"
+              >
+                {lang === 'ka' ? 'დარჩენა' : 'Stay'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {activeTab === 'public-profile' ? (
+        user ? (
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-proton-border bg-proton-card p-10 flex items-center justify-center gap-2 text-xs text-proton-muted">
+                <RefreshCw size={15} className="animate-spin text-proton-accent" />
+                <span>{lang === 'ka' ? 'რედაქტორი იტვირთება...' : 'Loading editor...'}</span>
+              </div>
+            }
+          >
+            <PublicProfileEditor
+              uid={user.uid}
+              language={lang}
+              defaultDisplayName={profile.name || user.displayName || ''}
+              accountAvatarUrl={
+                profile.avatar && profile.avatar.startsWith('http')
+                  ? profile.avatar
+                  : user.photoURL && user.photoURL.startsWith('http')
+                    ? user.photoURL
+                    : undefined
+              }
+              onDirtyChange={setIsPublicProfileDirty}
+              onOpenPublicRoute={(handle) => navigate(`/u/${handle}`)}
+              onOpenMarket={() => navigate('/market-hub')}
+            />
+          </Suspense>
+        ) : (
+          <section className="rounded-2xl border border-proton-border bg-proton-card p-8 text-center space-y-4">
+            <Briefcase size={28} className="mx-auto text-proton-accent" />
+            <h3 className="text-base font-semibold text-proton-text">
+              {lang === 'ka'
+                ? 'საჯარო პროფესიული პროფილის შესაქმნელად გაიარეთ ავტორიზაცია'
+                : 'Sign in to create your public professional profile'}
+            </h3>
+            <p className="text-xs text-proton-muted max-w-md mx-auto leading-relaxed">
+              {lang === 'ka'
+                ? 'შექმენით საკუთარი /u/username გვერდი პორტფოლიოთი, უნარებით და საკონტაქტო არხებით.'
+                : 'Build your own /u/username page with portfolio, skills, and contact links.'}
+            </p>
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <LogIn size={15} />
+              <span>{lang === 'ka' ? 'Google-ით შესვლა' : 'Sign In with Google'}</span>
+            </button>
+          </section>
+        )
+      ) : (
+      <>
       {/* 2. MAIN ASYMMETRIC GRID: ANALYTICS (2 COLS) + SIDEBAR (1 COL) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         
@@ -518,6 +664,8 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
           )}
         </div>
       </div>
+      </>
+      )}
 
       <AvatarEditorModal
          isOpen={isAvatarModalOpen}

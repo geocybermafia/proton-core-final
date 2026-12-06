@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   getPublicProfileSummaryByUid,
+  subscribePublicProfileSummaryInvalidation,
   type PublicProfileLinkSummary,
 } from '../services/publicProfileService';
 import { 
@@ -1447,8 +1448,22 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   const [reviewText, setReviewText] = useState<string>('');
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
 
+  // Keep persistent MarketHub's seller profile state in sync when a profile is edited/published/renamed/deleted in Cabinet
+  useEffect(() => {
+    return subscribePublicProfileSummaryInvalidation((invalidatedUid) => {
+      setSellerPublicProfiles((prev) => {
+        if (!invalidatedUid) return {};
+        if (!Object.prototype.hasOwnProperty.call(prev, invalidatedUid)) return prev;
+        const next = { ...prev };
+        delete next[invalidatedUid];
+        return next;
+      });
+    });
+  }, []);
+
   // Lazy, deduplicated public profile lookup ONLY for currently opened listing/vendor modals
   // (never fetched eagerly for every visible listing card).
+  // Service layer caches valid profiles and permission-denied while allowing transient errors to retry.
   useEffect(() => {
     const targetUids = Array.from(
       new Set(
@@ -1461,19 +1476,30 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
     let active = true;
     targetUids.forEach((uid) => {
-      if (Object.prototype.hasOwnProperty.call(sellerPublicProfiles, uid)) return;
       getPublicProfileSummaryByUid(uid).then((summary) => {
         if (!active) return;
-        setSellerPublicProfiles((prev) =>
-          Object.prototype.hasOwnProperty.call(prev, uid) ? prev : { ...prev, [uid]: summary }
-        );
+        setSellerPublicProfiles((prev) => {
+          const existing = prev[uid];
+          if (
+            existing === summary ||
+            (existing &&
+              summary &&
+              existing.handle === summary.handle &&
+              existing.avatarUrl === summary.avatarUrl &&
+              existing.displayName === summary.displayName &&
+              existing.professionKey === summary.professionKey)
+          ) {
+            return prev;
+          }
+          return { ...prev, [uid]: summary };
+        });
       });
     });
 
     return () => {
       active = false;
     };
-  }, [selectedListing?.sellerId, selectedVendor?.id, sellerPublicProfiles]);
+  }, [selectedListing?.sellerId, selectedVendor?.id]);
 
   const handleOpenPublicProfile = useCallback(
     (handle: string) => {

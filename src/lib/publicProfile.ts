@@ -518,6 +518,7 @@ export function getEnabledPublicContactLinks(
     }
 
     if (key === 'phone') {
+      if (trimmed.length > 40) continue;
       const hasPlus = trimmed.startsWith('+');
       const digits = trimmed.replace(/\D/g, '');
       if (digits.length < 7 || digits.length > 16) continue;
@@ -532,8 +533,9 @@ export function getEnabledPublicContactLinks(
     }
 
     if (key === 'whatsapp') {
+      if (trimmed.length > 40) continue;
       if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-        const safeUrl = sanitizePublicExternalUrl(trimmed, 300);
+        const safeUrl = sanitizePublicExternalUrl(trimmed, 40);
         if (!safeUrl) continue;
         try {
           const parsed = new URL(safeUrl);
@@ -565,8 +567,9 @@ export function getEnabledPublicContactLinks(
     }
 
     if (key === 'telegram') {
+      if (trimmed.length > 100) continue;
       if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-        const safeUrl = sanitizePublicExternalUrl(trimmed, 300);
+        const safeUrl = sanitizePublicExternalUrl(trimmed, 100);
         if (!safeUrl) continue;
         try {
           const parsed = new URL(safeUrl);
@@ -628,4 +631,448 @@ export function evaluatePublicProfileCompleteness(
     missingFields,
   };
 }
+
+export const THEME_PRESET_LABELS: Record<
+  PublicProfileThemePreset,
+  { ka: string; en: string; descKa: string; descEn: string }
+> = {
+  minimal: {
+    ka: 'მინიმალური',
+    en: 'Minimal',
+    descKa: 'სუფთა PROTON აქცენტი',
+    descEn: 'Clean PROTON accent',
+  },
+  editorial: {
+    ka: 'რედაქციული',
+    en: 'Editorial',
+    descKa: 'რბილი მეორადი ტონი',
+    descEn: 'Soft secondary tone',
+  },
+  'dark-studio': {
+    ka: 'მუქი სტუდია',
+    en: 'Dark Studio',
+    descKa: 'ნეიტრალური გრაფიტი',
+    descEn: 'Neutral graphite',
+  },
+  emerald: {
+    ka: 'ზურმუხტი',
+    en: 'Emerald',
+    descKa: 'მწვანე პროფესიული ტონი',
+    descEn: 'Fresh emerald tone',
+  },
+};
+
+export interface PublicContactChannelMeta {
+  key: PublicProfileContactKey;
+  labelKa: string;
+  labelEn: string;
+  placeholderKa: string;
+  placeholderEn: string;
+  kind: 'url' | 'email' | 'phone' | 'whatsapp' | 'telegram';
+  maxLength: number;
+}
+
+export const PUBLIC_CONTACT_CHANNEL_META: readonly PublicContactChannelMeta[] = [
+  {
+    key: 'website',
+    labelKa: 'ვებსაიტი',
+    labelEn: 'Website',
+    placeholderKa: 'https://example.com',
+    placeholderEn: 'https://example.com',
+    kind: 'url',
+    maxLength: 300,
+  },
+  {
+    key: 'email',
+    labelKa: 'საჯარო ელ-ფოსტა',
+    labelEn: 'Public Email',
+    placeholderKa: 'hello@example.com',
+    placeholderEn: 'hello@example.com',
+    kind: 'email',
+    maxLength: 120,
+  },
+  {
+    key: 'phone',
+    labelKa: 'ტელეფონი',
+    labelEn: 'Phone',
+    placeholderKa: '+995 555 00 00 00',
+    placeholderEn: '+995 555 00 00 00',
+    kind: 'phone',
+    maxLength: 40,
+  },
+  {
+    key: 'whatsapp',
+    labelKa: 'WhatsApp',
+    labelEn: 'WhatsApp',
+    placeholderKa: '+995555000000 ან https://wa.me/...',
+    placeholderEn: '+995555000000 or https://wa.me/...',
+    kind: 'whatsapp',
+    maxLength: 40,
+  },
+  {
+    key: 'telegram',
+    labelKa: 'Telegram',
+    labelEn: 'Telegram',
+    placeholderKa: '@username ან https://t.me/username',
+    placeholderEn: '@username or https://t.me/username',
+    kind: 'telegram',
+    maxLength: 100,
+  },
+  {
+    key: 'instagram',
+    labelKa: 'Instagram',
+    labelEn: 'Instagram',
+    placeholderKa: 'https://instagram.com/username',
+    placeholderEn: 'https://instagram.com/username',
+    kind: 'url',
+    maxLength: 300,
+  },
+  {
+    key: 'linkedin',
+    labelKa: 'LinkedIn',
+    labelEn: 'LinkedIn',
+    placeholderKa: 'https://linkedin.com/in/username',
+    placeholderEn: 'https://linkedin.com/in/username',
+    kind: 'url',
+    maxLength: 300,
+  },
+  {
+    key: 'facebook',
+    labelKa: 'Facebook',
+    labelEn: 'Facebook',
+    placeholderKa: 'https://facebook.com/username',
+    placeholderEn: 'https://facebook.com/username',
+    kind: 'url',
+    maxLength: 300,
+  },
+  {
+    key: 'behance',
+    labelKa: 'Behance',
+    labelEn: 'Behance',
+    placeholderKa: 'https://behance.net/username',
+    placeholderEn: 'https://behance.net/username',
+    kind: 'url',
+    maxLength: 300,
+  },
+  {
+    key: 'github',
+    labelKa: 'GitHub',
+    labelEn: 'GitHub',
+    placeholderKa: 'https://github.com/username',
+    placeholderEn: 'https://github.com/username',
+    kind: 'url',
+    maxLength: 300,
+  },
+] as const;
+
+export function getHandleValidationMessage(
+  reason: PublicHandleValidationError | 'taken' | 'owned_by_self' | undefined,
+  lang: 'ka' | 'en'
+): string {
+  const isKa = lang === 'ka';
+  switch (reason) {
+    case 'empty':
+      return isKa ? 'მიუთითეთ საჯარო username.' : 'Enter a public username.';
+    case 'too_short':
+      return isKa
+        ? 'username უნდა შეიცავდეს მინიმუმ 3 სიმბოლოს.'
+        : 'Username must be at least 3 characters.';
+    case 'too_long':
+      return isKa
+        ? 'username არ უნდა აღემატებოდეს 30 სიმბოლოს.'
+        : 'Username must be 30 characters or fewer.';
+    case 'dot_not_allowed':
+      return isKa
+        ? 'წერტილი (.) აკრძალულია. გამოიყენეთ a-z, 0-9, _ ან -.'
+        : 'Dots (.) are not allowed. Use a-z, 0-9, _ or -.';
+    case 'invalid_chars':
+      return isKa
+        ? 'დაშვებულია მხოლოდ ლათინური ასოები (a-z), ციფრები (0-9), _ და -.'
+        : 'Only lowercase letters (a-z), numbers (0-9), _ and - are allowed.';
+    case 'reserved':
+      return isKa
+        ? 'ეს სახელი რეზერვირებულია სისტემის მიერ.'
+        : 'This username is reserved by the system.';
+    case 'taken':
+      return isKa ? 'ეს username უკვე დაკავებულია.' : 'This username is already taken.';
+    case 'owned_by_self':
+      return isKa ? 'ეს თქვენი მიმდინარე username-ია.' : 'This is your current username.';
+    default:
+      return '';
+  }
+}
+
+/**
+ * Creates a clean empty draft profile.
+ * Intentionally NEVER copies private email/phone from `users/{uid}`.
+ */
+export function createEmptyPublicProfileDraft(defaultDisplayName = ''): PublicProfileWriteInput {
+  const enabledContacts: PublicProfileEnabledContacts = {};
+  for (const key of PUBLIC_PROFILE_CONTACT_KEYS) {
+    enabledContacts[key] = false;
+  }
+
+  return {
+    handle: '',
+    displayName: defaultDisplayName.trim().slice(0, 100),
+    headline: '',
+    professionKey: 'other',
+    bio: '',
+    bioKa: '',
+    bioEn: '',
+    location: '',
+    avatarUrl: '',
+    coverUrl: '',
+    skills: [],
+    portfolioItems: [],
+    contacts: {},
+    enabledContacts,
+    availability: 'available',
+    themePreset: 'minimal',
+    isPublished: false,
+    showListings: true,
+    showReviews: true,
+  };
+}
+
+/**
+ * Hydrates an existing saved `PublicProfile` into editor form state without losing KA/EN text.
+ */
+export function profileToPublicProfileDraft(profile: PublicProfile): PublicProfileWriteInput {
+  const enabledContacts: PublicProfileEnabledContacts = {};
+  for (const key of PUBLIC_PROFILE_CONTACT_KEYS) {
+    if (profile.enabledContacts && typeof profile.enabledContacts[key] === 'boolean') {
+      enabledContacts[key] = profile.enabledContacts[key];
+    } else {
+      const hasValue = typeof profile.contacts?.[key] === 'string' && Boolean(profile.contacts[key]?.trim());
+      enabledContacts[key] = hasValue;
+    }
+  }
+
+  const rawBioKa = typeof profile.bioKa === 'string' ? profile.bioKa : '';
+  const rawBioEn = typeof profile.bioEn === 'string' ? profile.bioEn : '';
+  const rawBio = typeof profile.bio === 'string' ? profile.bio : '';
+
+  return {
+    handle: profile.handle || '',
+    displayName: profile.displayName || '',
+    headline: profile.headline || '',
+    professionKey: PROFESSION_KEYS.includes(profile.professionKey) ? profile.professionKey : 'other',
+    bio: rawBio,
+    bioKa: rawBioKa || (!rawBioEn ? rawBio : ''),
+    bioEn: rawBioEn,
+    location: profile.location || '',
+    avatarUrl: profile.avatarUrl || '',
+    coverUrl: profile.coverUrl || '',
+    skills: Array.isArray(profile.skills) ? [...profile.skills] : [],
+    portfolioItems: Array.isArray(profile.portfolioItems)
+      ? profile.portfolioItems.map((item) => ({ ...item }))
+      : [],
+    contacts: profile.contacts ? { ...profile.contacts } : {},
+    enabledContacts,
+    availability: PUBLIC_PROFILE_AVAILABILITIES.includes(profile.availability)
+      ? profile.availability
+      : 'available',
+    themePreset: PUBLIC_PROFILE_THEMES.includes(profile.themePreset)
+      ? profile.themePreset
+      : 'minimal',
+    isPublished: Boolean(profile.isPublished),
+    showListings: profile.showListings !== false,
+    showReviews: profile.showReviews !== false,
+  };
+}
+
+/**
+ * Validates a single contact value using the exact same rules as `getEnabledPublicContactLinks`.
+ */
+export function validatePublicProfileContactValue(
+  key: PublicProfileContactKey,
+  rawValue: string
+): boolean {
+  const trimmed = typeof rawValue === 'string' ? rawValue.trim() : '';
+  if (!trimmed) return false;
+  const links = getEnabledPublicContactLinks({ [key]: trimmed }, { [key]: true });
+  return links.length === 1;
+}
+
+export interface PublicProfileDraftErrors {
+  handle?: PublicHandleValidationError;
+  displayName?: 'required' | 'too_long';
+  headline?: 'too_long';
+  bioKa?: 'too_long';
+  bioEn?: 'too_long';
+  location?: 'too_long';
+  avatarUrl?: 'invalid_url';
+  coverUrl?: 'invalid_url';
+  skills?: 'too_many';
+  portfolioItems?: 'too_many' | 'invalid_items';
+  portfolioItemErrors?: Record<
+    string,
+    { title?: 'required'; imageUrl?: 'invalid_url'; externalUrl?: 'invalid_url' }
+  >;
+  contacts?: Partial<Record<PublicProfileContactKey, 'required_when_enabled' | 'invalid_format'>>;
+}
+
+export function validatePublicProfileDraft(draft: PublicProfileWriteInput): {
+  valid: boolean;
+  errors: PublicProfileDraftErrors;
+} {
+  const errors: PublicProfileDraftErrors = {};
+
+  const handleCheck = validatePublicHandle(draft.handle);
+  if (!handleCheck.valid) {
+    errors.handle = handleCheck.error;
+  }
+
+  const displayName = (draft.displayName || '').trim();
+  if (!displayName) {
+    errors.displayName = 'required';
+  } else if (displayName.length > 100) {
+    errors.displayName = 'too_long';
+  }
+
+  if ((draft.headline || '').trim().length > 140) {
+    errors.headline = 'too_long';
+  }
+  if ((draft.bioKa || '').trim().length > 1500) {
+    errors.bioKa = 'too_long';
+  }
+  if ((draft.bioEn || '').trim().length > 1500) {
+    errors.bioEn = 'too_long';
+  }
+  if ((draft.location || '').trim().length > 100) {
+    errors.location = 'too_long';
+  }
+
+  if (draft.avatarUrl && draft.avatarUrl.trim() && !sanitizePublicExternalUrl(draft.avatarUrl, 2000)) {
+    errors.avatarUrl = 'invalid_url';
+  }
+  if (draft.coverUrl && draft.coverUrl.trim() && !sanitizePublicExternalUrl(draft.coverUrl, 2000)) {
+    errors.coverUrl = 'invalid_url';
+  }
+
+  if (Array.isArray(draft.skills) && draft.skills.length > MAX_PUBLIC_SKILLS) {
+    errors.skills = 'too_many';
+  }
+
+  if (Array.isArray(draft.portfolioItems)) {
+    if (draft.portfolioItems.length > MAX_PORTFOLIO_ITEMS) {
+      errors.portfolioItems = 'too_many';
+    }
+    const itemErrors: NonNullable<PublicProfileDraftErrors['portfolioItemErrors']> = {};
+    for (const item of draft.portfolioItems) {
+      const entryErr: { title?: 'required'; imageUrl?: 'invalid_url'; externalUrl?: 'invalid_url' } = {};
+      if (!item.title || !item.title.trim()) {
+        entryErr.title = 'required';
+      }
+      if (item.imageUrl && item.imageUrl.trim() && !sanitizePublicExternalUrl(item.imageUrl, 2000)) {
+        entryErr.imageUrl = 'invalid_url';
+      }
+      if (item.externalUrl && item.externalUrl.trim() && !sanitizePublicExternalUrl(item.externalUrl, 500)) {
+        entryErr.externalUrl = 'invalid_url';
+      }
+      if (Object.keys(entryErr).length > 0) {
+        itemErrors[item.id] = entryErr;
+      }
+    }
+    if (Object.keys(itemErrors).length > 0) {
+      errors.portfolioItems = errors.portfolioItems || 'invalid_items';
+      errors.portfolioItemErrors = itemErrors;
+    }
+  }
+
+  const contactErrors: NonNullable<PublicProfileDraftErrors['contacts']> = {};
+  for (const key of PUBLIC_PROFILE_CONTACT_KEYS) {
+    const isEnabled = Boolean(draft.enabledContacts?.[key]);
+    const rawVal = typeof draft.contacts?.[key] === 'string' ? draft.contacts[key]!.trim() : '';
+    if (isEnabled && !rawVal) {
+      contactErrors[key] = 'required_when_enabled';
+    } else if (rawVal && !validatePublicProfileContactValue(key, rawVal)) {
+      contactErrors[key] = 'invalid_format';
+    }
+  }
+  if (Object.keys(contactErrors).length > 0) {
+    errors.contacts = contactErrors;
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+/**
+ * Builds a sanitized Firestore write payload strictly limited to allowlisted `public_profiles` fields.
+ * Preserves `bioKa` and `bioEn` independently while keeping legacy fallback `bio` populated.
+ */
+export function buildPublicProfileWritePayload(
+  draft: PublicProfileWriteInput,
+  overrides?: { isPublished?: boolean }
+): PublicProfileWriteInput {
+  const bioKa = (draft.bioKa || '').trim().slice(0, 1500);
+  const bioEn = (draft.bioEn || '').trim().slice(0, 1500);
+  const fallbackBio = bioKa || bioEn || (draft.bio || '').trim().slice(0, 1500);
+
+  return sanitizePublicProfileInput({
+    ...draft,
+    bio: fallbackBio,
+    bioKa,
+    bioEn,
+    isPublished: overrides?.isPublished !== undefined ? overrides.isPublished : Boolean(draft.isPublished),
+  });
+}
+
+export function addSkillToList(
+  skills: string[],
+  rawSkill: string
+): { ok: true; skills: string[] } | { ok: false; reason: 'empty' | 'duplicate' | 'limit' } {
+  const clean = rawSkill.trim().slice(0, 40);
+  if (!clean) return { ok: false, reason: 'empty' };
+  if (skills.length >= MAX_PUBLIC_SKILLS) return { ok: false, reason: 'limit' };
+  const lower = clean.toLowerCase();
+  if (skills.some((s) => s.trim().toLowerCase() === lower)) {
+    return { ok: false, reason: 'duplicate' };
+  }
+  return { ok: true, skills: [...skills, clean] };
+}
+
+export function updateSkillInList(
+  skills: string[],
+  index: number,
+  rawSkill: string
+): { ok: true; skills: string[] } | { ok: false; reason: 'empty' | 'duplicate' | 'out_of_bounds' } {
+  if (index < 0 || index >= skills.length) {
+    return { ok: false, reason: 'out_of_bounds' };
+  }
+  const clean = rawSkill.trim().slice(0, 40);
+  if (!clean) return { ok: false, reason: 'empty' };
+  const lower = clean.toLowerCase();
+  if (skills.some((s, i) => i !== index && s.trim().toLowerCase() === lower)) {
+    return { ok: false, reason: 'duplicate' };
+  }
+  const next = [...skills];
+  next[index] = clean;
+  return { ok: true, skills: next };
+}
+
+export function reorderPortfolioItems(
+  items: PortfolioItem[],
+  fromIndex: number,
+  toIndex: number
+): PortfolioItem[] {
+  if (
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length ||
+    fromIndex === toIndex
+  ) {
+    return items;
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
 

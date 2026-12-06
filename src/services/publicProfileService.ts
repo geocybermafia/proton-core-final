@@ -213,8 +213,30 @@ export function getPublicProfileSummaryByUid(
   return defaultSummaryLoader.getByUid(uid);
 }
 
+const summaryInvalidationListeners = new Set<(uid?: string) => void>();
+
+function notifySummaryInvalidation(uid?: string): void {
+  for (const listener of summaryInvalidationListeners) {
+    try {
+      listener(uid);
+    } catch {
+      // Listener errors should never break cache invalidation
+    }
+  }
+}
+
+export function subscribePublicProfileSummaryInvalidation(
+  listener: (uid?: string) => void
+): () => void {
+  summaryInvalidationListeners.add(listener);
+  return () => {
+    summaryInvalidationListeners.delete(listener);
+  };
+}
+
 export function clearPublicProfileSummaryCache(uid?: string): void {
   defaultSummaryLoader.invalidate(uid);
+  notifySummaryInvalidation(uid);
 }
 
 function getFirestoreErrorCode(err: unknown): string {
@@ -399,7 +421,7 @@ export async function saveMyPublicProfile(
     });
   });
 
-  defaultSummaryLoader.invalidate(uid);
+  clearPublicProfileSummaryCache(uid);
   const saved = await getMyPublicProfile(uid);
   if (!saved) {
     return { uid, ...sanitized };
@@ -428,7 +450,7 @@ export async function deleteMyPublicProfile(uid: string): Promise<void> {
     }
     tx.delete(profileRef);
   });
-  defaultSummaryLoader.invalidate(uid);
+  clearPublicProfileSummaryCache(uid);
 }
 
 /**

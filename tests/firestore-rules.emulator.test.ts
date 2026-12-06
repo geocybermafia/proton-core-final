@@ -1,0 +1,974 @@
+/**
+ * Milestone 5 — Real Firebase Firestore Security Rules Emulator Tests
+ *
+ * Targets the exact application projectId and named firestoreDatabaseId
+ * against the real local Firestore Emulator loading `firestore.rules`.
+ *
+ * Run via:
+ *   firebase emulators:exec --only firestore --project proton-core-ai "npx tsx --test tests/firestore-rules.emulator.test.ts"
+ *
+ * Strictly local — NEVER connects to Production Firestore.
+ */
+
+import test, { after, before, beforeEach, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
+import {
+  collection,
+  connectFirestoreEmulator,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  initializeFirestore,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+  type Firestore,
+} from 'firebase/firestore';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+const appletConfig = JSON.parse(
+  fs.readFileSync(path.join(ROOT_DIR, 'firebase-applet-config.json'), 'utf8')
+) as { projectId: string; firestoreDatabaseId: string };
+
+const PROJECT_ID = appletConfig.projectId;
+const DATABASE_ID = appletConfig.firestoreDatabaseId;
+const RULES_SOURCE = fs.readFileSync(path.join(ROOT_DIR, 'firestore.rules'), 'utf8');
+
+const EMULATOR_HOST_RAW = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+const [EMULATOR_HOST, EMULATOR_PORT_STR] = EMULATOR_HOST_RAW.split(':');
+const EMULATOR_PORT = Number(EMULATOR_PORT_STR || '8080');
+const EMULATOR_BASE_URL = `http://${EMULATOR_HOST}:${EMULATOR_PORT}`;
+
+const ALICE_UID = 'user_alice_001';
+const BOB_UID = 'user_bob_002';
+const CHARLIE_UID = 'user_charlie_003';
+
+const createdApps: FirebaseApp[] = [];
+
+function createClientFirestore(appName: string, uid?: string): Firestore {
+  const app = initializeApp(
+    {
+      projectId: PROJECT_ID,
+      apiKey: 'demo-emulator-api-key',
+    },
+    appName
+  );
+  createdApps.push(app);
+  const db = initializeFirestore(
+    app,
+    { experimentalForceLongPolling: true },
+    DATABASE_ID
+  );
+  if (uid) {
+    connectFirestoreEmulator(db, EMULATOR_HOST, EMULATOR_PORT, {
+      mockUserToken: {
+        user_id: uid,
+        sub: uid,
+        email: `${uid}@example.test`,
+        email_verified: true,
+      },
+    });
+  } else {
+    connectFirestoreEmulator(db, EMULATOR_HOST, EMULATOR_PORT);
+  }
+  return db;
+}
+
+async function clearNamedDatabase(): Promise<void> {
+  const url = `${EMULATOR_BASE_URL}/emulator/v1/projects/${encodeURIComponent(
+    PROJECT_ID
+  )}/databases/${encodeURIComponent(DATABASE_ID)}/documents`;
+  const resp = await fetch(url, { method: 'DELETE' });
+  if (!resp.ok) {
+    const body = await resp.text();
+    throw new Error(`Failed to clear emulator DB (${resp.status}): ${body}`);
+  }
+}
+
+async function seedDocumentBypassingRules(
+  collectionPath: string,
+  docId: string,
+  fields: Record<string, unknown>
+): Promise<void> {
+  const url = `${EMULATOR_BASE_URL}/v1/projects/${encodeURIComponent(
+    PROJECT_ID
+  )}/databases/${encodeURIComponent(DATABASE_ID)}/documents/${collectionPath}/${encodeURIComponent(
+    docId
+  )}`;
+  const toFirestoreValue = (v: unknown): Record<string, unknown> => {
+    if (v === null) return { nullValue: null };
+    if (typeof v === 'boolean') return { booleanValue: v };
+    if (typeof v === 'number') {
+      return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+    }
+    if (typeof v === 'string') return { stringValue: v };
+    if (v instanceof Date) return { timestampValue: v.toISOString() };
+    if (Array.isArray(v)) {
+      return { arrayValue: { values: v.map(toFirestoreValue) } };
+    }
+    if (typeof v === 'object') {
+      const mapFields: Record<string, unknown> = {};
+      for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+        mapFields[k] = toFirestoreValue(val);
+      }
+      return { mapValue: { fields: mapFields } };
+    }
+    throw new Error(`Unsupported seed value type: ${typeof v}`);
+  };
+
+  const firestoreFields: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(fields)) {
+    firestoreFields[k] = toFirestoreValue(val);
+  }
+
+  const resp = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer owner',
+    },
+    body: JSON.stringify({ fields: firestoreFields }),
+  });
+  if (!resp.ok) {
+    const body = await resp.text();
+    throw new Error(`Failed to seed ${collectionPath}/${docId} (${resp.status}): ${body}`);
+  }
+}
+
+async function loadRulesIntoNamedDatabase(): Promise<void> {
+  // Verify emulator is reachable and explicitly push real `firestore.rules` to the named database.
+  const url = `${EMULATOR_BASE_URL}/emulator/v1/projects/${encodeURIComponent(
+    PROJECT_ID
+  )}/databases/${encodeURIComponent(DATABASE_ID)}:securityRules`;
+  const resp = await fetch(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      rules: {
+        files: [{ name: 'firestore.rules', content: RULES_SOURCE }],
+      },
+    }),
+  });
+  if (!resp.ok) {
+    // Some emulator versions load rules directly from firebase.json (multi-DB) and expose release on project level.
+    // Check that it's not a rules compilation error.
+    const body = await resp.text();
+    if (resp.status !== 404) {
+      throw new Error(`Failed to load firestore.rules (${resp.status}): ${body}`);
+    }
+  }
+}
+
+function buildValidProfilePayload(
+  uid: string,
+  handle: string,
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    uid,
+    handle,
+    displayName: 'Alice Designer',
+    headline: 'Brand & UI/UX Designer',
+    professionKey: 'designer',
+    bio: 'Creating clean digital products.',
+    bioKa: 'ვქმნი თანამედროვე ციფრულ პროდუქტებს.',
+    bioEn: 'Creating clean digital products.',
+    location: 'Tbilisi, Georgia',
+    avatarUrl: 'https://example.com/avatar.png',
+    coverUrl: '',
+    skills: ['Figma', 'UI/UX', 'Branding'],
+    portfolioItems: [
+      {
+        id: 'p1',
+        title: 'PROTON Rebrand',
+        description: 'Visual identity system',
+        imageUrl: 'https://example.com/work1.png',
+        projectUrl: 'https://example.com/case-study',
+      },
+    ],
+    contacts: {
+      website: 'https://alice.example.com',
+      email: 'alice@example.com',
+      phone: '+995599000111',
+      whatsapp: '+995599000111',
+      telegram: '@alice_design',
+      instagram: 'https://instagram.com/alice_design',
+      linkedin: '',
+      facebook: '',
+      behance: '',
+      github: '',
+    },
+    enabledContacts: {
+      website: true,
+      email: true,
+      phone: false,
+      whatsapp: true,
+      telegram: true,
+      instagram: false,
+    },
+    availability: 'available',
+    themePreset: 'minimal',
+    isPublished: false,
+    showListings: true,
+    showReviews: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  };
+}
+
+async function createProfileAtomically(
+  db: Firestore,
+  uid: string,
+  handle: string,
+  overrides: Record<string, unknown> = {}
+): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const profileRef = doc(db, 'public_profiles', uid);
+    const handleRef = doc(db, 'usernames', handle);
+    tx.set(profileRef, buildValidProfilePayload(uid, handle, overrides));
+    tx.set(handleRef, {
+      uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+let aliceDb: Firestore;
+let bobDb: Firestore;
+let charlieDb: Firestore;
+let guestDb: Firestore;
+
+before(async () => {
+  assert.equal(PROJECT_ID, 'proton-core-ai', 'Must target proton-core-ai project ID');
+  assert.equal(
+    DATABASE_ID,
+    'ai-studio-01dfb83a-da41-4952-8647-6368b0e05d51',
+    'Must target exact app Firestore database ID'
+  );
+  await loadRulesIntoNamedDatabase();
+  aliceDb = createClientFirestore('emulator-alice', ALICE_UID);
+  bobDb = createClientFirestore('emulator-bob', BOB_UID);
+  charlieDb = createClientFirestore('emulator-charlie', CHARLIE_UID);
+  guestDb = createClientFirestore('emulator-guest');
+});
+
+beforeEach(async () => {
+  await clearNamedDatabase();
+});
+
+after(async () => {
+  await clearNamedDatabase();
+  await Promise.all(createdApps.map((a) => deleteApp(a).catch(() => {})));
+});
+
+// ============================================================================
+// A. Public Profiles — Read
+// ============================================================================
+describe('A. Public Profiles — Read', () => {
+  test('A1. Owner can read their own draft profile (isPublished: false)', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_draft', { isPublished: false }));
+    const snap = await assertSucceeds(getDoc(doc(aliceDb, 'public_profiles', ALICE_UID)));
+    assert.equal(snap.exists(), true);
+    assert.equal(snap.data()?.handle, 'alice_draft');
+  });
+
+  test('A2. Owner can check their own non-existent profile document (resource == null)', async () => {
+    const snap = await assertSucceeds(getDoc(doc(aliceDb, 'public_profiles', ALICE_UID)));
+    assert.equal(snap.exists(), false);
+  });
+
+  test('A3. Guest can read a published profile (isPublished: true)', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_live', { isPublished: true }));
+    const snap = await assertSucceeds(getDoc(doc(guestDb, 'public_profiles', ALICE_UID)));
+    assert.equal(snap.exists(), true);
+    assert.equal(snap.data()?.isPublished, true);
+  });
+
+  test('A4. Guest CANNOT read a draft profile (isPublished: false)', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_hidden', { isPublished: false }));
+    await assertFails(getDoc(doc(guestDb, 'public_profiles', ALICE_UID)));
+  });
+
+  test('A5. Another authenticated user CANNOT read someone else draft profile', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_priv', { isPublished: false }));
+    await assertFails(getDoc(doc(bobDb, 'public_profiles', ALICE_UID)));
+  });
+
+  test('A6. Another authenticated user CAN read someone else published profile', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_pub', { isPublished: true }));
+    const snap = await assertSucceeds(getDoc(doc(bobDb, 'public_profiles', ALICE_UID)));
+    assert.equal(snap.exists(), true);
+  });
+
+  test('A7. Guest and other user CANNOT probe non-existent profile (resource == null)', async () => {
+    await assertFails(getDoc(doc(guestDb, 'public_profiles', ALICE_UID)));
+    await assertFails(getDoc(doc(bobDb, 'public_profiles', ALICE_UID)));
+  });
+
+  test('A8. Bulk list query on public_profiles is DENIED for guest, owner, and other users', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_list', { isPublished: true }));
+    await assertFails(getDocs(collection(guestDb, 'public_profiles')));
+    await assertFails(getDocs(query(collection(guestDb, 'public_profiles'), where('isPublished', '==', true))));
+    await assertFails(getDocs(collection(aliceDb, 'public_profiles')));
+    await assertFails(getDocs(collection(bobDb, 'public_profiles')));
+  });
+});
+
+// ============================================================================
+// B. Public Profiles — Writes & Validation
+// ============================================================================
+describe('B. Public Profiles — Writes & Validation', () => {
+  test('B1. Owner can create their own profile atomically with valid data', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_ok'));
+  });
+
+  test('B2. Owner can update their own profile (publish/unpublish and edit fields)', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_upd', { isPublished: false }));
+    await assertSucceeds(
+      updateDoc(doc(aliceDb, 'public_profiles', ALICE_UID), {
+        displayName: 'Alice Updated',
+        isPublished: true,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    const snap = await assertSucceeds(getDoc(doc(guestDb, 'public_profiles', ALICE_UID)));
+    assert.equal(snap.data()?.displayName, 'Alice Updated');
+    assert.equal(snap.data()?.isPublished, true);
+  });
+
+  test('B3. Owner can delete their own profile atomically with its username', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_del'));
+    await assertSucceeds(
+      runTransaction(aliceDb, async (tx) => {
+        tx.delete(doc(aliceDb, 'public_profiles', ALICE_UID));
+        tx.delete(doc(aliceDb, 'usernames', 'alice_del'));
+      })
+    );
+    const snap = await assertSucceeds(getDoc(doc(aliceDb, 'public_profiles', ALICE_UID)));
+    assert.equal(snap.exists(), false);
+  });
+
+  test('B4. Another user CANNOT create or update someone else profile', async () => {
+    await assertFails(createProfileAtomically(bobDb, ALICE_UID, 'hijack_alice'));
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_real', { isPublished: true }));
+    await assertFails(
+      updateDoc(doc(bobDb, 'public_profiles', ALICE_UID), {
+        displayName: 'Hacked',
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('B5. Another user CANNOT delete someone else profile', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_safe'));
+    await assertFails(
+      runTransaction(bobDb, async (tx) => {
+        tx.delete(doc(bobDb, 'public_profiles', ALICE_UID));
+        tx.delete(doc(bobDb, 'usernames', 'alice_safe'));
+      })
+    );
+  });
+
+  test('B6. Guest CANNOT create, update, or delete any profile', async () => {
+    await assertFails(createProfileAtomically(guestDb, ALICE_UID, 'guest_try'));
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_g', { isPublished: true }));
+    await assertFails(
+      updateDoc(doc(guestDb, 'public_profiles', ALICE_UID), {
+        displayName: 'Guest Edit',
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(deleteDoc(doc(guestDb, 'public_profiles', ALICE_UID)));
+  });
+
+  test('B7. Disallowed root and nested fields are REJECTED', async () => {
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_extra', {
+        isAdmin: true,
+      })
+    );
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_extra_c', {
+        contacts: {
+          website: 'https://alice.example.com',
+          tiktok: 'https://tiktok.com/@alice',
+        },
+      })
+    );
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_extra_e', {
+        enabledContacts: {
+          website: true,
+          secretChannel: true,
+        },
+      })
+    );
+  });
+
+  test('B8. Invalid data types, unsafe URLs, and exceeded length/size limits are REJECTED', async () => {
+    // Empty displayName & > 100 chars
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'alice_v1', { displayName: '' }));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'alice_v2', { displayName: 'a'.repeat(101) }));
+    // Headline > 140, bio > 1500
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'alice_v3', { headline: 'h'.repeat(141) }));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'alice_v4', { bio: 'b'.repeat(1501) }));
+    // Invalid enum values
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'alice_v5', { professionKey: 'wizard' }));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'alice_v6', { availability: 'maybe' }));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'alice_v7', { themePreset: 'neon' }));
+    // Unsafe URLs (javascript:)
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_v8', { avatarUrl: 'javascript:alert(1)' })
+    );
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_v9', {
+        contacts: { website: 'javascript:alert(1)' },
+      })
+    );
+    // Contact max lengths (phone <= 40, whatsapp <= 40, telegram <= 100)
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_v10', {
+        contacts: { whatsapp: 'https://wa.me/' + '1'.repeat(30) },
+      })
+    );
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_v11', {
+        contacts: { telegram: 'https://t.me/' + 'a'.repeat(90) },
+      })
+    );
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_v12', {
+        contacts: { phone: '+'.repeat(41) },
+      })
+    );
+    // List size limits (> 12)
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_v13', {
+        skills: Array.from({ length: 13 }, (_, i) => `skill-${i}`),
+      })
+    );
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_v14', {
+        portfolioItems: Array.from({ length: 13 }, (_, i) => ({ id: `p${i}`, title: `T${i}` })),
+      })
+    );
+    // Wrong primitive type
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_v15', { isPublished: 'true' })
+    );
+    // Client-forged timestamp (not request.time)
+    await assertFails(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_v16', {
+        createdAt: Timestamp.fromDate(new Date('2020-01-01T00:00:00Z')),
+      })
+    );
+  });
+
+  test('B9. Immutable fields (uid, createdAt) cannot be modified on update', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_imm'));
+    await assertFails(
+      updateDoc(doc(aliceDb, 'public_profiles', ALICE_UID), {
+        uid: BOB_UID,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      updateDoc(doc(aliceDb, 'public_profiles', ALICE_UID), {
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+});
+
+// ============================================================================
+// C. Usernames
+// ============================================================================
+describe('C. Usernames', () => {
+  test('C1. Checking a free valid username succeeds for guest and signed-in users', async () => {
+    const guestSnap = await assertSucceeds(getDoc(doc(guestDb, 'usernames', 'free_handle-1')));
+    assert.equal(guestSnap.exists(), false);
+    const aliceSnap = await assertSucceeds(getDoc(doc(aliceDb, 'usernames', 'free_handle-1')));
+    assert.equal(aliceSnap.exists(), false);
+  });
+
+  test('C2. Invalid handle formats (dot, uppercase, too short) are DENIED on get and create', async () => {
+    await assertFails(getDoc(doc(guestDb, 'usernames', 'alice.dev')));
+    await assertFails(getDoc(doc(guestDb, 'usernames', 'AliceDev')));
+    await assertFails(getDoc(doc(guestDb, 'usernames', 'ab')));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'alice.dev'));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'AliceDev'));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'ab'));
+  });
+
+  test('C3. Bulk list on usernames collection is DENIED', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_enum'));
+    await assertFails(getDocs(collection(guestDb, 'usernames')));
+    await assertFails(getDocs(collection(aliceDb, 'usernames')));
+  });
+
+  test('C4. Reserved usernames are blocked on creation', async () => {
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'admin'));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'market-hub'));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'dashboard'));
+    await assertFails(createProfileAtomically(aliceDb, ALICE_UID, 'proton'));
+  });
+
+  test('C5. Direct update on usernames/{handle} is DENIED even for owner', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_noupd'));
+    await assertFails(
+      updateDoc(doc(aliceDb, 'usernames', 'alice_noupd'), {
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('C6. Renaming username atomically frees the old handle for another user', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'old_name'));
+
+    await assertSucceeds(
+      runTransaction(aliceDb, async (tx) => {
+        tx.delete(doc(aliceDb, 'usernames', 'old_name'));
+        tx.set(doc(aliceDb, 'usernames', 'new_name'), {
+          uid: ALICE_UID,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(doc(aliceDb, 'public_profiles', ALICE_UID), {
+          handle: 'new_name',
+          updatedAt: serverTimestamp(),
+        });
+      })
+    );
+
+    const oldSnap = await assertSucceeds(getDoc(doc(guestDb, 'usernames', 'old_name')));
+    assert.equal(oldSnap.exists(), false);
+    const newSnap = await assertSucceeds(getDoc(doc(guestDb, 'usernames', 'new_name')));
+    assert.equal(newSnap.data()?.uid, ALICE_UID);
+
+    // Bob can now legitimately claim the freed old_name
+    await assertSucceeds(createProfileAtomically(bobDb, BOB_UID, 'old_name'));
+  });
+
+  test('C7. Claiming an already-taken username is DENIED', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'taken_handle'));
+    await assertFails(createProfileAtomically(bobDb, BOB_UID, 'taken_handle'));
+  });
+
+  test('C8. Deleting another user username is DENIED', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_keep'));
+    await assertFails(deleteDoc(doc(bobDb, 'usernames', 'alice_keep')));
+  });
+
+  test('C9. Extra unexpected fields on usernames/{handle} are DENIED', async () => {
+    await assertFails(
+      runTransaction(aliceDb, async (tx) => {
+        tx.set(doc(aliceDb, 'public_profiles', ALICE_UID), buildValidProfilePayload(ALICE_UID, 'alice_xk'));
+        tx.set(doc(aliceDb, 'usernames', 'alice_xk'), {
+          uid: ALICE_UID,
+          extra: 'nope',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      })
+    );
+  });
+});
+
+// ============================================================================
+// D. Atomic Transactions (getAfter / existsAfter)
+// ============================================================================
+describe('D. Atomic Transactions (getAfter / existsAfter)', () => {
+  test('D1. Creating public_profiles without matching usernames doc is DENIED', async () => {
+    await assertFails(
+      setDoc(
+        doc(aliceDb, 'public_profiles', ALICE_UID),
+        buildValidProfilePayload(ALICE_UID, 'orphan_profile')
+      )
+    );
+  });
+
+  test('D2. Creating usernames without matching public_profiles doc (hoarding) is DENIED', async () => {
+    await assertFails(
+      setDoc(doc(aliceDb, 'usernames', 'hoarded_name'), {
+        uid: ALICE_UID,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('D3. Mismatched handle between public_profiles and usernames in same transaction is DENIED', async () => {
+    await assertFails(
+      runTransaction(aliceDb, async (tx) => {
+        tx.set(
+          doc(aliceDb, 'public_profiles', ALICE_UID),
+          buildValidProfilePayload(ALICE_UID, 'handle_alpha')
+        );
+        tx.set(doc(aliceDb, 'usernames', 'handle_beta'), {
+          uid: ALICE_UID,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      })
+    );
+  });
+
+  test('D4. Spoofing another user uid in usernames doc is DENIED', async () => {
+    await assertFails(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(
+          doc(bobDb, 'public_profiles', BOB_UID),
+          buildValidProfilePayload(BOB_UID, 'spoof_handle')
+        );
+        tx.set(doc(bobDb, 'usernames', 'spoof_handle'), {
+          uid: ALICE_UID,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      })
+    );
+  });
+
+  test('D5. Renaming profile handle WITHOUT deleting old username doc (hoarding) is DENIED', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_first'));
+    const batch = writeBatch(aliceDb);
+    batch.set(doc(aliceDb, 'usernames', 'alice_second'), {
+      uid: ALICE_UID,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(aliceDb, 'public_profiles', ALICE_UID), {
+      handle: 'alice_second',
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(batch.commit());
+  });
+
+  test('D6. Renaming profile handle WITHOUT creating new username doc is DENIED', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_start'));
+    const batch = writeBatch(aliceDb);
+    batch.delete(doc(aliceDb, 'usernames', 'alice_start'));
+    batch.update(doc(aliceDb, 'public_profiles', ALICE_UID), {
+      handle: 'alice_missing',
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(batch.commit());
+  });
+
+  test('D7. Deleting username while profile still references it is DENIED', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_linked'));
+    await assertFails(deleteDoc(doc(aliceDb, 'usernames', 'alice_linked')));
+  });
+
+  test('D8. Deleting profile while leaving username behind is DENIED', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'alice_leftover'));
+    await assertFails(deleteDoc(doc(aliceDb, 'public_profiles', ALICE_UID)));
+  });
+
+  test('D9. Full atomic lifecycle (create -> update -> rename -> delete) leaves zero orphan docs', async () => {
+    await assertSucceeds(createProfileAtomically(aliceDb, ALICE_UID, 'cycle_one', { isPublished: false }));
+    await assertSucceeds(
+      updateDoc(doc(aliceDb, 'public_profiles', ALICE_UID), {
+        isPublished: true,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(
+      runTransaction(aliceDb, async (tx) => {
+        tx.delete(doc(aliceDb, 'usernames', 'cycle_one'));
+        tx.set(doc(aliceDb, 'usernames', 'cycle_two'), {
+          uid: ALICE_UID,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(doc(aliceDb, 'public_profiles', ALICE_UID), {
+          handle: 'cycle_two',
+          updatedAt: serverTimestamp(),
+        });
+      })
+    );
+    await assertSucceeds(
+      runTransaction(aliceDb, async (tx) => {
+        tx.delete(doc(aliceDb, 'public_profiles', ALICE_UID));
+        tx.delete(doc(aliceDb, 'usernames', 'cycle_two'));
+      })
+    );
+
+    assert.equal((await getDoc(doc(aliceDb, 'public_profiles', ALICE_UID))).exists(), false);
+    assert.equal((await getDoc(doc(guestDb, 'usernames', 'cycle_one'))).exists(), false);
+    assert.equal((await getDoc(doc(guestDb, 'usernames', 'cycle_two'))).exists(), false);
+  });
+});
+
+// ============================================================================
+// E. Users Privacy (users/{uid})
+// ============================================================================
+describe('E. Users Privacy', () => {
+  test('E1. Owner can create, read, and update their own users/{uid} document', async () => {
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'users', ALICE_UID), {
+        displayName: 'Alice Private',
+        email: 'alice@private.test',
+        role: 'user',
+      })
+    );
+    const snap = await assertSucceeds(getDoc(doc(aliceDb, 'users', ALICE_UID)));
+    assert.equal(snap.data()?.email, 'alice@private.test');
+    await assertSucceeds(
+      updateDoc(doc(aliceDb, 'users', ALICE_UID), { displayName: 'Alice Updated' })
+    );
+  });
+
+  test('E2. Other user and guest CANNOT read users/{uid} even when public_profiles/{uid} is published', async () => {
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'users', ALICE_UID), {
+        displayName: 'Alice Private',
+        email: 'secret@alice.test',
+      })
+    );
+    await assertSucceeds(
+      createProfileAtomically(aliceDb, ALICE_UID, 'alice_public_ok', { isPublished: true })
+    );
+
+    // Public profile is readable
+    await assertSucceeds(getDoc(doc(guestDb, 'public_profiles', ALICE_UID)));
+    // Private users/{uid} remains strictly denied
+    await assertFails(getDoc(doc(guestDb, 'users', ALICE_UID)));
+    await assertFails(getDoc(doc(bobDb, 'users', ALICE_UID)));
+    await assertFails(getDocs(collection(bobDb, 'users')));
+    await assertFails(getDocs(collection(guestDb, 'users')));
+  });
+
+  test('E3. Other user CANNOT create/update someone else users/{uid}; owner cannot delete or escalate role/PIN', async () => {
+    await assertFails(
+      setDoc(doc(bobDb, 'users', ALICE_UID), { displayName: 'Fake' })
+    );
+    await assertFails(
+      setDoc(doc(aliceDb, 'users', ALICE_UID), { displayName: 'Admin', role: 'admin' })
+    );
+    await assertFails(
+      setDoc(doc(aliceDb, 'users', ALICE_UID), {
+        displayName: 'PinAttempt',
+        securityPinEnabled: true,
+      })
+    );
+
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'users', ALICE_UID), { displayName: 'Alice', role: 'user' })
+    );
+    await assertFails(updateDoc(doc(bobDb, 'users', ALICE_UID), { displayName: 'Hijack' }));
+    await assertFails(updateDoc(doc(aliceDb, 'users', ALICE_UID), { role: 'admin' }));
+    await assertFails(updateDoc(doc(aliceDb, 'users', ALICE_UID), { securityPinEnabled: true }));
+    await assertFails(deleteDoc(doc(aliceDb, 'users', ALICE_UID)));
+  });
+});
+
+// ============================================================================
+// F. Market Messages Compatibility & Security
+// ============================================================================
+describe('F. Market Messages', () => {
+  const LISTING_ID = 'listing_123';
+  const CONVO_ID = `${LISTING_ID}_${ALICE_UID}`;
+
+  test('F1. Buyer and seller can exchange valid messages and read their conversation', async () => {
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_1'), {
+        conversationId: CONVO_ID,
+        listingId: LISTING_ID,
+        listingTitle: 'Logo Design',
+        senderId: ALICE_UID,
+        senderName: 'Alice',
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Hello, is this service available?',
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    await assertSucceeds(
+      setDoc(doc(bobDb, 'market_messages', 'msg_2'), {
+        conversationId: CONVO_ID,
+        listingId: LISTING_ID,
+        senderId: BOB_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: ALICE_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Yes, available this week!',
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    const aliceList = await assertSucceeds(
+      getDocs(
+        query(
+          collection(aliceDb, 'market_messages'),
+          where('participants', 'array-contains', ALICE_UID)
+        )
+      )
+    );
+    assert.equal(aliceList.size, 2);
+
+    const bobSnap = await assertSucceeds(getDoc(doc(bobDb, 'market_messages', 'msg_1')));
+    assert.equal(bobSnap.exists(), true);
+  });
+
+  test('F2. Legacy messages without participants array remain readable only by sender/receiver', async () => {
+    await seedDocumentBypassingRules('market_messages', 'legacy_msg_1', {
+      senderId: ALICE_UID,
+      receiverId: BOB_UID,
+      text: 'Legacy chat message',
+      createdAt: new Date('2025-01-01T00:00:00Z'),
+    });
+
+    await assertSucceeds(getDoc(doc(aliceDb, 'market_messages', 'legacy_msg_1')));
+    await assertSucceeds(getDoc(doc(bobDb, 'market_messages', 'legacy_msg_1')));
+    await assertFails(getDoc(doc(charlieDb, 'market_messages', 'legacy_msg_1')));
+    await assertFails(getDoc(doc(guestDb, 'market_messages', 'legacy_msg_1')));
+  });
+
+  test('F3. Unrelated user and guest CANNOT read messages between buyer and seller', async () => {
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_priv'), {
+        conversationId: CONVO_ID,
+        listingId: LISTING_ID,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Private negotiation',
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    await assertFails(getDoc(doc(charlieDb, 'market_messages', 'msg_priv')));
+    await assertFails(getDoc(doc(guestDb, 'market_messages', 'msg_priv')));
+    await assertFails(getDocs(collection(charlieDb, 'market_messages')));
+    await assertFails(getDocs(collection(guestDb, 'market_messages')));
+  });
+
+  test('F4. Invalid or spoofed message payloads are DENIED', async () => {
+    // Spoofed senderId
+    await assertFails(
+      setDoc(doc(charlieDb, 'market_messages', 'msg_bad1'), {
+        conversationId: CONVO_ID,
+        listingId: LISTING_ID,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Spoofed',
+        createdAt: serverTimestamp(),
+      })
+    );
+    // Mismatched conversationId
+    await assertFails(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_bad2'), {
+        conversationId: 'wrong_convo_id',
+        listingId: LISTING_ID,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Bad convo',
+        createdAt: serverTimestamp(),
+      })
+    );
+    // Self-chat (buyerId == sellerId)
+    await assertFails(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_bad3'), {
+        conversationId: `${LISTING_ID}_${ALICE_UID}`,
+        listingId: LISTING_ID,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: ALICE_UID,
+        receiverId: ALICE_UID,
+        participants: [ALICE_UID, ALICE_UID],
+        text: 'Talking to myself',
+        createdAt: serverTimestamp(),
+      })
+    );
+    // Empty text & oversized text (> 2000)
+    await assertFails(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_bad4'), {
+        conversationId: CONVO_ID,
+        listingId: LISTING_ID,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: '',
+        createdAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_bad5'), {
+        conversationId: CONVO_ID,
+        listingId: LISTING_ID,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'x'.repeat(2001),
+        createdAt: serverTimestamp(),
+      })
+    );
+    // Extra field
+    await assertFails(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_bad6'), {
+        conversationId: CONVO_ID,
+        listingId: LISTING_ID,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Hi',
+        isSystemMessage: true,
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('F5. Updating or deleting a message is DENIED even for the sender', async () => {
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_immut'), {
+        conversationId: CONVO_ID,
+        listingId: LISTING_ID,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Immutable message',
+        createdAt: serverTimestamp(),
+      })
+    );
+    await assertFails(updateDoc(doc(aliceDb, 'market_messages', 'msg_immut'), { text: 'Edited' }));
+    await assertFails(deleteDoc(doc(aliceDb, 'market_messages', 'msg_immut')));
+  });
+});
