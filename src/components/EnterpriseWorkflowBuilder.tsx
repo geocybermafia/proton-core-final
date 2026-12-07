@@ -8,7 +8,6 @@ import {
   Trash2, 
   ArrowDown, 
   Layers,
-  Sparkles,
   Zap,
   Bot,
   MessageSquare,

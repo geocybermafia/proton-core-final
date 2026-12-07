@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Sparkles, ArrowRight, CornerDownLeft, Command, Bot, ShoppingBag, Video, Settings, Calendar, Briefcase, Zap } from 'lucide-react';
+import { Search, Palette, ArrowRight, CornerDownLeft, Command, Bot, ShoppingBag, Video, Settings, Calendar, Briefcase, Zap } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../lib/utils';
 import { View } from '../types';
@@ -84,7 +84,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
   const getCategoryIcon = (category: CommandRoute['category']) => {
     switch (category) {
       case 'ai': return <Bot size={14} className="text-cyan-400" />;
-      case 'creative': return <Sparkles size={14} className="text-amber-400" />;
+      case 'creative': return <Palette size={14} className="text-cyan-400" />;
       case 'business': return <Briefcase size={14} className="text-emerald-400" />;
       case 'core': return <Calendar size={14} className="text-purple-400" />;
       default: return <Settings size={14} className="text-proton-muted" />;

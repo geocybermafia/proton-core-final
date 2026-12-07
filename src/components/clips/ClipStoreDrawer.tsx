@@ -6,6 +6,8 @@ import {
   Check, 
   ShoppingBag, 
   Sparkles, 
+  ShieldCheck,
+  Send,
   CheckCircle2, 
   Minus,
   Plus
@@ -473,7 +475,7 @@ export function ClipStoreDrawer({
                   {/* Direct Agreement Notice */}
                   <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.08] space-y-1">
                     <p className="text-[11px] font-semibold text-zinc-200 flex items-center gap-1.5">
-                      <Sparkles size={12} className="text-proton-accent" />
+                      <ShieldCheck size={12} className="text-proton-accent" />
                       {language === 'ka' ? 'პირდაპირი ანგარიშსწორება' : 'Direct Merchant Settlement'}
                     </p>
                     <p className="text-[11px] text-zinc-400 leading-relaxed">
@@ -521,7 +523,7 @@ export function ClipStoreDrawer({
                       </>
                     ) : (
                       <>
-                        <Sparkles size={14} />
+                        <Send size={14} />
                         <span>{language === 'ka' ? 'შეკვეთის მოთხოვნის გაგზავნა' : 'Send Order Request'}</span>
                       </>
                     )}

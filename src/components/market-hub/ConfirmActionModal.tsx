@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AlertTriangle, Sparkles, X, Loader2, Trash2 } from 'lucide-react';
+import { AlertTriangle, Info, X, Loader2, Trash2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import type { MarketTheme } from './MarketConstants';
 
@@ -182,7 +182,7 @@ export const ConfirmActionModal = React.memo(function ConfirmActionModal({
                       : 'bg-proton-accent/15 border-proton-accent/30 text-proton-accent'
                   )}
                 >
-                  {isDanger ? <AlertTriangle size={20} /> : <Sparkles size={20} />}
+                  {isDanger ? <AlertTriangle size={20} /> : <Info size={20} />}
                 </div>
                 <div className="min-w-0">
                   <h3

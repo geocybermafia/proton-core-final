@@ -149,8 +149,10 @@ import {
   MAX_DOCS_SCANNED_PER_ACTION,
   SCAN_BATCH_SIZE,
   buildTitlePrefixVariants,
+  compareListingsByPrice,
   computeBoundedPrefixQueryLimit,
   matchesBrowseFilterCriteria,
+  matchesPriceRangeFilter,
   scanFilteredListingsAction,
 } from '../lib/marketFilteredSearch';
 import {
@@ -3608,9 +3610,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       // Filter by City
       if (activeCityLower && (!l.city || !l.city.toLowerCase().includes(activeCityLower))) return false;
 
-      // Filter by Price in active displayCurrency
-      if (parsedMinPrice !== null && convertedPrice < parsedMinPrice) return false;
-      if (parsedMaxPrice !== null && convertedPrice > parsedMaxPrice) return false;
+      // Filter by Price in active displayCurrency (excludes priceUnspecified listings when a bound is active)
+      if (!matchesPriceRangeFilter(l, convertedPrice, parsedMinPrice, parsedMaxPrice)) return false;
 
       // Filter by Search (Bilingual & cross-language + category attributes)
       if (searchLower) {
@@ -3655,9 +3656,21 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     } else if (sortBy === 'newest') {
       filtered.sort((aObj, bObj) => bObj.createdTime - aObj.createdTime);
     } else if (sortBy === 'priceAsc') {
-      filtered.sort((aObj, bObj) => aObj.convertedPrice - bObj.convertedPrice);
+      filtered.sort((aObj, bObj) =>
+        compareListingsByPrice(
+          { listing: aObj.item, convertedPrice: aObj.convertedPrice, createdTime: aObj.createdTime },
+          { listing: bObj.item, convertedPrice: bObj.convertedPrice, createdTime: bObj.createdTime },
+          'asc'
+        )
+      );
     } else if (sortBy === 'priceDesc') {
-      filtered.sort((aObj, bObj) => bObj.convertedPrice - aObj.convertedPrice);
+      filtered.sort((aObj, bObj) =>
+        compareListingsByPrice(
+          { listing: aObj.item, convertedPrice: aObj.convertedPrice, createdTime: aObj.createdTime },
+          { listing: bObj.item, convertedPrice: bObj.convertedPrice, createdTime: bObj.createdTime },
+          'desc'
+        )
+      );
     }
 
     return filtered.map(r => r.item);

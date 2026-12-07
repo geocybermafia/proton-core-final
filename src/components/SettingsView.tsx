@@ -4,7 +4,7 @@ import {
   Settings, 
   User, 
   Cpu, 
-  Palette, 
+  SlidersHorizontal, 
   Shield, 
   Globe, 
   Bell, 
@@ -1288,7 +1288,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       id: 'preferences', 
       label: language === 'ka' ? 'დიზაინი და ენა' : 'Design & Language', 
       shortLabel: language === 'ka' ? 'დიზაინი' : 'Design',
-      icon: Palette 
+      icon: SlidersHorizontal 
     },
     { 
       id: 'profile', 

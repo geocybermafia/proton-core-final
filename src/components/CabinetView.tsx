@@ -1,7 +1,7 @@
 import React, { useState, useMemo, Suspense, lazy } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserProfile } from '../types';
-import { User as UserIcon, Camera, Mail, Globe, Bell, Shield, Save, RefreshCw, Layers, Settings, Palette, Sun, Moon, Zap, Sparkles, Circle, Trees, Sunrise, Heart, CreditCard, Star, ExternalLink, ZapOff, Gift, TrendingUp, ShoppingBag, Package, Clock, ShieldCheck, LogIn, Briefcase } from 'lucide-react';
+import { User as UserIcon, Camera, Mail, Globe, Bell, Shield, Save, RefreshCw, Layers, Settings, Sun, Moon, Zap, Circle, Trees, Sunrise, Heart, CreditCard, Star, ExternalLink, ZapOff, Gift, TrendingUp, ShoppingBag, Package, Clock, ShieldCheck, LogIn, Briefcase } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db, auth, googleProvider, signInWithGoogleRobust } from '../firebase';

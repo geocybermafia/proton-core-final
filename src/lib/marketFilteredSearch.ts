@@ -62,6 +62,56 @@ export function isInactiveBrowseListingDoc(
   return INACTIVE_LISTING_STATUSES.has(normalizedStatus);
 }
 
+export function isListingPriceUnspecified(
+  listing?: { priceUnspecified?: unknown } | null
+): boolean {
+  return listing?.priceUnspecified === true;
+}
+
+export function matchesPriceRangeFilter(
+  listing: { priceUnspecified?: unknown } | null | undefined,
+  convertedPrice: number,
+  parsedMinPrice: number | null,
+  parsedMaxPrice: number | null
+): boolean {
+  if (parsedMinPrice === null && parsedMaxPrice === null) {
+    return true;
+  }
+  if (isListingPriceUnspecified(listing)) {
+    return false;
+  }
+  if (parsedMinPrice !== null && convertedPrice < parsedMinPrice) {
+    return false;
+  }
+  if (parsedMaxPrice !== null && convertedPrice > parsedMaxPrice) {
+    return false;
+  }
+  return true;
+}
+
+export function compareListingsByPrice(
+  a: { listing?: { priceUnspecified?: unknown } | null; convertedPrice: number; createdTime?: number },
+  b: { listing?: { priceUnspecified?: unknown } | null; convertedPrice: number; createdTime?: number },
+  direction: 'asc' | 'desc'
+): number {
+  const aUnspecified = isListingPriceUnspecified(a.listing);
+  const bUnspecified = isListingPriceUnspecified(b.listing);
+  if (aUnspecified !== bUnspecified) {
+    return aUnspecified ? 1 : -1;
+  }
+  if (aUnspecified && bUnspecified) {
+    return (b.createdTime ?? 0) - (a.createdTime ?? 0);
+  }
+  const priceDiff =
+    direction === 'asc'
+      ? a.convertedPrice - b.convertedPrice
+      : b.convertedPrice - a.convertedPrice;
+  if (priceDiff !== 0) {
+    return priceDiff;
+  }
+  return (b.createdTime ?? 0) - (a.createdTime ?? 0);
+}
+
 function normalizePriceVal(price: unknown): number {
   if (typeof price === 'number') {
     return Number.isFinite(price) && price >= 0 ? price : 0;
@@ -158,6 +208,9 @@ export function matchesBrowseFilterCriteria(
   }
 
   if (criteria.parsedMinPrice !== null || criteria.parsedMaxPrice !== null) {
+    if (isListingPriceUnspecified(listing)) {
+      return false;
+    }
     const convertedPrice =
       criteria.precomputedConvertedPrice !== undefined
         ? criteria.precomputedConvertedPrice
@@ -170,10 +223,14 @@ export function matchesBrowseFilterCriteria(
             criteria.displayCurrency
           );
 
-    if (criteria.parsedMinPrice !== null && convertedPrice < criteria.parsedMinPrice) {
-      return false;
-    }
-    if (criteria.parsedMaxPrice !== null && convertedPrice > criteria.parsedMaxPrice) {
+    if (
+      !matchesPriceRangeFilter(
+        listing,
+        convertedPrice,
+        criteria.parsedMinPrice,
+        criteria.parsedMaxPrice
+      )
+    ) {
       return false;
     }
   }

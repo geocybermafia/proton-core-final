@@ -3,7 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useClipPlayback } from '../hooks/useClipPlayback';
 import { 
   Plus, 
-  Sparkles, 
+  ShoppingBag,
+  HardDrive,
   Search, 
   ChevronUp, 
   ChevronDown, 
@@ -1773,7 +1774,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                   }}
                   className="w-full min-h-[44px] py-3 px-4 bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent rounded-2xl font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Sparkles size={16} />
+                  <LogIn size={16} />
                   <span>
                     {language === 'ka' ? 'Google-ით შესვლა' : 'Sign in with Google'}
                   </span>
@@ -1831,7 +1832,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
               <div className="space-y-2.5 text-xs text-zinc-300">
                 <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-1">
                   <div className="font-semibold text-white flex items-center gap-2">
-                    <Sparkles size={14} className="text-proton-accent" />
+                    <ShoppingBag size={14} className="text-proton-accent" />
                     <span>{language === 'ka' ? 'Shoppable ვიდეოები' : 'In-Video Instant Checkout'}</span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">
@@ -1851,7 +1852,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
 
                 <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-1">
                   <div className="font-semibold text-white flex items-center gap-2">
-                    <Sparkles size={14} className="text-emerald-400" />
+                    <HardDrive size={14} className="text-emerald-400" />
                     <span>{language === 'ka' ? 'IndexedDB ოფლაინ ქეშირება' : 'IndexedDB Offline Video Caching'}</span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">

@@ -16,7 +16,6 @@ import {
   Phone, 
   User as UserIcon, 
   FileText, 
-  Sparkles,
   ShoppingBag,
   Wrench,
   Zap,
@@ -471,7 +470,7 @@ export const BuyerOrders = React.memo(function BuyerOrders({
             onClick={onExploreMarket}
             className={cn("mt-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-lg active:scale-95 flex items-center gap-2 cursor-pointer", currentTheme.accentBg)}
           >
-            <Sparkles size={14} />
+            <ShoppingBag size={14} />
             <span>{language === 'ka' ? 'მარკეტის დათვალიერება' : 'Explore Marketplace'}</span>
           </button>
         </div>

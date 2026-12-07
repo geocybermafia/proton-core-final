@@ -1,6 +1,6 @@
 import React from 'react';
 import { 
-  Users, Workflow, Calendar, ArrowRight, Sparkles, 
+  Users, Workflow, Calendar, ArrowRight, 
   Clock, Activity, CheckSquare, Layers, Shield, Briefcase, Target
 } from 'lucide-react';
 import { cn } from '../lib/utils';

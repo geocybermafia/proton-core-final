@@ -7,7 +7,6 @@ import {
   Volume2, 
   VolumeX, 
   Clock, 
-  Sparkles, 
   Settings, 
   Maximize2, 
   X, 

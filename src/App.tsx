@@ -79,6 +79,7 @@ import {
   Database,
   Layout,
   Sparkles,
+  Palette,
   ImageIcon,
   Lock,
   LogOut,
@@ -1144,7 +1145,7 @@ const MobileBottomNav = React.memo(({
 }: MobileBottomNavProps) => {
   const navItems = useMemo(() => [
     { id: 'dashboard', icon: LayoutDashboard, label: language === 'ka' ? 'მთავარი' : 'Home' },
-    { id: 'creative-studio', icon: Sparkles, label: language === 'ka' ? 'კრეატივი' : 'Creative' },
+    { id: 'creative-studio', icon: Palette, label: language === 'ka' ? 'კრეატივი' : 'Creative' },
     { id: 'market-hub', icon: ShoppingBag, label: language === 'ka' ? 'მარკეტი' : 'Market' },
     { id: 'control-hub', icon: Settings, label: language === 'ka' ? 'მართვა' : 'Control' },
   ], [language]);
@@ -3314,7 +3315,7 @@ export default function App() {
                   {/* GROUP 2: CREATIVE STUDIO */}
                   <div className="space-y-3">
                     <SidebarItem 
-                      icon={Sparkles} 
+                      icon={Palette} 
                       label={language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio'} 
                       active={
                         activeView === 'creative-studio' ||
@@ -3930,7 +3931,7 @@ export default function App() {
                     {[
                       { id: 'dashboard', label: language === 'ka' ? 'მთავარი დაფა' : 'Home Dashboard', icon: LayoutDashboard },
                       { id: 'business-hub', label: language === 'ka' ? 'ბიზნეს ჰაბი' : 'Business Hub', icon: Briefcase },
-                      { id: 'creative-studio', label: language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio', icon: Sparkles },
+                      { id: 'creative-studio', label: language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio', icon: Palette },
                       { id: 'market-hub', label: language === 'ka' ? 'მარკეტი' : 'Marketplace', icon: ShoppingBag },
                     ].map((item) => (
                       <button
@@ -4259,7 +4260,7 @@ export default function App() {
                     { id: 'blueprints', label: t.sidebar.blueprints, icon: WorkflowIcon },
                     ...(userProfile.showCommercialHub ? [{ id: 'commercial', icon: TrendingUp, label: t.sidebar.commercial }] : []),
                   ] : uiMode === 'creative' ? [
-                    { id: 'creative-studio', label: language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio', icon: Sparkles },
+                    { id: 'creative-studio', label: language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio', icon: Palette },
                     { id: 'image', label: t.sidebar.image, icon: ImageIcon },
                     { id: 'translator', label: t.sidebar.translator, icon: Languages },
                     { id: 'copywriting', label: language === 'ka' ? 'კოპირაიტინგი' : 'Copywriting', icon: FileText },
