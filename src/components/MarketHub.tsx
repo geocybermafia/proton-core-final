@@ -228,6 +228,10 @@ import {
   extractUniqueSellerIds,
   normalizeValidSellerRatingValue,
 } from '../lib/marketSellerRatings';
+import {
+  clearSelectedListingIfDeleted,
+  removeListingById,
+} from '../lib/marketListingDeletion';
 
 const AVAILABLE_COUNTRY_OPTIONS = WORLD_COUNTRIES.filter(c => c.code !== 'GLOBAL');
 
@@ -5291,6 +5295,12 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
       // Step 3: Delete the Firestore listing document first
       await deleteDoc(listingDocRef);
+
+      // Keep local display states consistent immediately after confirmed Firestore deletion (B-2.1)
+      appendedListingsRef.current = removeListingById(appendedListingsRef.current, id);
+      page1DocsRef.current = removeListingById(page1DocsRef.current, id);
+      setListings((prev) => removeListingById(prev, id));
+      setSelectedListing((prev) => clearSelectedListingIfDeleted(prev, id));
 
       resolvedFavoriteIdsRef.current.add(id);
       setFavoriteMissingIds((prev) => {
