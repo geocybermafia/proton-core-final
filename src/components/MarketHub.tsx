@@ -222,6 +222,12 @@ import { SellerAnalyticsPanel } from './market-hub/SellerAnalyticsPanel';
 import { MarketRankingsView } from './market-hub/MarketRankingsView';
 import { fetchSellerAnalyticsOverview, setCompetitionOptOutPreference } from '../utils/marketAnalyticsClient';
 import { formatPublishListingErrorMessage, generateClientListingId } from '../lib/marketListingApi';
+import {
+  aggregateSellerRatingsFromBuckets,
+  createSellerReviewsBatchLoader,
+  extractUniqueSellerIds,
+  normalizeValidSellerRatingValue,
+} from '../lib/marketSellerRatings';
 
 const AVAILABLE_COUNTRY_OPTIONS = WORLD_COUNTRIES.filter(c => c.code !== 'GLOBAL');
 
@@ -1441,7 +1447,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
   // Trust & Reviews States
   const navigate = useNavigate();
-  const [reviews, setReviews] = useState<any[]>([]);
+  const [reviewsBySeller, setReviewsBySeller] = useState<Record<string, any[]>>({});
   const [selectedVendor, setSelectedVendor] = useState<{ id: string, name: string } | null>(null);
   const [sellerPublicProfiles, setSellerPublicProfiles] = useState<Record<string, PublicProfileLinkSummary | null>>({});
   const [reviewRating, setReviewRating] = useState<number>(5);
@@ -1526,53 +1532,80 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     },
   });
 
-  useEffect(() => {
-    if (authLoading) return;
-    const qReviews = query(collection(db, 'seller_reviews'), limit(20));
-    const unsubscribe = onSnapshot(qReviews, (snapshot) => {
-      const list = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
+  const sellerRatingsLoaderRef = useRef<ReturnType<typeof createSellerReviewsBatchLoader<any>> | null>(null);
+  if (!sellerRatingsLoaderRef.current) {
+    sellerRatingsLoaderRef.current = createSellerReviewsBatchLoader<any>(async (chunkIds, chunkLimit) => {
+      const qReviewsChunk = query(
+        collection(db, 'seller_reviews'),
+        where('sellerId', 'in', chunkIds),
+        limit(chunkLimit)
+      );
+      const snapshot = await getDocs(qReviewsChunk);
+      return snapshot.docs.map((d) => ({
+        id: d.id,
+        ...d.data(),
       }));
-      setReviews(list);
-    }, (err) => {
-      console.warn("Firestore reviews read fallback:", err);
     });
-    return () => unsubscribe();
-  }, [authLoading]);
+  }
 
-  const sellerRatings = useMemo(() => {
-    const map: { [sellerId: string]: { avg: number; count: number } } = {};
-    const sums: { [sellerId: string]: number } = {};
-
-    for (let i = 0; i < reviews.length; i++) {
-      const r = reviews[i];
-      const sId = r.sellerId;
-      if (!sId) continue;
-      const rating = typeof r.rating === 'number' ? r.rating : 5;
-      if (!map[sId]) {
-        map[sId] = { avg: rating, count: 1 };
-        sums[sId] = rating;
-      } else {
-        map[sId].count += 1;
-        sums[sId] += rating;
-        map[sId].avg = sums[sId] / map[sId].count;
-      }
+  const visibleSellerIdsKey = useMemo(() => {
+    const rawIds: Array<string | undefined | null> = listings.map((l) => l.sellerId);
+    if (selectedListing?.sellerId) rawIds.push(selectedListing.sellerId);
+    if (selectedVendor?.id) rawIds.push(selectedVendor.id);
+    if (editingListing?.sellerId) rawIds.push(editingListing.sellerId);
+    if ((viewMode === 'create' || viewMode === 'edit') && user?.uid) {
+      rawIds.push(user.uid);
     }
+    return extractUniqueSellerIds(rawIds).join(',');
+  }, [listings, selectedListing?.sellerId, selectedVendor?.id, editingListing?.sellerId, viewMode, user?.uid]);
 
-    return map;
-  }, [reviews]);
+  useEffect(() => {
+    if (authLoading || !visibleSellerIdsKey) return;
+    let isActive = true;
+    const sellerIds = visibleSellerIdsKey.split(',').filter(Boolean);
+
+    void sellerRatingsLoaderRef.current!
+      .fetchMissing(sellerIds)
+      .then((result) => {
+        if (!isActive) return;
+        if (result.loadedSellerIds.length > 0) {
+          setReviewsBySeller((prev) => ({
+            ...prev,
+            ...result.reviewsBySeller,
+          }));
+        }
+        if (result.hadErrors) {
+          console.warn('[MarketHub] Seller ratings batch fetch encountered partial errors.');
+        }
+      })
+      .catch((err) => {
+        console.warn('[MarketHub] Seller ratings batch fetch failed:', err);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [authLoading, visibleSellerIdsKey]);
+
+  const sellerRatings = useMemo(
+    () => aggregateSellerRatingsFromBuckets(reviewsBySeller),
+    [reviewsBySeller]
+  );
 
   const [vendorReviews, setVendorReviews] = useState<any[]>([]);
+  const [vendorReviewsLoadedForId, setVendorReviewsLoadedForId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedVendor) {
       setVendorReviews([]);
+      setVendorReviewsLoadedForId(null);
       return;
     }
+    const vendorId = selectedVendor.id;
+    setVendorReviewsLoadedForId(null);
     const qVendorReviews = query(
       collection(db, 'seller_reviews'),
-      where('sellerId', '==', selectedVendor.id),
+      where('sellerId', '==', vendorId),
       limit(50)
     );
     const unsubscribe = onSnapshot(qVendorReviews, (snapshot) => {
@@ -1581,6 +1614,12 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
         ...d.data()
       }));
       setVendorReviews(list);
+      setVendorReviewsLoadedForId(vendorId);
+      sellerRatingsLoaderRef.current?.markResolved(vendorId);
+      setReviewsBySeller((prev) => ({
+        ...prev,
+        [vendorId]: list,
+      }));
     }, (err) => {
       console.warn("Firestore vendor reviews fallback:", err);
     });
@@ -1589,20 +1628,24 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
   const selectedVendorReviews = useMemo(() => {
     if (!selectedVendor) return [];
-    if (vendorReviews.length > 0) return vendorReviews;
-    return reviews.filter(r => r.sellerId === selectedVendor.id);
-  }, [selectedVendor, vendorReviews, reviews]);
+    if (vendorReviewsLoadedForId === selectedVendor.id) return vendorReviews;
+    return reviewsBySeller[selectedVendor.id] ?? [];
+  }, [selectedVendor, vendorReviews, vendorReviewsLoadedForId, reviewsBySeller]);
 
   const selectedVendorRatingBreakdown = useMemo(() => {
     const counts: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
     if (!selectedVendor || selectedVendorReviews.length === 0) {
       return { counts, total: 0 };
     }
+    let total = 0;
     for (let i = 0; i < selectedVendorReviews.length; i++) {
-      const rating = Math.min(5, Math.max(1, Math.round(selectedVendorReviews[i].rating || 5)));
-      counts[rating] = (counts[rating] || 0) + 1;
+      const validRating = normalizeValidSellerRatingValue(selectedVendorReviews[i]?.rating);
+      if (validRating === null) continue;
+      const bucket = Math.min(5, Math.max(1, Math.round(validRating)));
+      counts[bucket] = (counts[bucket] || 0) + 1;
+      total += 1;
     }
-    return { counts, total: selectedVendorReviews.length };
+    return { counts, total };
   }, [selectedVendor, selectedVendorReviews]);
 
   const [selectedReviewOrderId, setSelectedReviewOrderId] = useState<string>('');
