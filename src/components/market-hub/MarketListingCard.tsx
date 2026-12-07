@@ -617,20 +617,24 @@ export const MarketListingCard = React.memo(function MarketListingCard({
               </div>
             </div>
 
-            <div className="shrink-0 flex items-center gap-1 text-[11px] font-bold">
-              {sellerRating && sellerRating.count > 0 ? (
-                <>
+            {sellerRating &&
+              Number.isFinite(sellerRating.count) &&
+              sellerRating.count > 0 &&
+              Number.isFinite(sellerRating.avg) &&
+              sellerRating.avg > 0 && (
+                <div
+                  data-testid="card-seller-rating"
+                  className="shrink-0 flex items-center gap-1 text-[11px] font-bold"
+                >
                   <Star size={12} className="fill-amber-400 text-amber-500 shrink-0" aria-hidden="true" />
                   <span className="font-black text-proton-accent tabular-nums">
                     {sellerRating.avg.toFixed(1)}
                   </span>
-                </>
-              ) : (
-                <span className="text-proton-muted uppercase tracking-wider font-mono">
-                  {language === 'ka' ? 'ახალი' : 'New'}
-                </span>
+                  <span className="text-proton-muted font-semibold tabular-nums">
+                    ({sellerRating.count})
+                  </span>
+                </div>
               )}
-            </div>
           </button>
 
           {/* 6. Single Clear Primary Action */}
