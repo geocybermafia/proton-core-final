@@ -1,7 +1,7 @@
 import React, { useState, useMemo, Suspense, lazy } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserProfile } from '../types';
-import { User as UserIcon, Camera, Mail, Globe, Bell, Shield, Save, RefreshCw, Layers, Settings, Sun, Moon, Zap, Circle, Trees, Sunrise, Heart, CreditCard, Star, ExternalLink, ZapOff, Gift, TrendingUp, ShoppingBag, Package, Clock, ShieldCheck, LogIn, Briefcase } from 'lucide-react';
+import { User as UserIcon, Camera, Mail, Bell, Shield, Save, RefreshCw, Layers, Settings, Sun, Moon, Zap, Circle, Trees, Sunrise, Heart, CreditCard, Star, ExternalLink, ZapOff, Gift, TrendingUp, ShoppingBag, Package, Clock, ShieldCheck, LogIn, Briefcase } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db, auth, googleProvider, signInWithGoogleRobust } from '../firebase';
@@ -189,7 +189,6 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
                </div>
                <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 text-proton-muted font-bold text-xs sm:text-sm mt-3">
                   <span className="flex items-center gap-2 hover:text-proton-text transition-colors"><Mail size={15} className="text-proton-accent" /> {profile.email}</span>
-                  <span className="flex items-center gap-2 hover:text-proton-text transition-colors"><Globe size={15} className="text-emerald-500" /> {lang.toUpperCase()} Node</span>
                </div>
             </div>
          </div>
