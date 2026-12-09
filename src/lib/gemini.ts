@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type, Modality } from "@google/genai";
 import { Persona, GeminiMetadata } from "../types";
+import { auth } from "../firebase";
 
 export interface TaskPlan {
   materials: { item: string; cost: string }[];
@@ -72,11 +73,27 @@ Always respond in English and/or Georgian (Mkhedruli script) matching user inten
   }
 ];
 
+async function getClientFirebaseIdToken(forceRefresh = false): Promise<string | null> {
+  const currentUser = auth?.currentUser;
+  if (!currentUser) return null;
+  try {
+    return await currentUser.getIdToken(forceRefresh);
+  } catch {
+    return null;
+  }
+}
+
 async function callServerGemini<T>(action: string, args: any[], signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json'
   };
-  
+
+  const initialToken = await getClientFirebaseIdToken(false);
+  if (!initialToken) {
+    throw new Error("401 Unauthorized: Authentication required to access AI services.");
+  }
+  headers['Authorization'] = `Bearer ${initialToken}`;
+
   try {
     const saved = localStorage.getItem('proton_ai_settings');
     if (saved) {
@@ -89,13 +106,27 @@ async function callServerGemini<T>(action: string, args: any[], signal?: AbortSi
     console.warn("Could not load customApiKey from storage, using environment fallback.", e);
   }
 
-  const response = await fetch('/api/gemini', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ action, args }),
-    signal
-  });
+  const sendProxyRequest = (reqHeaders: Record<string, string>) =>
+    fetch('/api/gemini', {
+      method: 'POST',
+      headers: reqHeaders,
+      body: JSON.stringify({ action, args }),
+      signal
+    });
+
+  let response = await sendProxyRequest(headers);
+  if (response.status === 401) {
+    const refreshedToken = await getClientFirebaseIdToken(true);
+    if (refreshedToken) {
+      headers['Authorization'] = `Bearer ${refreshedToken}`;
+      response = await sendProxyRequest(headers);
+    }
+  }
+
   if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error("401 Unauthorized: Authentication required or session expired.");
+    }
     if (response.status === 429) {
       throw new Error("429 ResourceExhausted: Rate limit reached. Please wait a moment before trying again.");
     }
@@ -133,6 +164,15 @@ export async function chatWithPersona(
     console.error("Gemini API Client Proxy Error:", error);
     const isKa = appLanguage === 'ka';
     const errStr = error?.message || String(error);
+    const isAuthError = errStr.includes("401") || errStr.toLowerCase().includes("unauthorized") || errStr.toLowerCase().includes("authentication required");
+    if (isAuthError) {
+      return {
+        text: isKa
+          ? "AI ფუნქციების გამოსაყენებლად გთხოვთ გაიაროთ ავტორიზაცია."
+          : "Please sign in to your PROTON account to use AI features.",
+        metadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0, latency: 0 }
+      };
+    }
     const isRateLimit = errStr.includes("429") || errStr.includes("RESOURCE_EXHAUSTED") || errStr.toLowerCase().includes("quota") || errStr.toLowerCase().includes("limit");
     
     if (isRateLimit) {

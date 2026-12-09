@@ -60,6 +60,7 @@ export const GEMINI_LIMITS = {
   MAX_HISTORY_PARTS_PER_TURN: 10,
   MAX_HISTORY_PART_CHARS: 16_000,
   MAX_HISTORY_TOTAL_CHARS: 200_000,
+  MAX_CHAT_COMBINED_CONTEXT_CHARS: 240_000,
   MAX_BRIGHTNESS_SAMPLES: 500,
   MAX_CLIP_DURATION_SEC: 3_600,
   MIN_TEMPERATURE: 0,
@@ -513,6 +514,23 @@ export function validateGeminiRequest(
 
       const langRes = validateOptionalAppLanguage(args[8], "appLanguage");
       if (!langRes.ok) return langRes;
+
+      const historyChars = historyRes.value.reduce(
+        (sum, turn) => sum + turn.parts.reduce((partSum, p) => partSum + p.text.length, 0),
+        0
+      );
+      const combinedContextChars =
+        personaRes.value.systemInstruction.length +
+        (globalInstruction?.length || 0) +
+        msgRes.value.length +
+        historyChars;
+      if (combinedContextChars > GEMINI_LIMITS.MAX_CHAT_COMBINED_CONTEXT_CHARS) {
+        return fail(
+          400,
+          "gemini/input-too-large",
+          `Combined chat context exceeds maximum length (${GEMINI_LIMITS.MAX_CHAT_COMBINED_CONTEXT_CHARS} characters).`
+        );
+      }
 
       return {
         ok: true,

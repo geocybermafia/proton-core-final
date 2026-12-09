@@ -43,122 +43,28 @@ import {
   verifyProtonApiKeyToken,
   type CreateApiKeyAuthMiddlewareOptions
 } from "./lib/apiKeyAuth.js";
+import {
+  API_ROUTE_SECURITY_POLICY,
+  createGeminiSecurityMiddleware,
+  getTrustedFirebaseProjectIds,
+  resetGooglePublicCertsCacheForTests,
+  verifyBearerTokenFromRequest,
+  verifyFirebaseTokenDirectly,
+  DEFAULT_STORAGE_WRITE_RATE_LIMITS,
+  type GeminiRateLimitOptions,
+} from "./lib/apiSecurity.js";
 
-export { createApiKeyAuthMiddleware, verifyProtonApiKeyToken, classifyBearerToken };
-
-// Lazy dynamic initialization of Firebase Admin for server-side token authentication
-const _adminAuthMap = new Map<string, any>();
-
-let _googlePublicCerts: Record<string, string> | null = null;
-let _googlePublicCertsExpiresAt = 0;
-
-async function getGooglePublicCerts(): Promise<Record<string, string>> {
-  const now = Date.now();
-  if (_googlePublicCerts && now < _googlePublicCertsExpiresAt) {
-    return _googlePublicCerts;
-  }
-  try {
-    const res = await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
-    const cc = res.headers.get('cache-control') || '';
-    const match = cc.match(/max-age=(\d+)/);
-    const maxAge = match ? parseInt(match[1], 10) : 3600;
-    _googlePublicCertsExpiresAt = now + (maxAge * 1000);
-    _googlePublicCerts = await res.json();
-    return _googlePublicCerts || {};
-  } catch (e) {
-    console.warn('[StorageServer] Failed to fetch Google public certs:', e);
-    return _googlePublicCerts || {};
-  }
-}
-
-const PRIMARY_FIREBASE_PROJECT_ID = "proton-core-ai";
-const KNOWN_FIRESTORE_DATABASE_ID = "ai-studio-01dfb83a-da41-4952-8647-6368b0e05d51";
-const ALLOWED_SERVER_FIREBASE_PROJECT_IDS = new Set<string>([PRIMARY_FIREBASE_PROJECT_ID]);
-
-export function getTrustedFirebaseProjectIds(): string[] {
-  const configuredEnvProjectId =
-    typeof process.env.FIREBASE_PROJECT_ID === "string"
-      ? process.env.FIREBASE_PROJECT_ID.trim()
-      : "";
-
-  if (
-    configuredEnvProjectId &&
-    configuredEnvProjectId !== KNOWN_FIRESTORE_DATABASE_ID &&
-    ALLOWED_SERVER_FIREBASE_PROJECT_IDS.has(configuredEnvProjectId)
-  ) {
-    return [configuredEnvProjectId];
-  }
-
-  return [PRIMARY_FIREBASE_PROJECT_ID];
-}
-
-export async function verifyFirebaseTokenDirectly(
-  idToken: string,
-  trustedProjects: string[] = getTrustedFirebaseProjectIds(),
-  certProvider?: () => Promise<Record<string, string>>
-): Promise<{ uid: string; email?: string; aud: string } | null> {
-  const parts = idToken.split('.');
-  if (parts.length !== 3) return null;
-
-  const allowedProjects = Array.from(
-    new Set(
-      (Array.isArray(trustedProjects) ? trustedProjects : [])
-        .map((p) => (typeof p === 'string' ? p.trim() : ''))
-        .filter((p) => Boolean(p) && p !== KNOWN_FIRESTORE_DATABASE_ID)
-    )
-  );
-  if (allowedProjects.length === 0) return null;
-
-  try {
-    const unpaddedHeader = parts[0].replace(/-/g, '+').replace(/_/g, '/');
-    const headerB64 = unpaddedHeader + '='.repeat((4 - (unpaddedHeader.length % 4)) % 4);
-    const header = JSON.parse(Buffer.from(headerB64, 'base64').toString('utf8'));
-
-    const unpaddedPayload = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const payloadB64 = unpaddedPayload + '='.repeat((4 - (unpaddedPayload.length % 4)) % 4);
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64').toString('utf8'));
-
-    if (!header || typeof header !== 'object' || Array.isArray(header)) return null;
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-
-    if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid.trim()) return null;
-
-    const certs = certProvider ? await certProvider() : await getGooglePublicCerts();
-    const cert = certs?.[header.kid];
-    if (!cert) return null;
-
-    const verifier = crypto.createVerify('RSA-SHA256');
-    verifier.update(`${parts[0]}.${parts[1]}`);
-    const unpaddedSig = parts[2].replace(/-/g, '+').replace(/_/g, '/');
-    const sigB64 = unpaddedSig + '='.repeat((4 - (unpaddedSig.length % 4)) % 4);
-    const sig = Buffer.from(sigB64, 'base64');
-    if (!verifier.verify(cert, sig)) return null;
-
-    // Strictly enforce server-configured trusted Firebase Project IDs
-    if (typeof payload.aud !== 'string' || !allowedProjects.includes(payload.aud)) return null;
-    if (payload.aud === KNOWN_FIRESTORE_DATABASE_ID) return null;
-    if (payload.iss !== `https://securetoken.google.com/${payload.aud}`) return null;
-
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) return null;
-    if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) return null;
-    if (
-      payload.auth_time !== undefined &&
-      (typeof payload.auth_time !== 'number' || !Number.isFinite(payload.auth_time) || payload.auth_time > nowSec + 300)
-    ) {
-      return null;
-    }
-    if (typeof payload.sub !== 'string' || !payload.sub.trim() || payload.sub.length > 128) return null;
-
-    return {
-      uid: payload.sub,
-      email: typeof payload.email === 'string' ? payload.email : undefined,
-      aud: payload.aud
-    };
-  } catch {
-    return null;
-  }
-}
+export {
+  createApiKeyAuthMiddleware,
+  verifyProtonApiKeyToken,
+  classifyBearerToken,
+  getTrustedFirebaseProjectIds,
+  verifyFirebaseTokenDirectly,
+  verifyBearerTokenFromRequest,
+  createGeminiSecurityMiddleware,
+  API_ROUTE_SECURITY_POLICY,
+  resetGooglePublicCertsCacheForTests,
+};
 
 /**
  * Detects real image MIME type from binary magic bytes (JPEG, PNG, WebP).
@@ -187,128 +93,12 @@ export function detectImageMimeType(buffer: Buffer): 'image/jpeg' | 'image/png' 
   return null;
 }
 
-async function getVerifiedAdminAuth(targetProjectId?: string) {
-  const trustedProjects = getTrustedFirebaseProjectIds();
-  const projectId = targetProjectId || trustedProjects[0] || PRIMARY_FIREBASE_PROJECT_ID;
-  if (!trustedProjects.includes(projectId) || projectId === KNOWN_FIRESTORE_DATABASE_ID) {
-    throw new Error(`Untrusted Firebase project ID rejected: ${projectId}`);
-  }
-
-  const { initializeApp: initAdminApp, getApps: getAdminApps } = await import("firebase-admin/app");
-  const { getAuth: getAdminAuth } = await import("firebase-admin/auth");
-
-  if (!_adminAuthMap.has(projectId)) {
-    const existing = getAdminApps().find((a: any) => a.name === projectId || (a.name === '[DEFAULT]' && a.options?.projectId === projectId));
-    const adminApp = existing || initAdminApp({ projectId }, projectId);
-    _adminAuthMap.set(projectId, getAdminAuth(adminApp));
-  }
-  return _adminAuthMap.get(projectId);
-}
-
-async function verifyBearerTokenFromRequest(
-  req: express.Request,
-  customVerifier?: (token: string) => Promise<{ uid: string } | null>,
-  customCertProvider?: () => Promise<Record<string, string>>
-): Promise<{ uid?: string; email?: string; aud?: string; error?: string; status?: number; code?: string; reason?: string }> {
-  const authHeader = req.headers.authorization || (req.headers as any)['Authorization'];
-  const bearerMatch = typeof authHeader === 'string' ? authHeader.match(/^Bearer\s+(.+)$/i) : null;
-  if (!bearerMatch) {
-    return { error: "Unauthorized: Missing or invalid Authorization header", status: 401 };
-  }
-  const idToken = bearerMatch[1].trim().replace(/^["']|["']$/g, '');
-  if (!idToken) {
-    return { error: "Unauthorized: Empty authentication token", status: 401 };
-  }
-
-  if (customVerifier) {
-    try {
-      const customResult = await customVerifier(idToken);
-      if (customResult?.uid) return { uid: customResult.uid };
-      return { error: "Unauthorized: Invalid or expired Firebase authentication token", status: 401, code: "auth/invalid-id-token" };
-    } catch (e: any) {
-      return { error: e?.message || "Unauthorized", status: 401, code: e?.code || "auth/invalid-id-token" };
-    }
-  }
-
-  const tokenKind = classifyBearerToken(idToken);
-  if (tokenKind === 'api_key') {
-    return {
-      error: "Unauthorized: This endpoint requires a Firebase ID token rather than a PROTON API access key",
-      status: 401,
-      code: "auth/invalid-id-token",
-      reason: "API access keys are not accepted on interactive Firebase routes."
-    };
-  }
-
-  const tokenParts = idToken.split(".");
-  if (tokenParts.length !== 3) {
-    return {
-      error: "Unauthorized: Invalid or expired Firebase authentication token",
-      status: 401,
-      code: "auth/invalid-id-token",
-      reason: "Malformed JWT structure. Expected 3 segments."
-    };
-  }
-
-  // Strictly use server-configured trusted Firebase Project IDs (never trust unverified JWT aud)
-  const trustedProjects = getTrustedFirebaseProjectIds();
-
-  if (customCertProvider) {
-    const directResult = await verifyFirebaseTokenDirectly(idToken, trustedProjects, customCertProvider);
-    if (directResult?.uid) {
-      return { uid: directResult.uid, email: directResult.email, aud: directResult.aud };
-    }
-    return {
-      error: "Unauthorized: Invalid or expired Firebase authentication token",
-      status: 401,
-      code: "auth/invalid-id-token",
-      reason: "Token verification rejected"
-    };
-  }
-
-  // 1. Prefer Firebase Admin SDK verifyIdToken strictly against trusted server-configured projects
-  let lastAuthError: any = null;
-  for (const projId of trustedProjects) {
-    try {
-      const authInstance = await getVerifiedAdminAuth(projId);
-      const decoded = await authInstance.verifyIdToken(idToken);
-      if (
-        decoded?.uid &&
-        typeof decoded.aud === 'string' &&
-        trustedProjects.includes(decoded.aud) &&
-        decoded.aud === projId &&
-        decoded.aud !== KNOWN_FIRESTORE_DATABASE_ID
-      ) {
-        return { uid: decoded.uid, email: decoded.email, aud: decoded.aud };
-      }
-    } catch (authErr: any) {
-      lastAuthError = authErr;
-    }
-  }
-
-  // 2. Cryptographic public-cert fallback strictly enforcing the same trusted server allowlist
-  try {
-    const directResult = await verifyFirebaseTokenDirectly(idToken, trustedProjects);
-    if (directResult?.uid) {
-      return { uid: directResult.uid, email: directResult.email, aud: directResult.aud };
-    }
-  } catch {
-    // Reject below
-  }
-
-  return {
-    error: "Unauthorized: Invalid or expired Firebase authentication token",
-    status: 401,
-    code: lastAuthError?.code || "auth/invalid-id-token",
-    reason: lastAuthError?.message || "Token verification rejected"
-  };
-}
-
 export interface CreateApiAppOptions {
   analyticsService?: MarketAnalyticsService;
   verifyIdToken?: (token: string) => Promise<{ uid: string; email?: string } | null>;
   getPublicCerts?: () => Promise<Record<string, string>>;
   getAdminFirestore?: () => Promise<any>;
+  geminiRateLimitOptions?: GeminiRateLimitOptions;
 }
 
 export function createApiApp(options?: CreateApiAppOptions): express.Express {
@@ -340,20 +130,19 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
     originAgentCluster: false,
   }));
 
-  // 2. DDoS protection & API Key resource shield (Rate Limiting)
-  const apiLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 150, // limit each IP to 150 API calls per window
+  // 2. Storage Write Rate Limiter (protects Supabase upload/delete endpoints)
+  const storageWriteLimiter = rateLimit({
+    windowMs: DEFAULT_STORAGE_WRITE_RATE_LIMITS.WINDOW_MS,
+    max: DEFAULT_STORAGE_WRITE_RATE_LIMITS.MAX_PER_IP,
     standardHeaders: true,
     legacyHeaders: false,
     validate: false,
-    handler: (req, res) => {
+    handler: (_req, res) => {
       res.status(429).json({
-        isQuotaError: true,
-        messageEn: "Too many automated API requests from this IP. Please try again in 15 minutes.",
-        messageKa: "Too many automated API requests from this IP. Please try again in 15 minutes."
+        error: "Too many storage write requests from this IP. Please try again later.",
+        code: "storage/rate-limited",
       });
-    }
+    },
   });
 
   // Enforce tighter 2 MB JSON ceiling on Gemini proxy routes before general 10 MB upload parser
@@ -386,7 +175,15 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
   // Create API router that defines the API endpoints
   const apiRouter = express.Router();
   apiRouter.use(cacheControlMiddleware);
-  apiRouter.use("/gemini", apiLimiter);
+
+  // Defense-in-depth Gemini security layer:
+  // trust proxy validation + failed-auth IP lockout + fail-closed Firebase ID Token auth + dual UID/IP rate limiting
+  const geminiSecurityMiddleware = createGeminiSecurityMiddleware({
+    verifyIdToken: options?.verifyIdToken,
+    getPublicCerts: options?.getPublicCerts,
+    rateLimitOptions: options?.geminiRateLimitOptions,
+  });
+  apiRouter.use("/gemini", ...geminiSecurityMiddleware);
 
   // Health route - reports status and runtime platform without exposing secret configuration indicators
   const healthHandler: express.RequestHandler = (req, res) => {
@@ -699,9 +496,9 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
     }
   };
 
-  apiRouter.post("/storage/upload-listing-image", uploadHandler);
-  apiRouter.post("/storage/delete-listing-image", deleteHandler);
-  apiRouter.delete("/storage/file/:uid/:filename", (req, res, next) => {
+  apiRouter.post("/storage/upload-listing-image", storageWriteLimiter, uploadHandler);
+  apiRouter.post("/storage/delete-listing-image", storageWriteLimiter, deleteHandler);
+  apiRouter.delete("/storage/file/:uid/:filename", storageWriteLimiter, (req, res, next) => {
     req.body = { path: `${req.params.uid}/${req.params.filename}` };
     return deleteHandler(req, res, next);
   });
@@ -936,8 +733,8 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
   };
 
   // Clips Video Storage Endpoints (Server-side signed URL & ownership-verified deletion)
-  apiRouter.post("/storage/create-clip-upload-url", createClipUploadUrlHandler);
-  apiRouter.post("/storage/delete-clip-video", deleteClipVideoHandler);
+  apiRouter.post("/storage/create-clip-upload-url", storageWriteLimiter, createClipUploadUrlHandler);
+  apiRouter.post("/storage/delete-clip-video", storageWriteLimiter, deleteClipVideoHandler);
 
   // Gemini API Proxy
   const geminiHandler: express.RequestHandler = async (req, res) => {
@@ -1006,9 +803,18 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
       res.json(result);
     } catch (error: any) {
       const errStr = error?.message || String(error || "");
-      const safeErrSummary = errStr
-        .replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]")
+      let safeErrSummary = errStr;
+      for (const secret of [process.env.GEMINI_API_KEY, process.env.CLOUDFLARE_API_TOKEN, customApiKey]) {
+        const trimmed = typeof secret === "string" ? secret.trim() : "";
+        if (trimmed.length >= 8 && safeErrSummary.includes(trimmed)) {
+          safeErrSummary = safeErrSummary.split(trimmed).join("[REDACTED_SECRET]");
+        }
+      }
+      safeErrSummary = safeErrSummary
+        .replace(/AIza[0-9A-Za-z\-_]{15,}/g, "[REDACTED_API_KEY]")
         .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+        .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s"']+/gi, "$1[REDACTED]")
+        .replace(/(x-goog-api-key|x-custom-api-key)\s*[:=]\s*[^\s,;]+/gi, "$1:[REDACTED]")
         .substring(0, 200);
       console.warn(`Gemini Request [action: ${action}] error:`, safeErrSummary);
       
@@ -1923,7 +1729,8 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
       const listing = listingId ? await fetchListingPreviewData(listingId) : null;
       const baseHtml = loadBaseHtml();
 
-      const host = req.get('x-forwarded-host') || req.get('host') || '';
+      const rawHost = (req.get('x-forwarded-host') || req.get('host') || '').trim();
+      const host = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ? rawHost : '';
       const runtimeOrigin = host ? `https://${host}` : undefined;
       const canonicalOrigin = resolveCanonicalOrigin({
         configuredOrigin: process.env.PUBLIC_SITE_URL,
@@ -1972,15 +1779,38 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
     });
   });
 
-  // Global Express error handler preventing unhandled process crashes
-  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    console.error("[ServerError]:", err);
-    if (!res.headersSent) {
-      res.status(err.status || 500).json({
-        error: "Server Error",
-        message: err?.message || "An unexpected error occurred"
+  // Global Express error handler preventing unhandled process crashes and internal error leakage
+  app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (res.headersSent) {
+      return;
+    }
+
+    if (err?.type === 'entity.too.large' || err?.status === 413) {
+      return res.status(413).json({
+        error: "Request payload exceeds maximum allowed size.",
+        code: "gemini/payload-too-large",
       });
     }
+
+    if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && (err as any)?.status === 400)) {
+      return res.status(400).json({
+        error: "Malformed JSON request body.",
+        code: "gemini/invalid-body",
+      });
+    }
+
+    const safeStatus = typeof err?.status === "number" && err.status >= 400 && err.status < 500 ? err.status : 500;
+    const rawMsg = typeof err?.message === "string" ? err.message : "Unexpected server error";
+    const safeLogMsg = rawMsg
+      .replace(/AIza[0-9A-Za-z\-_]{15,}/g, "[REDACTED_API_KEY]")
+      .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+      .substring(0, 200);
+    console.error(`[ServerError ${req.method} ${req.path}]:`, safeLogMsg);
+
+    return res.status(safeStatus).json({
+      error: safeStatus < 500 ? "Bad Request" : "Server Error",
+      message: safeStatus < 500 ? "Invalid request." : "An unexpected error occurred",
+    });
   });
 
   return app;

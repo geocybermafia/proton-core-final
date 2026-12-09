@@ -123,13 +123,24 @@ describe('Vercel API Adapter & Shared ServerApp Suite', () => {
     assert.match(res.body.error, /Invalid or expired Firebase/);
   });
 
-  it('5. POST /api/gemini returns 400 Bad Request on unknown action (NOT 404)', async () => {
-    const res = await makeRequest(app, {
+  it('5. POST /api/gemini rejects unauthenticated calls with 401 and returns 400 Bad Request on unknown action when authenticated (NOT 404)', async () => {
+    const unauthRes = await makeRequest(app, {
       method: 'POST',
       path: '/api/gemini',
       body: { action: 'unknownTestRoute' }
     });
-    assert.strictEqual(res.status, 400);
+    assert.strictEqual(unauthRes.status, 401);
+
+    const authApp = createApiApp({
+      verifyIdToken: async (token) => (token === 'valid-adapter-token' ? { uid: 'adapter_user' } : null),
+    });
+    const authRes = await makeRequest(authApp, {
+      method: 'POST',
+      path: '/api/gemini',
+      headers: { Authorization: 'Bearer valid-adapter-token' },
+      body: { action: 'unknownTestRoute' }
+    });
+    assert.strictEqual(authRes.status, 400);
   });
 
   it('6. Vercel Handler entry point (api/index.js) processes /api/health successfully', async () => {

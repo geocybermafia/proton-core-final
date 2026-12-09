@@ -1,6 +1,7 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import crypto from 'node:crypto';
 import { createApiApp } from '../src/serverApp.js';
 import vercelHandler from '../api/index.js';
 import {
@@ -8,6 +9,37 @@ import {
   SUPPORTED_GEMINI_ACTIONS,
   validateGeminiRequest,
 } from '../src/lib/geminiValidation.js';
+
+function base64UrlEncode(input: Buffer | string): string {
+  const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
+  return buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function createSignedFirebaseJwt(params: {
+  privateKeyPem: string;
+  kid: string;
+  uid?: string;
+}): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const header = { alg: 'RS256', typ: 'JWT', kid: params.kid };
+  const payload = {
+    aud: 'proton-core-ai',
+    iss: 'https://securetoken.google.com/proton-core-ai',
+    sub: params.uid || 'gemini_validation_user',
+    user_id: params.uid || 'gemini_validation_user',
+    auth_time: nowSec - 10,
+    iat: nowSec - 5,
+    exp: nowSec + 3600,
+    email: 'validation-test@proton.app',
+  };
+  const encodedHeader = base64UrlEncode(JSON.stringify(header));
+  const encodedPayload = base64UrlEncode(JSON.stringify(payload));
+  const signingInput = `${encodedHeader}.${encodedPayload}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(signingInput);
+  const signature = signer.sign(params.privateKeyPem);
+  return `${signingInput}.${base64UrlEncode(signature)}`;
+}
 
 function makeRequest(
   handler: (req: any, res: any) => any,
@@ -116,8 +148,40 @@ const VALID_PERSONA = {
 };
 
 describe('Gemini API Phase 1 Security & Validation Suite', () => {
-  it('1. Rejects unknown actions, missing/malformed bodies, unexpected fields, and non-array args with 400', async () => {
-    const app = createApiApp();
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const testKid = 'gemini-validation-kid';
+  const validJwt = createSignedFirebaseJwt({ privateKeyPem: privateKey, kid: testKid });
+  const authHeader = { Authorization: `Bearer ${validJwt}` };
+  const originalFetch = globalThis.fetch;
+
+  before(() => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com')) {
+        return new Response(JSON.stringify({ [testKid]: publicKey }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+  });
+
+  after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const makeAuthApp = () =>
+    createApiApp({
+      getPublicCerts: async () => ({ [testKid]: publicKey }),
+    });
+
+  it('1. Rejects unknown actions, missing/malformed bodies, unexpected fields, and non-array args with 400 (after auth)', async () => {
+    const app = makeAuthApp();
 
     const invalidCases = [
       { path: '/api/gemini', body: { action: 'unknownAction', args: [] } },
@@ -134,6 +198,7 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
       const res = await makeRequest(app, {
         method: 'POST',
         path: testCase.path,
+        headers: authHeader,
         body: testCase.body,
       });
       assert.equal(res.status, 400, `Expected 400 for body ${JSON.stringify(testCase.body)}, got ${res.status}`);
@@ -145,13 +210,14 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
     const badJsonRes = await makeRequest(app, {
       method: 'POST',
       path: '/api/gemini',
+      headers: authHeader,
       rawBody: '{not-valid-json',
     });
     assert.equal(badJsonRes.status, 400);
   });
 
   it('2. Rejects missing required parameters across all Gemini actions with 400', async () => {
-    const app = createApiApp();
+    const app = makeAuthApp();
 
     const missingParamCases: Array<{ action: string; args: any[] }> = [
       { action: 'chatWithPersona', args: [{ ...VALID_PERSONA, systemInstruction: '   ' }, 'Hi'] },
@@ -177,6 +243,7 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
       const res = await makeRequest(app, {
         method: 'POST',
         path: '/api/gemini',
+        headers: authHeader,
         body: payload,
       });
       assert.equal(res.status, 400, `Expected 400 for ${payload.action} with ${JSON.stringify(payload.args)}`);
@@ -184,7 +251,7 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
   });
 
   it('3. Rejects disallowed models and invalid generation parameters with 400', async () => {
-    const app = createApiApp();
+    const app = makeAuthApp();
 
     const invalidParamCases: Array<{ label: string; payload: any }> = [
       {
@@ -270,6 +337,7 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
       const res = await makeRequest(app, {
         method: 'POST',
         path: '/api/gemini',
+        headers: authHeader,
         body: tc.payload,
       });
       assert.equal(res.status, 400, `Expected 400 for ${tc.label}, got ${res.status}`);
@@ -279,19 +347,20 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
     const badKeyHeaderRes = await makeRequest(app, {
       method: 'POST',
       path: '/api/gemini',
-      headers: { 'x-custom-api-key': 'bad key with spaces' },
+      headers: { ...authHeader, 'x-custom-api-key': 'bad key with spaces' },
       body: { action: 'generateStrategicObjective', args: ['en'] },
     });
     assert.equal(badKeyHeaderRes.status, 400);
   });
 
   it('4. Rejects oversized prompts, oversized histories, and oversized payloads (400 / 413)', async () => {
-    const app = createApiApp();
+    const app = makeAuthApp();
 
     // Oversized message (> 32,000 chars) -> 400
     const hugeMsgRes = await makeRequest(app, {
       method: 'POST',
       path: '/api/gemini',
+      headers: authHeader,
       body: {
         action: 'chatWithPersona',
         args: [VALID_PERSONA, 'a'.repeat(GEMINI_LIMITS.MAX_MESSAGE_CHARS + 100)],
@@ -308,6 +377,7 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
     const hugeHistoryRes = await makeRequest(app, {
       method: 'POST',
       path: '/api/gemini',
+      headers: authHeader,
       body: {
         action: 'summarizeConversation',
         args: [longHistory],
@@ -320,6 +390,7 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
     const hugeBodyRes = await makeRequest(app, {
       method: 'POST',
       path: '/api/gemini',
+      headers: authHeader,
       body: {
         action: 'summarizeConversation',
         args: [
@@ -346,7 +417,7 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
 
   it('5. Supports all 14 existing actions & preserves frontend null optional args + controlled fallbacks across serverApp and api/index.js', async () => {
     await withOfflineEnv(async () => {
-      const app = createApiApp();
+      const app = makeAuthApp();
 
       const validPayloads: Array<{
         action: (typeof SUPPORTED_GEMINI_ACTIONS)[number];
@@ -494,16 +565,25 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
         const res = await makeRequest(app, {
           method: 'POST',
           path: '/api/gemini',
+          headers: authHeader,
           body: { action: tc.action, args: tc.args },
         });
         assert.equal(res.status, 200, `Expected 200 for valid ${tc.action}, got ${res.status}: ${JSON.stringify(res.body)}`);
         tc.assertResult(res.body);
       }
 
-      // Also verify compiled Vercel bundle (api/index.js) rejects invalid inputs & serves valid requests
+      // Also verify compiled Vercel bundle (api/index.js) rejects unauthenticated, rejects invalid inputs, & serves authenticated requests
+      const vercelUnauth = await makeRequest(vercelHandler, {
+        method: 'POST',
+        path: '/api/gemini',
+        body: { action: 'generateTechSpec', args: ['Mechanical Keyboard', 'Electronics'] },
+      });
+      assert.equal(vercelUnauth.status, 401);
+
       const vercelInvalid = await makeRequest(vercelHandler, {
         method: 'POST',
         path: '/api/gemini',
+        headers: authHeader,
         body: { action: 'chatWithPersona', args: [VALID_PERSONA, 'hi', [], 'gemini-pro'] },
       });
       assert.equal(vercelInvalid.status, 400);
@@ -512,6 +592,7 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
       const vercelValid = await makeRequest(vercelHandler, {
         method: 'POST',
         path: '/api/gemini',
+        headers: authHeader,
         body: { action: 'generateTechSpec', args: ['Mechanical Keyboard', 'Electronics'] },
       });
       assert.equal(vercelValid.status, 200);
@@ -521,11 +602,11 @@ describe('Gemini API Phase 1 Security & Validation Suite', () => {
   });
 
   it('6. Never leaks API keys or internal error details in validation or error responses', async () => {
-    const app = createApiApp();
+    const app = makeAuthApp();
     const res = await makeRequest(app, {
       method: 'POST',
       path: '/api/gemini',
-      headers: { 'x-custom-api-key': 'AIzaSyFakeSecretKeyWithSpace Injection' },
+      headers: { ...authHeader, 'x-custom-api-key': 'AIzaSyFakeSecretKeyWithSpace Injection' },
       body: { action: 'generateStrategicObjective', args: ['en'] },
     });
     assert.equal(res.status, 400);

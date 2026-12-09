@@ -12,19 +12,44 @@ export interface TaskPlan {
 const MAX_AI_CLIENT_CACHE = 32;
 const aiInstances = new Map<string, GoogleGenAI>();
 
-function redactSensitive(input: unknown): string {
-  const str = typeof input === "string" ? input : (input as any)?.message || String(input || "");
+function redactSensitive(input: unknown, extraSecrets: Array<string | undefined> = []): string {
+  let str = typeof input === "string" ? input : (input as any)?.message || String(input || "");
+  const secrets = [
+    process.env.GEMINI_API_KEY,
+    process.env.CLOUDFLARE_API_TOKEN,
+    ...extraSecrets,
+  ]
+    .map((s) => (typeof s === "string" ? s.trim() : ""))
+    .filter((s) => s.length >= 8);
+
+  for (const secret of secrets) {
+    if (str.includes(secret)) {
+      str = str.split(secret).join("[REDACTED_SECRET]");
+    }
+  }
+
   return str
-    .replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]")
+    .replace(/AIza[0-9A-Za-z\-_]{15,}/g, "[REDACTED_API_KEY]")
     .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s"']+/gi, "$1[REDACTED]")
+    .replace(/(x-goog-api-key|x-custom-api-key)\s*[:=]\s*[^\s,;]+/gi, "$1:[REDACTED]")
     .substring(0, 120);
 }
 
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function getAi(apiKeyOverride?: string) {
-  // Respect user-specified custom API key first, then fall back to environment configurations
-  const rawKey = apiKeyOverride || process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+  // Respect user-specified custom API key first, then fall back to server-only GEMINI_API_KEY
+  const rawKey = apiKeyOverride || process.env.GEMINI_API_KEY;
   if (!rawKey) {
-    console.warn("Secure Config Alert: Server-side VITE_GEMINI_API_KEY and GEMINI_API_KEY environment variables are missing.");
+    console.warn("Secure Config Alert: Server-side GEMINI_API_KEY environment variable is missing.");
     return null;
   }
   
@@ -470,7 +495,7 @@ export async function generateOrEditImage(prompt: string, imageBase64?: string, 
         <path d="M-50,0 Q0,80 50,0" fill="none" stroke="#bc77ff" stroke-dasharray="4,4" stroke-width="2"/>
       </g>
       <text x="200" y="320" fill="#00f2ff" font-family="monospace" font-size="12" letter-spacing="2" text-anchor="middle" opacity="0.8">PROTON SYSTEM LAYER</text>
-      <text x="200" y="340" fill="#a4b3c6" font-family="sans-serif" font-size="10" font-weight="bold" text-anchor="middle" opacity="0.6">OFFLINE GENERATION FOR: ${prompt.toUpperCase().substring(0, 30)}...</text>
+      <text x="200" y="340" fill="#a4b3c6" font-family="sans-serif" font-size="10" font-weight="bold" text-anchor="middle" opacity="0.6">OFFLINE GENERATION FOR: ${escapeXml(prompt.toUpperCase().substring(0, 30))}...</text>
     </svg>`;
     return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
   }
@@ -562,7 +587,7 @@ export async function architectTask(project: string, temperature: number = 0.9, 
     };
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] architectTask fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] architectTask fallback triggered: ${redactSensitive(errStr, [apiKeyOverride])}`);
     const endTime = performance.now();
     const materials = [
       { item: "Proton Cloud Infrastructure Node (Local)", cost: "0 GEL (Offline Tier)" },
@@ -798,7 +823,7 @@ Respond EXCLUSIVELY in JSON format following this schema:
     };
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateStrategicObjective fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateStrategicObjective fallback triggered: ${redactSensitive(errStr, [apiKeyOverride])}`);
     if (appLanguage === 'ka') {
       return {
         title: "სისტემის ლოკალური რეპლიკაცია",

@@ -143,11 +143,11 @@ export default function handler(req: any, res: any) {
 
     return app(req, res);
   } catch (err: any) {
-    console.error("[Vercel Serverless Invocation Caught Error]:", err);
+    console.error("[Vercel Serverless Invocation Caught Error]:", err?.message || "Unexpected invocation failure");
     if (!res.headersSent) {
       res.status(500).json({
         error: "Internal Server Error in Serverless Handler",
-        message: err?.message || String(err)
+        message: "An unexpected server error occurred"
       });
     }
   }

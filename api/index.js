@@ -3002,7 +3002,7 @@ import dotenv from "dotenv";
 import express from "express";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
-import crypto3 from "crypto";
+import crypto4 from "crypto";
 
 // src/lib/gemini-server.ts
 import { GoogleGenAI, Type, Modality } from "@google/genai";
@@ -3066,6 +3066,7 @@ var GEMINI_LIMITS = {
   MAX_HISTORY_PARTS_PER_TURN: 10,
   MAX_HISTORY_PART_CHARS: 16e3,
   MAX_HISTORY_TOTAL_CHARS: 2e5,
+  MAX_CHAT_COMBINED_CONTEXT_CHARS: 24e4,
   MAX_BRIGHTNESS_SAMPLES: 500,
   MAX_CLIP_DURATION_SEC: 3600,
   MIN_TEMPERATURE: 0,
@@ -3416,6 +3417,18 @@ function validateGeminiRequest(body, options) {
       }
       const langRes = validateOptionalAppLanguage(args[8], "appLanguage");
       if (!langRes.ok) return langRes;
+      const historyChars = historyRes.value.reduce(
+        (sum, turn) => sum + turn.parts.reduce((partSum, p) => partSum + p.text.length, 0),
+        0
+      );
+      const combinedContextChars = personaRes.value.systemInstruction.length + (globalInstruction?.length || 0) + msgRes.value.length + historyChars;
+      if (combinedContextChars > GEMINI_LIMITS.MAX_CHAT_COMBINED_CONTEXT_CHARS) {
+        return fail(
+          400,
+          "gemini/input-too-large",
+          `Combined chat context exceeds maximum length (${GEMINI_LIMITS.MAX_CHAT_COMBINED_CONTEXT_CHARS} characters).`
+        );
+      }
       return {
         ok: true,
         action: typedAction,
@@ -3754,14 +3767,27 @@ function validateGeminiRequest(body, options) {
 // src/lib/gemini-server.ts
 var MAX_AI_CLIENT_CACHE = 32;
 var aiInstances = /* @__PURE__ */ new Map();
-function redactSensitive(input) {
-  const str = typeof input === "string" ? input : input?.message || String(input || "");
-  return str.replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").substring(0, 120);
+function redactSensitive(input, extraSecrets = []) {
+  let str = typeof input === "string" ? input : input?.message || String(input || "");
+  const secrets = [
+    process.env.GEMINI_API_KEY,
+    process.env.CLOUDFLARE_API_TOKEN,
+    ...extraSecrets
+  ].map((s) => typeof s === "string" ? s.trim() : "").filter((s) => s.length >= 8);
+  for (const secret of secrets) {
+    if (str.includes(secret)) {
+      str = str.split(secret).join("[REDACTED_SECRET]");
+    }
+  }
+  return str.replace(/AIza[0-9A-Za-z\-_]{15,}/g, "[REDACTED_API_KEY]").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").replace(/([?&](?:key|api_key|token|access_token)=)[^&\s"']+/gi, "$1[REDACTED]").replace(/(x-goog-api-key|x-custom-api-key)\s*[:=]\s*[^\s,;]+/gi, "$1:[REDACTED]").substring(0, 120);
+}
+function escapeXml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function getAi(apiKeyOverride) {
-  const rawKey = apiKeyOverride || process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+  const rawKey = apiKeyOverride || process.env.GEMINI_API_KEY;
   if (!rawKey) {
-    console.warn("Secure Config Alert: Server-side VITE_GEMINI_API_KEY and GEMINI_API_KEY environment variables are missing.");
+    console.warn("Secure Config Alert: Server-side GEMINI_API_KEY environment variable is missing.");
     return null;
   }
   const apiKey = rawKey.trim();
@@ -4132,7 +4158,7 @@ async function generateOrEditImage(prompt, imageBase64, apiKeyOverride) {
         <path d="M-50,0 Q0,80 50,0" fill="none" stroke="#bc77ff" stroke-dasharray="4,4" stroke-width="2"/>
       </g>
       <text x="200" y="320" fill="#00f2ff" font-family="monospace" font-size="12" letter-spacing="2" text-anchor="middle" opacity="0.8">PROTON SYSTEM LAYER</text>
-      <text x="200" y="340" fill="#a4b3c6" font-family="sans-serif" font-size="10" font-weight="bold" text-anchor="middle" opacity="0.6">OFFLINE GENERATION FOR: ${prompt.toUpperCase().substring(0, 30)}...</text>
+      <text x="200" y="340" fill="#a4b3c6" font-family="sans-serif" font-size="10" font-weight="bold" text-anchor="middle" opacity="0.6">OFFLINE GENERATION FOR: ${escapeXml(prompt.toUpperCase().substring(0, 30))}...</text>
     </svg>`;
     return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
   }
@@ -4218,7 +4244,7 @@ async function architectTask(project, temperature = 0.9, apiKeyOverride) {
     };
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] architectTask fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] architectTask fallback triggered: ${redactSensitive(errStr, [apiKeyOverride])}`);
     const endTime = performance.now();
     const materials = [
       { item: "Proton Cloud Infrastructure Node (Local)", cost: "0 GEL (Offline Tier)" },
@@ -4420,7 +4446,7 @@ Respond EXCLUSIVELY in JSON format following this schema:
     };
   } catch (error) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateStrategicObjective fallback triggered: ${errStr.substring(0, 120)}`);
+    console.warn(`[Gemini API] generateStrategicObjective fallback triggered: ${redactSensitive(errStr, [apiKeyOverride])}`);
     if (appLanguage === "ka") {
       return {
         title: "\u10E1\u10D8\u10E1\u10E2\u10D4\u10DB\u10D8\u10E1 \u10DA\u10DD\u10D9\u10D0\u10DA\u10E3\u10E0\u10D8 \u10E0\u10D4\u10DE\u10DA\u10D8\u10D9\u10D0\u10EA\u10D8\u10D0",
@@ -5583,8 +5609,36 @@ function createApiKeyAuthMiddleware(options) {
   return [authenticate];
 }
 
-// src/serverApp.ts
-dotenv.config();
+// src/lib/apiSecurity.ts
+import crypto3 from "crypto";
+var PRIMARY_FIREBASE_PROJECT_ID = "proton-core-ai";
+var KNOWN_FIRESTORE_DATABASE_ID = "ai-studio-01dfb83a-da41-4952-8647-6368b0e05d51";
+var ALLOWED_SERVER_FIREBASE_PROJECT_IDS = /* @__PURE__ */ new Set([PRIMARY_FIREBASE_PROJECT_ID]);
+var GOOGLE_SECURETOKEN_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+var AuthServiceUnavailableError = class extends Error {
+  status = 503;
+  code = "auth/service-unavailable";
+  constructor(message = "Authentication verification service temporarily unavailable") {
+    super(message);
+    this.name = "AuthServiceUnavailableError";
+  }
+};
+var DEFAULT_GEMINI_RATE_LIMITS = {
+  WINDOW_MS: 15 * 60 * 1e3,
+  // 15 minutes
+  MAX_PER_USER: 60,
+  // Authenticated user ceiling per window
+  MAX_PER_IP: 120,
+  // Shared/NAT IP ceiling per window
+  FAILED_AUTH_WINDOW_MS: 15 * 60 * 1e3,
+  // 15 minutes
+  FAILED_AUTH_MAX_PER_IP: 25
+  // Failed/missing auth attempts per IP before lockout
+};
+var DEFAULT_STORAGE_WRITE_RATE_LIMITS = {
+  WINDOW_MS: 15 * 60 * 1e3,
+  MAX_PER_IP: 120
+};
 var _adminAuthMap = /* @__PURE__ */ new Map();
 var _googlePublicCerts = null;
 var _googlePublicCertsExpiresAt = 0;
@@ -5594,21 +5648,42 @@ async function getGooglePublicCerts() {
     return _googlePublicCerts;
   }
   try {
-    const res = await fetch("https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com");
+    const res = await fetch(GOOGLE_SECURETOKEN_CERTS_URL, {
+      signal: AbortSignal.timeout(5e3)
+    });
+    if (!res.ok) {
+      throw new AuthServiceUnavailableError(`Google public certs request failed (${res.status})`);
+    }
+    const payload = await res.json();
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new AuthServiceUnavailableError("Google public certs payload invalid");
+    }
+    const validCerts = {};
+    for (const [kid, pem] of Object.entries(payload)) {
+      if (typeof kid === "string" && kid.trim() && typeof pem === "string" && (pem.includes("BEGIN CERTIFICATE") || pem.includes("BEGIN PUBLIC KEY"))) {
+        validCerts[kid] = pem;
+      }
+    }
+    if (Object.keys(validCerts).length === 0) {
+      throw new AuthServiceUnavailableError("Google public certs response contained no certificates");
+    }
     const cc = res.headers.get("cache-control") || "";
-    const match = cc.match(/max-age=(\d+)/);
-    const maxAge = match ? parseInt(match[1], 10) : 3600;
-    _googlePublicCertsExpiresAt = now + maxAge * 1e3;
-    _googlePublicCerts = await res.json();
-    return _googlePublicCerts || {};
-  } catch (e) {
-    console.warn("[StorageServer] Failed to fetch Google public certs:", e);
-    return _googlePublicCerts || {};
+    const match = cc.match(/max-age=(\d+)/i);
+    const parsedMaxAge = match ? parseInt(match[1], 10) : 3600;
+    const boundedMaxAgeSec = Number.isFinite(parsedMaxAge) ? Math.max(60, Math.min(parsedMaxAge, 86400)) : 3600;
+    _googlePublicCerts = validCerts;
+    _googlePublicCertsExpiresAt = now + boundedMaxAgeSec * 1e3;
+    return _googlePublicCerts;
+  } catch (err) {
+    _googlePublicCerts = null;
+    _googlePublicCertsExpiresAt = 0;
+    console.warn("[AuthSecurity] Failed to fetch Google public certs:", err?.message || String(err));
+    if (err instanceof AuthServiceUnavailableError) {
+      throw err;
+    }
+    throw new AuthServiceUnavailableError("Unable to reach Firebase public certificate authority");
   }
 }
-var PRIMARY_FIREBASE_PROJECT_ID = "proton-core-ai";
-var KNOWN_FIRESTORE_DATABASE_ID = "ai-studio-01dfb83a-da41-4952-8647-6368b0e05d51";
-var ALLOWED_SERVER_FIREBASE_PROJECT_IDS = /* @__PURE__ */ new Set([PRIMARY_FIREBASE_PROJECT_ID]);
 function getTrustedFirebaseProjectIds() {
   const configuredEnvProjectId = typeof process.env.FIREBASE_PROJECT_ID === "string" ? process.env.FIREBASE_PROJECT_ID.trim() : "";
   if (configuredEnvProjectId && configuredEnvProjectId !== KNOWN_FIRESTORE_DATABASE_ID && ALLOWED_SERVER_FIREBASE_PROJECT_IDS.has(configuredEnvProjectId)) {
@@ -5616,65 +5691,98 @@ function getTrustedFirebaseProjectIds() {
   }
   return [PRIMARY_FIREBASE_PROJECT_ID];
 }
-async function verifyFirebaseTokenDirectly(idToken, trustedProjects = getTrustedFirebaseProjectIds(), certProvider) {
+async function verifyFirebaseTokenDirectlyDetailed(idToken, trustedProjects = getTrustedFirebaseProjectIds(), certProvider) {
   const parts = idToken.split(".");
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) {
+    return { ok: false, reason: "invalid_token" };
+  }
   const allowedProjects = Array.from(
     new Set(
       (Array.isArray(trustedProjects) ? trustedProjects : []).map((p) => typeof p === "string" ? p.trim() : "").filter((p) => Boolean(p) && p !== KNOWN_FIRESTORE_DATABASE_ID)
     )
   );
-  if (allowedProjects.length === 0) return null;
+  if (allowedProjects.length === 0) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  let header;
+  let payload;
   try {
     const unpaddedHeader = parts[0].replace(/-/g, "+").replace(/_/g, "/");
     const headerB64 = unpaddedHeader + "=".repeat((4 - unpaddedHeader.length % 4) % 4);
-    const header = JSON.parse(Buffer.from(headerB64, "base64").toString("utf8"));
+    header = JSON.parse(Buffer.from(headerB64, "base64").toString("utf8"));
     const unpaddedPayload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
     const payloadB64 = unpaddedPayload + "=".repeat((4 - unpaddedPayload.length % 4) % 4);
-    const payload = JSON.parse(Buffer.from(payloadB64, "base64").toString("utf8"));
-    if (!header || typeof header !== "object" || Array.isArray(header)) return null;
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
-    if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid.trim()) return null;
-    const certs = certProvider ? await certProvider() : await getGooglePublicCerts();
-    const cert = certs?.[header.kid];
-    if (!cert) return null;
+    payload = JSON.parse(Buffer.from(payloadB64, "base64").toString("utf8"));
+  } catch {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (!header || typeof header !== "object" || Array.isArray(header)) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid.trim()) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (typeof payload.aud !== "string" || !allowedProjects.includes(payload.aud)) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (payload.aud === KNOWN_FIRESTORE_DATABASE_ID) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (payload.iss !== `https://securetoken.google.com/${payload.aud}`) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  const nowSec = Math.floor(Date.now() / 1e3);
+  if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= nowSec) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (typeof payload.iat !== "number" || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (payload.nbf !== void 0 && (typeof payload.nbf !== "number" || !Number.isFinite(payload.nbf) || payload.nbf > nowSec + 300)) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (payload.auth_time !== void 0 && (typeof payload.auth_time !== "number" || !Number.isFinite(payload.auth_time) || payload.auth_time > nowSec + 300)) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (typeof payload.sub !== "string" || !payload.sub.trim() || payload.sub.length > 128) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  let certs;
+  try {
+    certs = certProvider ? await certProvider() : await getGooglePublicCerts();
+  } catch {
+    return { ok: false, reason: "service_unavailable" };
+  }
+  if (!certs || typeof certs !== "object" || Object.keys(certs).length === 0) {
+    return { ok: false, reason: "service_unavailable" };
+  }
+  const cert = certs[header.kid];
+  if (!cert) {
+    return { ok: false, reason: "invalid_token" };
+  }
+  try {
     const verifier = crypto3.createVerify("RSA-SHA256");
     verifier.update(`${parts[0]}.${parts[1]}`);
     const unpaddedSig = parts[2].replace(/-/g, "+").replace(/_/g, "/");
     const sigB64 = unpaddedSig + "=".repeat((4 - unpaddedSig.length % 4) % 4);
     const sig = Buffer.from(sigB64, "base64");
-    if (!verifier.verify(cert, sig)) return null;
-    if (typeof payload.aud !== "string" || !allowedProjects.includes(payload.aud)) return null;
-    if (payload.aud === KNOWN_FIRESTORE_DATABASE_ID) return null;
-    if (payload.iss !== `https://securetoken.google.com/${payload.aud}`) return null;
-    const nowSec = Math.floor(Date.now() / 1e3);
-    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= nowSec) return null;
-    if (typeof payload.iat !== "number" || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) return null;
-    if (payload.auth_time !== void 0 && (typeof payload.auth_time !== "number" || !Number.isFinite(payload.auth_time) || payload.auth_time > nowSec + 300)) {
-      return null;
+    if (!verifier.verify(cert, sig)) {
+      return { ok: false, reason: "invalid_token" };
     }
-    if (typeof payload.sub !== "string" || !payload.sub.trim() || payload.sub.length > 128) return null;
-    return {
+  } catch {
+    return { ok: false, reason: "invalid_token" };
+  }
+  return {
+    ok: true,
+    identity: {
       uid: payload.sub,
       email: typeof payload.email === "string" ? payload.email : void 0,
       aud: payload.aud
-    };
-  } catch {
-    return null;
-  }
-}
-function detectImageMimeType(buffer) {
-  if (!buffer || buffer.length < 12) return null;
-  if (buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255) {
-    return "image/jpeg";
-  }
-  if (buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71 && buffer[4] === 13 && buffer[5] === 10 && buffer[6] === 26 && buffer[7] === 10) {
-    return "image/png";
-  }
-  if (buffer[0] === 82 && buffer[1] === 73 && buffer[2] === 70 && buffer[3] === 70 && buffer[8] === 87 && buffer[9] === 69 && buffer[10] === 66 && buffer[11] === 80) {
-    return "image/webp";
-  }
-  return null;
+    }
+  };
 }
 async function getVerifiedAdminAuth(targetProjectId) {
   const trustedProjects = getTrustedFirebaseProjectIds();
@@ -5685,29 +5793,64 @@ async function getVerifiedAdminAuth(targetProjectId) {
   const { initializeApp: initAdminApp, getApps: getAdminApps } = await import("firebase-admin/app");
   const { getAuth: getAdminAuth } = await import("firebase-admin/auth");
   if (!_adminAuthMap.has(projectId)) {
-    const existing = getAdminApps().find((a) => a.name === projectId || a.name === "[DEFAULT]" && a.options?.projectId === projectId);
+    const existing = getAdminApps().find(
+      (a) => a.name === projectId || a.name === "[DEFAULT]" && a.options?.projectId === projectId
+    );
     const adminApp = existing || initAdminApp({ projectId }, projectId);
     _adminAuthMap.set(projectId, getAdminAuth(adminApp));
   }
   return _adminAuthMap.get(projectId);
 }
+var DEFINITIVE_INVALID_TOKEN_ADMIN_CODES = /* @__PURE__ */ new Set([
+  "auth/id-token-expired",
+  "auth/id-token-revoked",
+  "auth/invalid-id-token",
+  "auth/argument-error",
+  "auth/user-disabled",
+  "auth/user-not-found"
+]);
 async function verifyBearerTokenFromRequest(req, customVerifier, customCertProvider) {
   const authHeader = req.headers.authorization || req.headers["Authorization"];
   const bearerMatch = typeof authHeader === "string" ? authHeader.match(/^Bearer\s+(.+)$/i) : null;
   if (!bearerMatch) {
-    return { error: "Unauthorized: Missing or invalid Authorization header", status: 401 };
+    return {
+      error: "Unauthorized: Missing or invalid Authorization header",
+      status: 401,
+      code: "auth/missing-id-token"
+    };
   }
   const idToken = bearerMatch[1].trim().replace(/^["']|["']$/g, "");
   if (!idToken) {
-    return { error: "Unauthorized: Empty authentication token", status: 401 };
+    return {
+      error: "Unauthorized: Empty authentication token",
+      status: 401,
+      code: "auth/missing-id-token"
+    };
   }
   if (customVerifier) {
     try {
       const customResult = await customVerifier(idToken);
-      if (customResult?.uid) return { uid: customResult.uid };
-      return { error: "Unauthorized: Invalid or expired Firebase authentication token", status: 401, code: "auth/invalid-id-token" };
+      if (customResult?.uid) {
+        return { uid: customResult.uid, email: customResult.email };
+      }
+      return {
+        error: "Unauthorized: Invalid or expired Firebase authentication token",
+        status: 401,
+        code: "auth/invalid-id-token"
+      };
     } catch (e) {
-      return { error: e?.message || "Unauthorized", status: 401, code: e?.code || "auth/invalid-id-token" };
+      if (e instanceof AuthServiceUnavailableError || e?.code === "auth/service-unavailable" || e?.status === 503) {
+        return {
+          error: "Service unavailable: Authentication verification service temporarily unavailable",
+          status: 503,
+          code: "auth/service-unavailable"
+        };
+      }
+      return {
+        error: "Unauthorized: Invalid or expired Firebase authentication token",
+        status: 401,
+        code: e?.code || "auth/invalid-id-token"
+      };
     }
   }
   const tokenKind = classifyBearerToken(idToken);
@@ -5730,9 +5873,21 @@ async function verifyBearerTokenFromRequest(req, customVerifier, customCertProvi
   }
   const trustedProjects = getTrustedFirebaseProjectIds();
   if (customCertProvider) {
-    const directResult = await verifyFirebaseTokenDirectly(idToken, trustedProjects, customCertProvider);
-    if (directResult?.uid) {
-      return { uid: directResult.uid, email: directResult.email, aud: directResult.aud };
+    const directResult2 = await verifyFirebaseTokenDirectlyDetailed(idToken, trustedProjects, customCertProvider);
+    if (directResult2.ok) {
+      return {
+        uid: directResult2.identity.uid,
+        email: directResult2.identity.email,
+        aud: directResult2.identity.aud
+      };
+    }
+    if (directResult2.reason === "service_unavailable") {
+      return {
+        error: "Service unavailable: Authentication verification service temporarily unavailable",
+        status: 503,
+        code: "auth/service-unavailable",
+        reason: "Certificate authority unavailable"
+      };
     }
     return {
       error: "Unauthorized: Invalid or expired Firebase authentication token",
@@ -5742,6 +5897,7 @@ async function verifyBearerTokenFromRequest(req, customVerifier, customCertProvi
     };
   }
   let lastAuthError = null;
+  let adminExplicitlyRejectedToken = false;
   for (const projId of trustedProjects) {
     try {
       const authInstance = await getVerifiedAdminAuth(projId);
@@ -5749,16 +5905,37 @@ async function verifyBearerTokenFromRequest(req, customVerifier, customCertProvi
       if (decoded?.uid && typeof decoded.aud === "string" && trustedProjects.includes(decoded.aud) && decoded.aud === projId && decoded.aud !== KNOWN_FIRESTORE_DATABASE_ID) {
         return { uid: decoded.uid, email: decoded.email, aud: decoded.aud };
       }
+      adminExplicitlyRejectedToken = true;
     } catch (authErr) {
       lastAuthError = authErr;
+      if (typeof authErr?.code === "string" && DEFINITIVE_INVALID_TOKEN_ADMIN_CODES.has(authErr.code)) {
+        adminExplicitlyRejectedToken = true;
+      }
     }
   }
-  try {
-    const directResult = await verifyFirebaseTokenDirectly(idToken, trustedProjects);
-    if (directResult?.uid) {
-      return { uid: directResult.uid, email: directResult.email, aud: directResult.aud };
-    }
-  } catch {
+  if (adminExplicitlyRejectedToken && lastAuthError?.code === "auth/id-token-revoked") {
+    return {
+      error: "Unauthorized: Firebase authentication token has been revoked",
+      status: 401,
+      code: "auth/id-token-revoked",
+      reason: "Token revoked"
+    };
+  }
+  const directResult = await verifyFirebaseTokenDirectlyDetailed(idToken, trustedProjects);
+  if (directResult.ok) {
+    return {
+      uid: directResult.identity.uid,
+      email: directResult.identity.email,
+      aud: directResult.identity.aud
+    };
+  }
+  if (directResult.reason === "service_unavailable") {
+    return {
+      error: "Service unavailable: Authentication verification service temporarily unavailable",
+      status: 503,
+      code: "auth/service-unavailable",
+      reason: "Firebase Admin SDK and Google public certificates unavailable"
+    };
   }
   return {
     error: "Unauthorized: Invalid or expired Firebase authentication token",
@@ -5766,6 +5943,172 @@ async function verifyBearerTokenFromRequest(req, customVerifier, customCertProvi
     code: lastAuthError?.code || "auth/invalid-id-token",
     reason: lastAuthError?.message || "Token verification rejected"
   };
+}
+function hashRateBucketKey(prefix, rawSubject) {
+  const digest = crypto3.createHash("sha256").update(`${prefix}:${rawSubject}`, "utf8").digest("hex");
+  return `${prefix}:${digest}`;
+}
+function isActiveRateLimitBucket(record, now) {
+  if (!record) return false;
+  if (record.resetTime instanceof Date && record.resetTime.getTime() <= now) {
+    return false;
+  }
+  return true;
+}
+function applyRateLimitHeaders(res, limit, record, now, exceeded) {
+  const remaining = Math.max(0, limit - record.totalHits);
+  res.setHeader("RateLimit-Limit", String(limit));
+  res.setHeader("RateLimit-Remaining", String(remaining));
+  if (record.resetTime instanceof Date && Number.isFinite(record.resetTime.getTime())) {
+    const resetSeconds = Math.max(1, Math.ceil((record.resetTime.getTime() - now) / 1e3));
+    res.setHeader("RateLimit-Reset", String(resetSeconds));
+    if (exceeded) {
+      res.setHeader("Retry-After", String(resetSeconds));
+    }
+  }
+}
+function createGeminiSecurityMiddleware(options = {}) {
+  const rl = options.rateLimitOptions || {};
+  const nowMs = rl.nowMs || (() => Date.now());
+  const windowMs = rl.windowMs ?? DEFAULT_GEMINI_RATE_LIMITS.WINDOW_MS;
+  const maxPerUser = rl.maxPerUser ?? DEFAULT_GEMINI_RATE_LIMITS.MAX_PER_USER;
+  const maxPerIp = rl.maxPerIp ?? DEFAULT_GEMINI_RATE_LIMITS.MAX_PER_IP;
+  const failedAuthWindowMs = rl.failedAuthWindowMs ?? DEFAULT_GEMINI_RATE_LIMITS.FAILED_AUTH_WINDOW_MS;
+  const failedAuthMaxPerIp = rl.failedAuthMaxPerIp ?? DEFAULT_GEMINI_RATE_LIMITS.FAILED_AUTH_MAX_PER_IP;
+  const rejectPermissiveTrustProxy = rl.rejectPermissiveTrustProxy ?? true;
+  const mainStore = rl.rateLimitStore || createInMemoryApiKeyRateLimitStore({ nowMs });
+  const failedAuthStore = rl.failedAuthRateLimitStore || createInMemoryApiKeyRateLimitStore({ nowMs });
+  let trustProxyNoticeSent = false;
+  const authenticateAndRateLimit = async (req, res, next) => {
+    const now = nowMs();
+    const trustCheck = validateExpressTrustProxy(req);
+    if (!trustCheck.valid) {
+      if (!trustProxyNoticeSent) {
+        trustProxyNoticeSent = true;
+        rl.onTrustProxyWarning?.(trustCheck);
+      }
+      if (rejectPermissiveTrustProxy) {
+        return res.status(500).json({
+          error: "Server configuration error: insecure Express trust proxy setting",
+          code: "auth/invalid-trust-proxy-config"
+        });
+      }
+    } else if (trustCheck.warning && !trustProxyNoticeSent) {
+      trustProxyNoticeSent = true;
+      rl.onTrustProxyWarning?.(trustCheck);
+    }
+    const clientIp = trustCheck.clientIp || req.ip || "unknown";
+    const failedIpBucket = hashRateBucketKey("gemini_failed_ip_v1", clientIp);
+    if (typeof failedAuthStore.get === "function") {
+      const existingFailed = await failedAuthStore.get(failedIpBucket);
+      if (isActiveRateLimitBucket(existingFailed, now) && existingFailed.totalHits >= failedAuthMaxPerIp) {
+        applyRateLimitHeaders(res, failedAuthMaxPerIp, existingFailed, now, true);
+        return res.status(429).json({
+          error: "Too many failed authentication attempts. Please retry later.",
+          code: "auth/rate-limited",
+          isQuotaError: true
+        });
+      }
+    }
+    const recordFailedAttempt = async (status, error, code) => {
+      if (status === 401) {
+        const failRecord = await failedAuthStore.increment(failedIpBucket, failedAuthWindowMs);
+        const exceeded = failRecord.totalHits > failedAuthMaxPerIp;
+        applyRateLimitHeaders(res, failedAuthMaxPerIp, failRecord, now, exceeded);
+        if (exceeded) {
+          return res.status(429).json({
+            error: "Too many failed authentication attempts. Please retry later.",
+            code: "auth/rate-limited",
+            isQuotaError: true
+          });
+        }
+      }
+      return res.status(status).json({ error, code });
+    };
+    const token = extractBearerToken(req);
+    if (!token) {
+      return recordFailedAttempt(
+        401,
+        "Unauthorized: Authentication required for AI endpoints",
+        "auth/missing-id-token"
+      );
+    }
+    const authResult = await verifyBearerTokenFromRequest(
+      req,
+      options.verifyIdToken,
+      options.getPublicCerts
+    );
+    if (!authResult.uid) {
+      return recordFailedAttempt(
+        authResult.status || 401,
+        authResult.error || "Unauthorized: Invalid or expired Firebase authentication token",
+        authResult.code || "auth/invalid-id-token"
+      );
+    }
+    const verifiedUid = authResult.uid;
+    req.apiAuth = {
+      authType: "firebase",
+      uid: verifiedUid,
+      email: authResult.email,
+      aud: authResult.aud
+    };
+    const userBucket = hashRateBucketKey("gemini_uid_v1", verifiedUid);
+    const ipBucket = hashRateBucketKey("gemini_ip_v1", clientIp);
+    if (typeof mainStore.get === "function") {
+      const existingIp = await mainStore.get(ipBucket);
+      if (isActiveRateLimitBucket(existingIp, now) && existingIp.totalHits >= maxPerIp) {
+        applyRateLimitHeaders(res, maxPerIp, existingIp, now, true);
+        return res.status(429).json({
+          isQuotaError: true,
+          code: "gemini/rate-limited",
+          error: "Too many AI requests from this IP. Please try again shortly.",
+          messageEn: "Too many AI requests from this IP. Please try again shortly.",
+          messageKa: "\u10D0\u10DB IP \u10DB\u10D8\u10E1\u10D0\u10DB\u10D0\u10E0\u10D7\u10D8\u10D3\u10D0\u10DC \u10D6\u10D4\u10D3\u10DB\u10D4\u10E2\u10D0\u10D3 \u10D1\u10D4\u10D5\u10E0\u10D8 AI \u10DB\u10DD\u10D7\u10EE\u10DD\u10D5\u10DC\u10D0 \u10D3\u10D0\u10E4\u10D8\u10E5\u10E1\u10D8\u10E0\u10D3\u10D0. \u10D2\u10D7\u10EE\u10DD\u10D5\u10D7 \u10E1\u10EA\u10D0\u10D3\u10DD\u10D7 \u10DB\u10DD\u10D2\u10D5\u10D8\u10D0\u10DC\u10D4\u10D1\u10D8\u10D7."
+        });
+      }
+    }
+    const userRecord = await mainStore.increment(userBucket, windowMs);
+    if (userRecord.totalHits > maxPerUser) {
+      applyRateLimitHeaders(res, maxPerUser, userRecord, now, true);
+      return res.status(429).json({
+        isQuotaError: true,
+        code: "gemini/rate-limited",
+        error: "AI request quota exceeded for this account. Please wait before trying again.",
+        messageEn: "AI request quota exceeded for this account. Please wait before trying again.",
+        messageKa: "\u10D7\u10E5\u10D5\u10D4\u10DC\u10D8 \u10D0\u10DC\u10D2\u10D0\u10E0\u10D8\u10E8\u10D8\u10E1 AI \u10DB\u10DD\u10D7\u10EE\u10DD\u10D5\u10DC\u10D4\u10D1\u10D8\u10E1 \u10DA\u10D8\u10DB\u10D8\u10E2\u10D8 \u10D0\u10DB\u10DD\u10D8\u10EC\u10E3\u10E0\u10D0. \u10D2\u10D7\u10EE\u10DD\u10D5\u10D7 \u10D3\u10D0\u10D4\u10DA\u10DD\u10D3\u10DD\u10D7 \u10D3\u10D0 \u10E1\u10EA\u10D0\u10D3\u10DD\u10D7 \u10D7\u10D0\u10D5\u10D8\u10D3\u10D0\u10DC."
+      });
+    }
+    const ipRecord = await mainStore.increment(ipBucket, windowMs);
+    if (ipRecord.totalHits > maxPerIp) {
+      applyRateLimitHeaders(res, maxPerIp, ipRecord, now, true);
+      return res.status(429).json({
+        isQuotaError: true,
+        code: "gemini/rate-limited",
+        error: "Too many AI requests from this IP. Please try again shortly.",
+        messageEn: "Too many AI requests from this IP. Please try again shortly.",
+        messageKa: "\u10D0\u10DB IP \u10DB\u10D8\u10E1\u10D0\u10DB\u10D0\u10E0\u10D7\u10D8\u10D3\u10D0\u10DC \u10D6\u10D4\u10D3\u10DB\u10D4\u10E2\u10D0\u10D3 \u10D1\u10D4\u10D5\u10E0\u10D8 AI \u10DB\u10DD\u10D7\u10EE\u10DD\u10D5\u10DC\u10D0 \u10D3\u10D0\u10E4\u10D8\u10E5\u10E1\u10D8\u10E0\u10D3\u10D0. \u10D2\u10D7\u10EE\u10DD\u10D5\u10D7 \u10E1\u10EA\u10D0\u10D3\u10DD\u10D7 \u10DB\u10DD\u10D2\u10D5\u10D8\u10D0\u10DC\u10D4\u10D1\u10D8\u10D7."
+      });
+    }
+    applyRateLimitHeaders(res, maxPerUser, userRecord, now, false);
+    return next();
+  };
+  return [authenticateAndRateLimit];
+}
+
+// src/serverApp.ts
+dotenv.config();
+function detectImageMimeType(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255) {
+    return "image/jpeg";
+  }
+  if (buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71 && buffer[4] === 13 && buffer[5] === 10 && buffer[6] === 26 && buffer[7] === 10) {
+    return "image/png";
+  }
+  if (buffer[0] === 82 && buffer[1] === 73 && buffer[2] === 70 && buffer[3] === 70 && buffer[8] === 87 && buffer[9] === 69 && buffer[10] === 66 && buffer[11] === 80) {
+    return "image/webp";
+  }
+  return null;
 }
 function createApiApp(options) {
   const app2 = express();
@@ -5784,19 +6127,16 @@ function createApiApp(options) {
     xFrameOptions: false,
     originAgentCluster: false
   }));
-  const apiLimiter = rateLimit({
-    windowMs: 15 * 60 * 1e3,
-    // 15 minutes
-    max: 150,
-    // limit each IP to 150 API calls per window
+  const storageWriteLimiter = rateLimit({
+    windowMs: DEFAULT_STORAGE_WRITE_RATE_LIMITS.WINDOW_MS,
+    max: DEFAULT_STORAGE_WRITE_RATE_LIMITS.MAX_PER_IP,
     standardHeaders: true,
     legacyHeaders: false,
     validate: false,
-    handler: (req, res) => {
+    handler: (_req, res) => {
       res.status(429).json({
-        isQuotaError: true,
-        messageEn: "Too many automated API requests from this IP. Please try again in 15 minutes.",
-        messageKa: "Too many automated API requests from this IP. Please try again in 15 minutes."
+        error: "Too many storage write requests from this IP. Please try again later.",
+        code: "storage/rate-limited"
       });
     }
   });
@@ -5820,7 +6160,12 @@ function createApiApp(options) {
   };
   const apiRouter = express.Router();
   apiRouter.use(cacheControlMiddleware);
-  apiRouter.use("/gemini", apiLimiter);
+  const geminiSecurityMiddleware = createGeminiSecurityMiddleware({
+    verifyIdToken: options?.verifyIdToken,
+    getPublicCerts: options?.getPublicCerts,
+    rateLimitOptions: options?.geminiRateLimitOptions
+  });
+  apiRouter.use("/gemini", ...geminiSecurityMiddleware);
   const healthHandler = (req, res) => {
     res.json({
       status: "ok",
@@ -5883,7 +6228,7 @@ function createApiApp(options) {
     const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://ntndwrpruyrttlpjptzf.supabase.co";
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
     const timestamp = Date.now();
-    const randomSuffix = crypto3.randomUUID().replace(/-/g, "").substring(0, 10);
+    const randomSuffix = crypto4.randomUUID().replace(/-/g, "").substring(0, 10);
     const cleanProdId = typeof productId === "string" ? productId.replace(/[^a-zA-Z0-9_-]/g, "_").substring(0, 32) : "prod";
     const storagePath = `${verifiedUid}/${cleanProdId}_${timestamp}_${randomSuffix}.${ext}`;
     if (!serviceRoleKey) {
@@ -6064,9 +6409,9 @@ function createApiApp(options) {
       return res.status(500).json({ error: "Internal server error during image deletion" });
     }
   };
-  apiRouter.post("/storage/upload-listing-image", uploadHandler);
-  apiRouter.post("/storage/delete-listing-image", deleteHandler);
-  apiRouter.delete("/storage/file/:uid/:filename", (req, res, next) => {
+  apiRouter.post("/storage/upload-listing-image", storageWriteLimiter, uploadHandler);
+  apiRouter.post("/storage/delete-listing-image", storageWriteLimiter, deleteHandler);
+  apiRouter.delete("/storage/file/:uid/:filename", storageWriteLimiter, (req, res, next) => {
     req.body = { path: `${req.params.uid}/${req.params.filename}` };
     return deleteHandler(req, res, next);
   });
@@ -6126,7 +6471,7 @@ function createApiApp(options) {
       });
     }
     const timestamp = Date.now();
-    const uniqueSuffix = crypto3.randomUUID().replace(/-/g, "").substring(0, 8);
+    const uniqueSuffix = crypto4.randomUUID().replace(/-/g, "").substring(0, 8);
     const storagePath = `${verifiedUid}/clip_${timestamp}_${uniqueSuffix}.${ext}`;
     const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://ntndwrpruyrttlpjptzf.supabase.co";
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
@@ -6248,8 +6593,8 @@ function createApiApp(options) {
       return res.status(500).json({ error: "Internal server error during clip deletion" });
     }
   };
-  apiRouter.post("/storage/create-clip-upload-url", createClipUploadUrlHandler);
-  apiRouter.post("/storage/delete-clip-video", deleteClipVideoHandler);
+  apiRouter.post("/storage/create-clip-upload-url", storageWriteLimiter, createClipUploadUrlHandler);
+  apiRouter.post("/storage/delete-clip-video", storageWriteLimiter, deleteClipVideoHandler);
   const geminiHandler = async (req, res) => {
     const validation = validateGeminiRequest(req.body, {
       contentLengthHeader: req.headers["content-length"],
@@ -6322,7 +6667,14 @@ function createApiApp(options) {
       res.json(result);
     } catch (error) {
       const errStr = error?.message || String(error || "");
-      const safeErrSummary = errStr.replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").substring(0, 200);
+      let safeErrSummary = errStr;
+      for (const secret of [process.env.GEMINI_API_KEY, process.env.CLOUDFLARE_API_TOKEN, customApiKey]) {
+        const trimmed = typeof secret === "string" ? secret.trim() : "";
+        if (trimmed.length >= 8 && safeErrSummary.includes(trimmed)) {
+          safeErrSummary = safeErrSummary.split(trimmed).join("[REDACTED_SECRET]");
+        }
+      }
+      safeErrSummary = safeErrSummary.replace(/AIza[0-9A-Za-z\-_]{15,}/g, "[REDACTED_API_KEY]").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").replace(/([?&](?:key|api_key|token|access_token)=)[^&\s"']+/gi, "$1[REDACTED]").replace(/(x-goog-api-key|x-custom-api-key)\s*[:=]\s*[^\s,;]+/gi, "$1:[REDACTED]").substring(0, 200);
       console.warn(`Gemini Request [action: ${action}] error:`, safeErrSummary);
       if (errStr.includes("429") || errStr.toLowerCase().includes("quota") || errStr.toLowerCase().includes("limit") || errStr.includes("RESOURCE_EXHAUSTED")) {
         const errorMsg = JSON.stringify({
@@ -6655,7 +7007,7 @@ function createApiApp(options) {
           });
         }
       }
-      let listingId = `list-${crypto3.randomUUID()}`;
+      let listingId = `list-${crypto4.randomUUID()}`;
       if (body.id !== void 0 && body.id !== null && body.id !== "") {
         if (typeof body.id !== "string" || !VALID_LISTING_ID_REGEX.test(body.id.trim())) {
           return res.status(400).json({
@@ -6985,7 +7337,7 @@ function createApiApp(options) {
       const sellerNameRaw = typeof body.sellerName === "string" ? body.sellerName.trim() : "";
       const sellerName = (sellerNameRaw || (authRes.email ? String(authRes.email).split("@")[0] : "") || "Proton Merchant").slice(0, 120);
       const normalizedTitle = title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
-      const registryKey = crypto3.createHash("sha256").update(`${authRes.uid}_${category.toLowerCase()}_${normalizedTitle || title.toLowerCase()}`).digest("hex");
+      const registryKey = crypto4.createHash("sha256").update(`${authRes.uid}_${category.toLowerCase()}_${normalizedTitle || title.toLowerCase()}`).digest("hex");
       const { Timestamp } = await import("firebase-admin/firestore");
       const dbAdmin = await (options?.getAdminFirestore ? options.getAdminFirestore() : getAdminFirestoreInstance());
       const registryRef = dbAdmin.collection("seller_freshness_registry").doc(registryKey);
@@ -7089,7 +7441,8 @@ function createApiApp(options) {
     try {
       const listing = listingId ? await fetchListingPreviewData(listingId) : null;
       const baseHtml = loadBaseHtml();
-      const host = req.get("x-forwarded-host") || req.get("host") || "";
+      const rawHost = (req.get("x-forwarded-host") || req.get("host") || "").trim();
+      const host = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ? rawHost : "";
       const runtimeOrigin = host ? `https://${host}` : void 0;
       const canonicalOrigin = resolveCanonicalOrigin({
         configuredOrigin: process.env.PUBLIC_SITE_URL,
@@ -7127,14 +7480,30 @@ function createApiApp(options) {
       path: `/api${req.path}`
     });
   });
-  app2.use((err, req, res, next) => {
-    console.error("[ServerError]:", err);
-    if (!res.headersSent) {
-      res.status(err.status || 500).json({
-        error: "Server Error",
-        message: err?.message || "An unexpected error occurred"
+  app2.use((err, req, res, _next) => {
+    if (res.headersSent) {
+      return;
+    }
+    if (err?.type === "entity.too.large" || err?.status === 413) {
+      return res.status(413).json({
+        error: "Request payload exceeds maximum allowed size.",
+        code: "gemini/payload-too-large"
       });
     }
+    if (err?.type === "entity.parse.failed" || err instanceof SyntaxError && err?.status === 400) {
+      return res.status(400).json({
+        error: "Malformed JSON request body.",
+        code: "gemini/invalid-body"
+      });
+    }
+    const safeStatus = typeof err?.status === "number" && err.status >= 400 && err.status < 500 ? err.status : 500;
+    const rawMsg = typeof err?.message === "string" ? err.message : "Unexpected server error";
+    const safeLogMsg = rawMsg.replace(/AIza[0-9A-Za-z\-_]{15,}/g, "[REDACTED_API_KEY]").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").substring(0, 200);
+    console.error(`[ServerError ${req.method} ${req.path}]:`, safeLogMsg);
+    return res.status(safeStatus).json({
+      error: safeStatus < 500 ? "Bad Request" : "Server Error",
+      message: safeStatus < 500 ? "Invalid request." : "An unexpected error occurred"
+    });
   });
   return app2;
 }
@@ -7260,11 +7629,11 @@ function handler(req, res) {
     }
     return serverApp_default(req, res);
   } catch (err) {
-    console.error("[Vercel Serverless Invocation Caught Error]:", err);
+    console.error("[Vercel Serverless Invocation Caught Error]:", err?.message || "Unexpected invocation failure");
     if (!res.headersSent) {
       res.status(500).json({
         error: "Internal Server Error in Serverless Handler",
-        message: err?.message || String(err)
+        message: "An unexpected server error occurred"
       });
     }
   }

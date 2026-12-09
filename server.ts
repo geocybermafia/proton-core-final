@@ -73,7 +73,7 @@ async function startServer() {
     console.log(`Server running on http://localhost:${PORT}`);
     
     // Non-sensitive key presence check at server startup
-    const gk = Boolean(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY);
+    const gk = Boolean(process.env.GEMINI_API_KEY);
     const ssk = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY);
     
     console.log("[CONFIG SECURE CHECK] Security environment state on startup:");
