@@ -190,17 +190,35 @@
         "creatorId": { "type": "string" },
         "creatorName": { "type": "string" },
         "creatorAvatar": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "duration": { "type": "number" },
         "likes": { "type": "array" },
         "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "lastCommentOpId": { "type": "string" },
         "soundName": { "type": "string" },
         "productId": { "type": "string" },
+        "productInfo": { "type": "object" },
+        "trimStart": { "type": "number" },
+        "trimEnd": { "type": "number" },
         "createdAt": { "type": "number" }
       },
-      "required": ["id", "videoUrl", "caption", "creatorId", "creatorName", "createdAt"]
+      "required": ["id", "videoUrl", "caption", "creatorId", "creatorName", "likesCount", "commentsCount", "createdAt"]
+    },
+    "ClipLike": {
+      "title": "Clip Like Marker",
+      "description": "Per-user deduplicated like record atomically coupled to clip likesCount (+1/-1)",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "clipId": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "clipId", "createdAt"]
     },
     "ClipComment": {
       "title": "Clip Comment",
-      "description": "User comments on video clips",
+      "description": "User comments on video clips atomically coupled to clip commentsCount (+1/-1)",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -524,9 +542,13 @@
       "schema": "Clip",
       "description": "Global user-generated video reels / TikTok-style platform clips"
     },
+    "/clips/{clipId}/likes/{userId}": {
+      "schema": "ClipLike",
+      "description": "Per-user atomic like marker document preventing duplicate likes and arbitrary likesCount spoofing"
+    },
     "/clips/{clipId}/comments/{commentId}": {
       "schema": "ClipComment",
-      "description": "Subcollection of comments left on a specific video clip"
+      "description": "Subcollection of comments left on a specific video clip atomically synchronized with commentsCount"
     },
     "/shared_specs/{specId}": {
       "schema": "SharedSpec",

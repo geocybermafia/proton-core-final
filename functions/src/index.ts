@@ -1,5 +1,5 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
@@ -2314,5 +2314,78 @@ export const onOrderUpdated = onDocumentUpdated(
   }
 );
 
+/**
+ * Helper to delete a subcollection on a deleted Clip document in bounded batches.
+ */
+async function deleteClipSubcollectionBatch(
+  firestore: any,
+  clipId: string,
+  subcollectionName: "likes" | "comments",
+  batchSize = 400
+): Promise<number> {
+  const subRef = firestore.collection("clips").doc(clipId).collection(subcollectionName);
+  let totalDeleted = 0;
 
+  // Sweep in bounded chunks so large clips with > 400 likes/comments never hit batch limits
+  while (true) {
+    const snap = await subRef.limit(batchSize).get();
+    if (!snap || snap.empty || !Array.isArray(snap.docs) || snap.docs.length === 0) {
+      break;
+    }
 
+    const batch = firestore.batch();
+    for (const docSnap of snap.docs) {
+      batch.delete(docSnap.ref);
+    }
+    await batch.commit();
+    totalDeleted += snap.docs.length;
+
+    if (snap.docs.length < batchSize) {
+      break;
+    }
+  }
+
+  return totalDeleted;
+}
+
+export async function processClipDeletedCleanup(params: {
+  clipId: string;
+  firestore: any;
+}): Promise<{ likesDeleted: number; commentsDeleted: number }> {
+  const { clipId, firestore } = params;
+  if (!clipId || typeof clipId !== "string" || !clipId.trim()) {
+    return { likesDeleted: 0, commentsDeleted: 0 };
+  }
+
+  const likesDeleted = await deleteClipSubcollectionBatch(firestore, clipId, "likes");
+  const commentsDeleted = await deleteClipSubcollectionBatch(firestore, clipId, "comments");
+  return { likesDeleted, commentsDeleted };
+}
+
+/**
+ * Backend Event Trigger: onClipDeleted
+ *
+ * Cleans up per-user `likes/{userId}` documents (which have `allow list: if false`)
+ * and any overflow `comments/{commentId}` documents when a Clip document is deleted.
+ */
+export const onClipDeleted = onDocumentDeleted(
+  {
+    document: "clips/{clipId}",
+    database: DATABASE_ID
+  },
+  async (event) => {
+    try {
+      const snap = event.data;
+      const clipId = event.params?.clipId || snap?.id;
+      if (!clipId) return;
+      const firestore = snap?.ref?.firestore || db;
+
+      const result = await processClipDeletedCleanup({ clipId, firestore });
+      console.log(
+        `[onClipDeleted] Cleaned up clip ${clipId}: ${result.likesDeleted} likes, ${result.commentsDeleted} comments removed.`
+      );
+    } catch (error) {
+      console.error(`[onClipDeleted] Error cleaning up subcollections for clip ${event.params?.clipId}:`, error);
+    }
+  }
+);

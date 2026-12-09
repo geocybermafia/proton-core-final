@@ -306,6 +306,7 @@ export interface ClipPlayerProps {
   appliedFixes: { [clipId: string]: string[] };
   expandedCaptions: { [clipId: string]: boolean };
   commentsCount: number;
+  isLikedByMe?: boolean;
   currentUser: any | null;
   hasSellerListings: boolean;
   language: 'en' | 'ka';
@@ -355,8 +356,9 @@ export function ClipPlayer({
   dynamicPlaceholderThumbnails,
   expandedCaptions,
   commentsCount,
+  isLikedByMe: isLikedByMeProp,
   currentUser,
-  hasSellerListings,
+  hasSellerListings: _hasSellerListings,
   language,
   videoRefCallback,
   videoElement,
@@ -384,7 +386,7 @@ export function ClipPlayer({
   onRetryVideo,
   onFullscreenRequestRef
 }: ClipPlayerProps) {
-  const isLikedByMe = clip.likes?.includes(currentUser?.uid || '');
+  const isLikedByMe = isLikedByMeProp ?? Boolean(clip.likes?.includes(currentUser?.uid || ''));
   const hasProduct = !!clip.productId;
   const isVirtualMounted = isMounted ?? (Math.abs(idx - currentIndex) <= 1);
   const isCurrentActive = idx === currentIndex;
@@ -1280,33 +1282,35 @@ export function ClipPlayer({
                     </div>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      await exitFullscreenIfNeeded();
-                      onRunAutoFix(clip);
-                      setIsMobileMoreOpen(false);
-                    }}
-                    className={cn(
-                      'w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-left text-xs font-semibold transition-colors cursor-pointer',
-                      isTrimmed
-                        ? 'bg-proton-accent/20 text-white border border-proton-accent/40'
-                        : 'text-zinc-100 hover:bg-white/[0.08]'
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Scissors size={16} className="text-zinc-300" />
-                      <span>{language === 'ka' ? 'ვიდეოს მოჭრა' : 'Trim & Adjust'}</span>
-                    </div>
-                    {isTrimmed && (
-                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-proton-accent/20 text-proton-accent font-mono">
-                        {language === 'ka' ? 'მოჭრილი' : 'Trimmed'}
-                      </span>
-                    )}
-                  </button>
+                  {clip.creatorId === currentUser?.uid && (
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        await exitFullscreenIfNeeded();
+                        onRunAutoFix(clip);
+                        setIsMobileMoreOpen(false);
+                      }}
+                      className={cn(
+                        'w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-left text-xs font-semibold transition-colors cursor-pointer',
+                        isTrimmed
+                          ? 'bg-proton-accent/20 text-white border border-proton-accent/40'
+                          : 'text-zinc-100 hover:bg-white/[0.08]'
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Scissors size={16} className="text-zinc-300" />
+                        <span>{language === 'ka' ? 'ვიდეოს მოჭრა' : 'Trim & Adjust'}</span>
+                      </div>
+                      {isTrimmed && (
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-proton-accent/20 text-proton-accent font-mono">
+                          {language === 'ka' ? 'მოჭრილი' : 'Trimmed'}
+                        </span>
+                      )}
+                    </button>
+                  )}
 
-                  {(clip.creatorId === currentUser?.uid || (currentUser && hasSellerListings)) && (
+                  {clip.creatorId === currentUser?.uid && (
                     <button
                       type="button"
                       onClick={async (e) => {
@@ -1662,29 +1666,31 @@ export function ClipPlayer({
             <Sparkles className="h-5 w-5" />
           </button>
 
-          {/* Trim & Adjust */}
-          <div className="flex flex-col items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onRunAutoFix(clip)}
-              aria-label={language === 'ka' ? 'ვიდეოს მოჭრა და მორგება' : 'Trim and adjust video'}
-              title={language === 'ka' ? 'ვიდეოს მოჭრა და მორგება' : 'Trim & Adjust Video'}
-              className={cn(
-                'w-11 h-11 min-w-[44px] min-h-[44px] rounded-full border backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center',
-                isTrimmed
-                  ? 'bg-proton-accent/20 border-proton-accent text-proton-accent'
-                  : 'bg-zinc-900/90 border-white/[0.1] text-zinc-200 hover:bg-zinc-800'
-              )}
-            >
-              <Scissors className="h-5 w-5" />
-            </button>
-            <span className="text-[11px] font-medium text-zinc-400">
-              {language === 'ka' ? 'მოჭრა' : 'Trim'}
-            </span>
-          </div>
+          {/* Trim & Adjust (Owner only) */}
+          {clip.creatorId === currentUser?.uid && (
+            <div className="flex flex-col items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onRunAutoFix(clip)}
+                aria-label={language === 'ka' ? 'ვიდეოს მოჭრა და მორგება' : 'Trim and adjust video'}
+                title={language === 'ka' ? 'ვიდეოს მოჭრა და მორგება' : 'Trim & Adjust Video'}
+                className={cn(
+                  'w-11 h-11 min-w-[44px] min-h-[44px] rounded-full border backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center',
+                  isTrimmed
+                    ? 'bg-proton-accent/20 border-proton-accent text-proton-accent'
+                    : 'bg-zinc-900/90 border-white/[0.1] text-zinc-200 hover:bg-zinc-800'
+                )}
+              >
+                <Scissors className="h-5 w-5" />
+              </button>
+              <span className="text-[11px] font-medium text-zinc-400">
+                {language === 'ka' ? 'მოჭრა' : 'Trim'}
+              </span>
+            </div>
+          )}
 
-          {/* Tag Product */}
-          {(clip.creatorId === currentUser?.uid || (currentUser && hasSellerListings)) && (
+          {/* Tag Product (Owner only) */}
+          {clip.creatorId === currentUser?.uid && (
             <div className="flex flex-col items-center gap-1">
               <button
                 type="button"

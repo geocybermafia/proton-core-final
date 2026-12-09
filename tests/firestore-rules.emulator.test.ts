@@ -1294,3 +1294,263 @@ describe('G. Physical Listing Sold Security & Order Lifecycle', () => {
     );
   });
 });
+
+// ============================================================================
+// H. PROTON Clips Security Hardening (Atomic Likes, Comments & Ownership)
+// ============================================================================
+describe('H. PROTON Clips Security Hardening', () => {
+  const CLIP_ID = 'clip_sec_001';
+  const TAGGED_LISTING_ID = 'listing_clip_tag_001';
+
+  async function seedActiveListingForClipTag(listingId: string, sellerId: string): Promise<void> {
+    await seedDocumentBypassingRules('listings', listingId, {
+      id: listingId,
+      title: 'Studio Ring Light',
+      price: 89,
+      currency: 'USD',
+      category: 'electronics',
+      country: 'Georgia',
+      city: 'Tbilisi',
+      sellerId,
+      sellerName: 'Alice',
+      status: 'active',
+      isSold: false,
+      createdAt: new Date(),
+    });
+  }
+
+  function buildValidClipCreate(creatorId: string) {
+    return {
+      videoUrl: 'https://cdn.example.test/clips/demo.mp4',
+      caption: 'Testing secure clip creation',
+      soundName: 'Original Sound',
+      creatorId,
+      creatorName: 'Alice Studio',
+      creatorAvatar: '',
+      thumbnailUrl: '',
+      duration: 15,
+      likesCount: 0,
+      likes: [],
+      commentsCount: 0,
+      createdAt: serverTimestamp(),
+    };
+  }
+
+  test('H1. Public read works; unauthenticated writes on clips, likes, comments are DENIED', async () => {
+    await assertSucceeds(setDoc(doc(aliceDb, 'clips', CLIP_ID), buildValidClipCreate(ALICE_UID)));
+
+    await assertSucceeds(getDoc(doc(guestDb, 'clips', CLIP_ID)));
+    await assertSucceeds(getDocs(collection(guestDb, 'clips', CLIP_ID, 'comments')));
+
+    await assertFails(
+      updateDoc(doc(guestDb, 'clips', CLIP_ID), { likesCount: 1 })
+    );
+    await assertFails(
+      setDoc(doc(guestDb, 'clips', CLIP_ID, 'likes', 'anon_user'), {
+        userId: 'anon_user',
+        clipId: CLIP_ID,
+        createdAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      setDoc(doc(guestDb, 'clips', CLIP_ID, 'comments', 'cmt_anon'), {
+        clipId: CLIP_ID,
+        userId: 'anon_user',
+        userName: 'Anon',
+        text: 'Hi',
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('H2. Arbitrary likesCount / commentsCount / likes-array spoofing and shadow fields are DENIED', async () => {
+    await assertSucceeds(setDoc(doc(aliceDb, 'clips', CLIP_ID), buildValidClipCreate(ALICE_UID)));
+
+    // Arbitrary likesCount update without atomic likes/{uid} doc
+    await assertFails(updateDoc(doc(bobDb, 'clips', CLIP_ID), { likesCount: 99999 }));
+    await assertFails(updateDoc(doc(aliceDb, 'clips', CLIP_ID), { likesCount: -1 }));
+    await assertFails(updateDoc(doc(bobDb, 'clips', CLIP_ID), { likes: [BOB_UID, 'fake'], likesCount: 2 }));
+
+    // Arbitrary commentsCount update without atomic comment
+    await assertFails(updateDoc(doc(bobDb, 'clips', CLIP_ID), { commentsCount: 500 }));
+
+    // Creating clip with pre-populated counters or shadow fields
+    await assertFails(
+      setDoc(doc(bobDb, 'clips', 'clip_fake_init'), {
+        ...buildValidClipCreate(BOB_UID),
+        likesCount: 100,
+      })
+    );
+    await assertFails(
+      setDoc(doc(bobDb, 'clips', 'clip_shadow_field'), {
+        ...buildValidClipCreate(BOB_UID),
+        viewsCount: 99999,
+      })
+    );
+  });
+
+  test('H3. Atomic like/unlike succeeds; duplicate likes, decoupled likes, and cross-user like deletion are DENIED', async () => {
+    await assertSucceeds(setDoc(doc(aliceDb, 'clips', CLIP_ID), buildValidClipCreate(ALICE_UID)));
+
+    // Standalone like doc without likesCount +1 -> DENIED
+    await assertFails(
+      setDoc(doc(bobDb, 'clips', CLIP_ID, 'likes', BOB_UID), {
+        userId: BOB_UID,
+        clipId: CLIP_ID,
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    // Atomic like +2 instead of +1 -> DENIED
+    await assertFails(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'clips', CLIP_ID, 'likes', BOB_UID), {
+          userId: BOB_UID,
+          clipId: CLIP_ID,
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'clips', CLIP_ID), { likesCount: 2 });
+      })
+    );
+
+    // Legitimate atomic like -> SUCCEEDS
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'clips', CLIP_ID, 'likes', BOB_UID), {
+          userId: BOB_UID,
+          clipId: CLIP_ID,
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'clips', CLIP_ID), { likesCount: 1 });
+      })
+    );
+
+    // Duplicate like by Bob -> DENIED
+    await assertFails(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'clips', CLIP_ID, 'likes', BOB_UID), {
+          userId: BOB_UID,
+          clipId: CLIP_ID,
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'clips', CLIP_ID), { likesCount: 2 });
+      })
+    );
+
+    // Listing likes subcollection is DENIED (privacy)
+    await assertFails(getDocs(collection(aliceDb, 'clips', CLIP_ID, 'likes')));
+
+    // Charlie cannot unlike Bob's like
+    await assertFails(
+      runTransaction(charlieDb, async (tx) => {
+        tx.delete(doc(charlieDb, 'clips', CLIP_ID, 'likes', BOB_UID));
+        tx.update(doc(charlieDb, 'clips', CLIP_ID), { likesCount: 0 });
+      })
+    );
+
+    // Bob legitimately unlikes atomically -> SUCCEEDS
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.delete(doc(bobDb, 'clips', CLIP_ID, 'likes', BOB_UID));
+        tx.update(doc(bobDb, 'clips', CLIP_ID), { likesCount: 0 });
+      })
+    );
+  });
+
+  test('H4. Atomic comment create/delete succeeds; decoupled comments, forged timestamps, and unauthorized comment delete DENIED', async () => {
+    await assertSucceeds(setDoc(doc(aliceDb, 'clips', CLIP_ID), buildValidClipCreate(ALICE_UID)));
+    const COMMENT_ID = 'cmt_bob_001';
+
+    // Forged string createdAt -> DENIED
+    await assertFails(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'clips', CLIP_ID, 'comments', 'cmt_bad_ts'), {
+          clipId: CLIP_ID,
+          userId: BOB_UID,
+          userName: 'Bob',
+          userAvatar: '',
+          text: 'Backdated',
+          createdAt: '2020-01-01T00:00:00.000Z',
+        });
+        tx.update(doc(bobDb, 'clips', CLIP_ID), { commentsCount: 1, lastCommentOpId: 'cmt_bad_ts' });
+      })
+    );
+
+    // Legitimate atomic comment create -> SUCCEEDS
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'clips', CLIP_ID, 'comments', COMMENT_ID), {
+          clipId: CLIP_ID,
+          userId: BOB_UID,
+          userName: 'Bob',
+          userAvatar: '',
+          text: 'Awesome craftsmanship!',
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'clips', CLIP_ID), { commentsCount: 1, lastCommentOpId: COMMENT_ID });
+      })
+    );
+
+    // Charlie (neither comment author nor clip creator) cannot delete Bob's comment
+    await assertFails(
+      runTransaction(charlieDb, async (tx) => {
+        tx.delete(doc(charlieDb, 'clips', CLIP_ID, 'comments', COMMENT_ID));
+        tx.update(doc(charlieDb, 'clips', CLIP_ID), { commentsCount: 0, lastCommentOpId: COMMENT_ID });
+      })
+    );
+
+    // Bob legitimately deletes his own comment atomically -> SUCCEEDS
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.delete(doc(bobDb, 'clips', CLIP_ID, 'comments', COMMENT_ID));
+        tx.update(doc(bobDb, 'clips', CLIP_ID), { commentsCount: 0, lastCommentOpId: COMMENT_ID });
+      })
+    );
+  });
+
+  test('H5. Cross-user edit/delete DENIED; creator product tagging provenance + atomic batch delete SUCCEED', async () => {
+    await seedActiveListingForClipTag(TAGGED_LISTING_ID, ALICE_UID);
+    await assertSucceeds(setDoc(doc(aliceDb, 'clips', CLIP_ID), buildValidClipCreate(ALICE_UID)));
+
+    // Bob cannot edit or delete Alice's clip
+    await assertFails(updateDoc(doc(bobDb, 'clips', CLIP_ID), { caption: 'Hijacked' }));
+    await assertFails(deleteDoc(doc(bobDb, 'clips', CLIP_ID)));
+
+    // Alice cannot spoof productInfo price ($1 vs $89)
+    await assertFails(
+      updateDoc(doc(aliceDb, 'clips', CLIP_ID), {
+        productId: TAGGED_LISTING_ID,
+        productInfo: { id: TAGGED_LISTING_ID, title: 'Studio Ring Light', price: 1 },
+      })
+    );
+
+    // Alice tags verified listing with accurate price -> SUCCEEDS
+    await assertSucceeds(
+      updateDoc(doc(aliceDb, 'clips', CLIP_ID), {
+        productId: TAGGED_LISTING_ID,
+        productInfo: { id: TAGGED_LISTING_ID, title: 'Studio Ring Light', price: 89 },
+      })
+    );
+
+    // Charlie adds a comment, then Alice atomically batch-deletes comment + clip -> SUCCEEDS
+    await assertSucceeds(
+      runTransaction(charlieDb, async (tx) => {
+        tx.set(doc(charlieDb, 'clips', CLIP_ID, 'comments', 'cmt_c1'), {
+          clipId: CLIP_ID,
+          userId: CHARLIE_UID,
+          userName: 'Charlie',
+          userAvatar: '',
+          text: 'Need this!',
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(charlieDb, 'clips', CLIP_ID), { commentsCount: 1, lastCommentOpId: 'cmt_c1' });
+      })
+    );
+
+    const batch = writeBatch(aliceDb);
+    batch.delete(doc(aliceDb, 'clips', CLIP_ID, 'comments', 'cmt_c1'));
+    batch.delete(doc(aliceDb, 'clips', CLIP_ID));
+    await assertSucceeds(batch.commit());
+  });
+});
+

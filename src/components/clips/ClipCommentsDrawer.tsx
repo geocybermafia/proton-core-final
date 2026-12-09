@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MessageSquare, X, Send, User as UserIcon, Sparkles } from 'lucide-react';
+import { MessageSquare, X, Send, User as UserIcon, Sparkles, Trash2 } from 'lucide-react';
 import { Clip, ClipComment } from '../../types';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { cn } from '../../lib/utils';
@@ -11,11 +11,13 @@ export interface ClipCommentsDrawerProps {
   comments: ClipComment[];
   commentText: string;
   isSubmittingComment: boolean;
+  deletingCommentId?: string | null;
   currentUser: any | null;
   language: 'en' | 'ka';
   onClose: () => void;
   onChangeCommentText: (text: string) => void;
   onSubmitComment: (e: React.FormEvent) => void;
+  onDeleteComment?: (comment: ClipComment) => void;
 }
 
 const formatCommentDate = (dateVal: any): string => {
@@ -36,11 +38,13 @@ export function ClipCommentsDrawer({
   comments,
   commentText,
   isSubmittingComment,
-  currentUser: _currentUser,
+  deletingCommentId = null,
+  currentUser,
   language,
   onClose,
   onChangeCommentText,
   onSubmitComment,
+  onDeleteComment,
 }: ClipCommentsDrawerProps) {
   const drawerRef = useFocusTrap<HTMLDivElement>({
     isOpen: isOpen && !!activeClip,
@@ -180,37 +184,59 @@ export function ClipCommentsDrawer({
                 </motion.div>
               ) : (
                 <>
-                  {comments.map((comment) => (
-                    <div key={comment.id} className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-full bg-zinc-900 border border-white/[0.1] overflow-hidden shrink-0 aspect-square flex items-center justify-center text-xs font-semibold text-zinc-300">
-                        {comment.userAvatar && !failedAvatars[comment.id] ? (
-                          <img 
-                            referrerPolicy="no-referrer" 
-                            src={comment.userAvatar} 
-                            alt={comment.userName} 
-                            onError={() => setFailedAvatars(prev => ({ ...prev, [comment.id]: true }))}
-                            className="w-full h-full object-cover aspect-square" 
-                            loading="lazy" 
-                          />
-                        ) : (
-                          <UserIcon size={14} />
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0 bg-white/[0.04] rounded-2xl p-3 border border-white/[0.06] space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-white truncate">
-                            @{comment.userName}
-                          </span>
-                          <span className="text-[10px] text-zinc-400 font-mono shrink-0">
-                            {formatCommentDate(comment.createdAt)}
-                          </span>
+                  {comments.map((comment) => {
+                    const canDelete = Boolean(
+                      onDeleteComment &&
+                      currentUser?.uid &&
+                      (comment.userId === currentUser.uid || activeClip.creatorId === currentUser.uid)
+                    );
+                    const isDeleting = deletingCommentId === comment.id;
+                    return (
+                      <div key={comment.id} className="flex items-start gap-3">
+                        <div className="w-8 h-8 rounded-full bg-zinc-900 border border-white/[0.1] overflow-hidden shrink-0 aspect-square flex items-center justify-center text-xs font-semibold text-zinc-300">
+                          {comment.userAvatar && !failedAvatars[comment.id] ? (
+                            <img 
+                              referrerPolicy="no-referrer" 
+                              src={comment.userAvatar} 
+                              alt={comment.userName} 
+                              onError={() => setFailedAvatars(prev => ({ ...prev, [comment.id]: true }))}
+                              className="w-full h-full object-cover aspect-square" 
+                              loading="lazy" 
+                            />
+                          ) : (
+                            <UserIcon size={14} />
+                          )}
                         </div>
-                        <p className="text-xs text-zinc-300 leading-relaxed break-words font-sans">
-                          {comment.text}
-                        </p>
+                        <div className="flex-1 min-w-0 bg-white/[0.04] rounded-2xl p-3 border border-white/[0.06] space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-white truncate">
+                              @{comment.userName}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[10px] text-zinc-400 font-mono">
+                                {formatCommentDate(comment.createdAt)}
+                              </span>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => onDeleteComment?.(comment)}
+                                  aria-label={language === 'ka' ? 'კომენტარის წაშლა' : 'Delete comment'}
+                                  title={language === 'ka' ? 'კომენტარის წაშლა' : 'Delete comment'}
+                                  className="p-1 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40 cursor-pointer"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <p className="text-xs text-zinc-300 leading-relaxed break-words font-sans">
+                            {comment.text}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   <div ref={commentsEndRef} />
                 </>
               )}

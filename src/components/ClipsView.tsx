@@ -25,14 +25,13 @@ import {
   query, 
   orderBy, 
   addDoc, 
-  deleteDoc, 
   doc, 
   updateDoc, 
+  getDoc,
   getDocs, 
   serverTimestamp, 
   runTransaction,
-  arrayUnion, 
-  arrayRemove 
+  writeBatch
 } from 'firebase/firestore';
 import { db, auth, googleProvider, signInWithGoogleRobust } from '../firebase';
 import { uploadClipVideo, deleteClipVideoFromStorage } from '../lib/storageUtils';
@@ -48,6 +47,16 @@ import {
   MarketOrderRuleError,
   placeVerifiedOrderInTransaction
 } from '../lib/marketOrderRules';
+import {
+  ClipSecurityError,
+  addClipCommentInTransaction,
+  assertCanEditClip,
+  buildVerifiedClipCreatePayload,
+  deleteClipAndCommentsInBatch,
+  deleteClipCommentInTransaction,
+  toggleClipLikeInTransaction,
+  validateClipTrimBounds
+} from '../lib/clipsSecurity';
 import { isUniqueDigitalAssetListing } from '../lib/listingClassification';
 import { ClipPlayer } from './clips/ClipPlayer';
 import { ClipCommentsDrawer } from './clips/ClipCommentsDrawer';
@@ -230,6 +239,8 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [likedClipIds, setLikedClipIds] = useState<{ [clipId: string]: boolean }>({});
+  const likingInFlightRef = useRef<Set<string>>(new Set());
 
   // Comment Drawer State
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
@@ -237,6 +248,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
   const [comments, setComments] = useState<ClipComment[]>([]);
   const [commentText, setCommentText] = useState('');
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
   const [localComments, setLocalComments] = useState<{ [clipId: string]: ClipComment[] }>({});
   const localCommentsRef = useRef<{ [clipId: string]: ClipComment[] }>({});
   useEffect(() => {
@@ -351,6 +363,43 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
 
     return () => unsubscribe();
   }, []);
+
+  // Resolve per-user like status from /clips/{clipId}/likes/{uid}
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid) {
+      setLikedClipIds({});
+      return;
+    }
+
+    let cancelled = false;
+    const realClips = clips.filter(c => c.id && !c.id.startsWith('preset-'));
+    if (realClips.length === 0) return;
+
+    Promise.all(
+      realClips.map(async (c) => {
+        try {
+          const likeSnap = await getDoc(doc(db, 'clips', c.id, 'likes', uid));
+          return [c.id, likeSnap.exists()] as const;
+        } catch {
+          return [c.id, false] as const;
+        }
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      setLikedClipIds(prev => {
+        const next = { ...prev };
+        for (const [id, liked] of entries) {
+          next[id] = liked;
+        }
+        return next;
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clips, currentUser?.uid]);
 
   // Fetch Marketplace listings for tagging
   useEffect(() => {
@@ -557,7 +606,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     });
   }, []);
 
-  // Like Action
+  // Like Action (Atomic per-user subcollection + transactional counter)
   const handleLike = async (clip: Clip) => {
     if (!currentUser) {
       setPendingActionType('like');
@@ -565,36 +614,44 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       return;
     }
 
-    const isLiked = clip.likes?.includes(currentUser.uid);
+    if (likingInFlightRef.current.has(clip.id)) return;
+
+    if (clip.id.startsWith('preset-')) {
+      const wasLiked = Boolean(likedClipIds[clip.id]);
+      const nextLiked = !wasLiked;
+      const baseCount = clip.likesCount || 0;
+      const nextCount = nextLiked ? baseCount + 1 : Math.max(0, baseCount - 1);
+      setLikedClipIds(prev => ({ ...prev, [clip.id]: nextLiked }));
+      setClips(prev => prev.map(c => (c.id === clip.id ? { ...c, likesCount: nextCount } : c)));
+      return;
+    }
+
+    likingInFlightRef.current.add(clip.id);
     const clipRef = doc(db, 'clips', clip.id);
+    const likeRef = doc(db, 'clips', clip.id, 'likes', currentUser.uid);
 
     try {
-      if (isLiked) {
-        await updateDoc(clipRef, {
-          likes: arrayRemove(currentUser.uid),
-          likesCount: Math.max(0, (clip.likesCount || 1) - 1)
-        });
-      } else {
-        await updateDoc(clipRef, {
-          likes: arrayUnion(currentUser.uid),
-          likesCount: (clip.likesCount || 0) + 1
-        });
-      }
-    } catch (err) {
-      console.warn("Optimistic like update:", err);
-      setClips(prev => prev.map(c => {
-        if (c.id === clip.id) {
-          const newLikes = isLiked 
-            ? (c.likes || []).filter((uid: string) => uid !== currentUser.uid)
-            : [...(c.likes || []), currentUser.uid];
-          return {
-            ...c,
-            likes: newLikes,
-            likesCount: newLikes.length
-          };
-        }
-        return c;
-      }));
+      const result = await runTransaction(db, (transaction) =>
+        toggleClipLikeInTransaction({
+          tx: transaction,
+          clipRef,
+          likeRef,
+          clipId: clip.id,
+          userId: currentUser.uid,
+          createdAt: serverTimestamp(),
+        })
+      );
+
+      setLikedClipIds(prev => ({ ...prev, [clip.id]: result.liked }));
+      setClips(prev => prev.map(c => (c.id === clip.id ? { ...c, likesCount: result.likesCount } : c)));
+    } catch (err: any) {
+      console.error("[ClipsView] Atomic like transaction failed:", err);
+      const errMsg = err instanceof ClipSecurityError
+        ? (language === 'ka' ? err.messageKa : err.message)
+        : (language === 'ka' ? 'მოწონების განახლება ვერ მოხერხდა' : 'Failed to update like');
+      showToast(errMsg, 'error');
+    } finally {
+      likingInFlightRef.current.delete(clip.id);
     }
   };
 
@@ -605,7 +662,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       setDoubleTapHearts(prev => ({ ...prev, [clip.id]: false }));
     }, 900);
 
-    if (!clip.likes?.includes(currentUser?.uid || '')) {
+    if (!likedClipIds[clip.id]) {
       handleLike(clip);
     }
   };
@@ -648,21 +705,18 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       // 1. Pause active playback if deleting the currently playing clip
       setIsPlaying(false);
 
-      // 2. Comments subcollection cleanup
-      // Crucial: Must be deleted while the parent clip document exists so creator security rules pass!
-      try {
-        const commentsSnapshot = await getDocs(collection(db, 'clips', targetClip.id, 'comments'));
-        if (!commentsSnapshot.empty) {
-          const deleteCommentPromises = commentsSnapshot.docs.map(cDoc => 
-            deleteDoc(doc(db, 'clips', targetClip.id, 'comments', cDoc.id)).catch(err => {
-              console.warn(`[ClipsView] Failed to delete comment ${cDoc.id}:`, err);
-            })
-          );
-          await Promise.allSettled(deleteCommentPromises);
-        }
-      } catch (commentErr) {
-        console.warn("[ClipsView] Comments subcollection cleanup warning:", commentErr);
-      }
+      // 2. Atomic Firestore deletion of clip + comments subcollection batch
+      //    (server onClipDeleted Cloud Function sweeps any remaining likes or overflow comments > 450)
+      const commentsSnapshot = await getDocs(collection(db, 'clips', targetClip.id, 'comments'));
+      const batch = writeBatch(db);
+      deleteClipAndCommentsInBatch({
+        batch,
+        clipRef: doc(db, 'clips', targetClip.id),
+        commentRefs: commentsSnapshot.docs.map(cDoc => cDoc.ref),
+        clipCreatorId: targetClip.creatorId,
+        callerUid: currentUser.uid,
+      });
+      await batch.commit();
 
       // 3. Storage video cleanup (Firebase Storage deletion + external URL safety)
       try {
@@ -671,13 +725,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
         console.warn("[ClipsView] Storage video deletion warning:", storageErr);
       }
 
-      // 4. Firestore clip document deletion
-      await deleteDoc(doc(db, 'clips', targetClip.id));
-
-      // 5. Local IndexedDB cache cleanup
+      // 4. Local IndexedDB cache cleanup
       await deleteVideoFromLocalCache(targetClip.id);
 
-      // 6. UI and State transition
+      // 5. UI and State transition
       setClipToDelete(null);
       showToast(
         language === 'ka' ? 'კლიპი და მისი მონაცემები წარმატებით წაიშალა' : 'Clip and media deleted successfully',
@@ -685,10 +736,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       );
     } catch (err: any) {
       console.error("[ClipsView] Delete clip lifecycle error:", err);
-      showToast(
-        language === 'ka' ? 'კლიპის წაშლა ვერ მოხერხდა' : 'Failed to delete clip. Please try again.',
-        'error'
-      );
+      const errMsg = err instanceof ClipSecurityError
+        ? (language === 'ka' ? err.messageKa : err.message)
+        : (language === 'ka' ? 'კლიპის წაშლა ვერ მოხერხდა' : 'Failed to delete clip. Please try again.');
+      showToast(errMsg, 'error');
     } finally {
       setIsDeletingClip(false);
     }
@@ -764,31 +815,8 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       return;
     }
 
-    setIsSubmittingComment(true);
-    try {
-      const newComment: Partial<ClipComment> = {
-        clipId: activeClipForComments.id,
-        userId: currentUser.uid,
-        userName: currentUser.displayName || 'Proton User',
-        userAvatar: currentUser.photoURL || '',
-        text: commentText.trim(),
-        createdAt: serverTimestamp()
-      };
-
-      await addDoc(collection(db, 'clips', activeClipForComments.id, 'comments'), newComment);
-      await updateDoc(doc(db, 'clips', activeClipForComments.id), {
-        commentsCount: (activeClipForComments.commentsCount || 0) + 1
-      });
-
-      setCommentText('');
-      setIsSubmittingComment(false);
-      showToast(
-        language === 'ka' ? 'კომენტარი დაემატა!' : 'Comment posted!',
-        'success'
-      );
-    } catch (err) {
-      console.warn("Posting comment locally:", err);
-      const fallbackComment: ClipComment = {
+    if (activeClipForComments.id.startsWith('preset-')) {
+      const demoComment: ClipComment = {
         id: `local-${Date.now()}`,
         clipId: activeClipForComments.id,
         userId: currentUser.uid,
@@ -799,11 +827,91 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       };
       setLocalComments(prev => ({
         ...prev,
-        [activeClipForComments.id]: [fallbackComment, ...(prev[activeClipForComments.id] || [])]
+        [activeClipForComments.id]: [demoComment, ...(prev[activeClipForComments.id] || [])]
       }));
-      setComments(prev => [fallbackComment, ...prev]);
+      setComments(prev => [demoComment, ...prev]);
       setCommentText('');
+      return;
+    }
+
+    setIsSubmittingComment(true);
+    try {
+      const clipId = activeClipForComments.id;
+      const clipRef = doc(db, 'clips', clipId);
+      const commentRef = doc(collection(db, 'clips', clipId, 'comments'));
+
+      const result = await runTransaction(db, (transaction) =>
+        addClipCommentInTransaction({
+          tx: transaction,
+          clipRef,
+          commentRef,
+          clipId,
+          commentId: commentRef.id,
+          userId: currentUser.uid,
+          userName: currentUser.displayName,
+          userAvatar: currentUser.photoURL,
+          text: commentText,
+          createdAt: serverTimestamp(),
+        })
+      );
+
+      setClips(prev => prev.map(c => (c.id === clipId ? { ...c, commentsCount: result.commentsCount } : c)));
+      setActiveClipForComments(prev => (prev && prev.id === clipId ? { ...prev, commentsCount: result.commentsCount } : prev));
+      setCommentText('');
+      showToast(
+        language === 'ka' ? 'კომენტარი დაემატა!' : 'Comment posted!',
+        'success'
+      );
+    } catch (err: any) {
+      console.error("[ClipsView] Atomic comment submission failed:", err);
+      const errMsg = err instanceof ClipSecurityError
+        ? (language === 'ka' ? err.messageKa : err.message)
+        : (language === 'ka' ? 'კომენტარის დამატება ვერ მოხერხდა' : 'Failed to post comment');
+      showToast(errMsg, 'error');
+    } finally {
       setIsSubmittingComment(false);
+    }
+  };
+
+  const handleDeleteComment = async (comment: ClipComment) => {
+    if (!currentUser || !activeClipForComments) return;
+
+    if (activeClipForComments.id.startsWith('preset-')) {
+      setLocalComments(prev => ({
+        ...prev,
+        [activeClipForComments.id]: (prev[activeClipForComments.id] || []).filter(c => c.id !== comment.id)
+      }));
+      setComments(prev => prev.filter(c => c.id !== comment.id));
+      return;
+    }
+
+    setDeletingCommentId(comment.id);
+    try {
+      const clipId = activeClipForComments.id;
+      const result = await runTransaction(db, (transaction) =>
+        deleteClipCommentInTransaction({
+          tx: transaction,
+          clipRef: doc(db, 'clips', clipId),
+          commentRef: doc(db, 'clips', clipId, 'comments', comment.id),
+          clipId,
+          commentId: comment.id,
+          callerUid: currentUser.uid,
+        })
+      );
+      setClips(prev => prev.map(c => (c.id === clipId ? { ...c, commentsCount: result.commentsCount } : c)));
+      setActiveClipForComments(prev => (prev && prev.id === clipId ? { ...prev, commentsCount: result.commentsCount } : prev));
+      showToast(
+        language === 'ka' ? 'კომენტარი წაიშალა' : 'Comment deleted',
+        'success'
+      );
+    } catch (err: any) {
+      console.error("[ClipsView] Atomic comment deletion failed:", err);
+      const errMsg = err instanceof ClipSecurityError
+        ? (language === 'ka' ? err.messageKa : err.message)
+        : (language === 'ka' ? 'კომენტარის წაშლა ვერ მოხერხდა' : 'Failed to delete comment');
+      showToast(errMsg, 'error');
+    } finally {
+      setDeletingCommentId(null);
     }
   };
 
@@ -935,31 +1043,18 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     const taggedProduct = listings.find((l: MarketplaceItem) => l.id === newClipProductId) || allListings.find((l: MarketplaceItem) => l.id === newClipProductId);
 
     try {
-      const newClipData: any = {
+      const newClipData = buildVerifiedClipCreatePayload({
         videoUrl: finalVideoUrl,
         caption: newClipCaption,
         soundName: newClipSound,
         creatorId: currentUser.uid,
-        creatorName: currentUser.displayName || 'Proton Creator',
-        creatorAvatar: currentUser.photoURL || '',
-        thumbnailUrl: newClipThumbnail || '',
-        duration: newClipDuration || 15,
-        likesCount: 0,
-        likes: [],
-        commentsCount: 0,
+        creatorName: currentUser.displayName,
+        creatorAvatar: currentUser.photoURL,
+        thumbnailUrl: newClipThumbnail,
+        duration: newClipDuration,
+        taggedListing: taggedProduct,
         createdAt: serverTimestamp(),
-      };
-
-      if (taggedProduct) {
-        newClipData.productId = taggedProduct.id;
-        newClipData.productInfo = {
-          id: taggedProduct.id,
-          title: taggedProduct.title,
-          price: taggedProduct.price,
-          image: taggedProduct.images?.[0] || taggedProduct.image || '',
-          category: taggedProduct.category || 'Product'
-        };
-      }
+      });
 
       const docRef = await addDoc(collection(db, 'clips'), newClipData);
 
@@ -984,10 +1079,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     } catch (err: any) {
       console.error("Firestore clip creation error:", err);
       setIsUploading(false);
-      showToast(
-        language === 'ka' ? 'ვიდეოს გამოქვეყნება ვერ მოხერხდა' : `Failed to publish clip: ${err?.message || 'Error'}`,
-        'error'
-      );
+      const errMsg = err instanceof ClipSecurityError
+        ? (language === 'ka' ? err.messageKa : err.message)
+        : (language === 'ka' ? 'ვიდეოს გამოქვეყნება ვერ მოხერხდა' : `Failed to publish clip: ${err?.message || 'Error'}`);
+      showToast(errMsg, 'error');
     }
   };
 
@@ -999,26 +1094,28 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
 
   const handleSaveTrim = async (clip: Clip, trimStart: number, trimEnd: number) => {
     try {
-      // Persist to Firestore if valid clip
+      const verifiedBounds = validateClipTrimBounds(trimStart, trimEnd);
+      // Persist to Firestore if valid clip owned by current user
       if (clip.id && !clip.id.startsWith('preset-')) {
+        assertCanEditClip(clip, currentUser?.uid);
         const clipRef = doc(db, 'clips', clip.id);
         await updateDoc(clipRef, {
-          trimStart,
-          trimEnd
+          trimStart: verifiedBounds.trimStart,
+          trimEnd: verifiedBounds.trimEnd
         });
       }
-      setClips(prev => prev.map(c => (c.id === clip.id ? { ...c, trimStart, trimEnd } : c)));
-      setSelectedClipForFix(prev => (prev && prev.id === clip.id ? { ...prev, trimStart, trimEnd } : prev));
+      setClips(prev => prev.map(c => (c.id === clip.id ? { ...c, ...verifiedBounds } : c)));
+      setSelectedClipForFix(prev => (prev && prev.id === clip.id ? { ...prev, ...verifiedBounds } : prev));
       showToast(
         language === 'ka' ? 'ვიდეოს პარამეტრები წარმატებით შეინახა!' : 'Video trim settings saved!',
         'success'
       );
     } catch (err: any) {
       console.warn("Could not persist trim settings to Firestore:", err);
-      showToast(
-        language === 'ka' ? 'ვიდეოს პარამეტრების შენახვა ვერ მოხერხდა' : 'Failed to save video trim settings',
-        'error'
-      );
+      const errMsg = err instanceof ClipSecurityError
+        ? (language === 'ka' ? err.messageKa : err.message)
+        : (language === 'ka' ? 'ვიდეოს პარამეტრების შენახვა ვერ მოხერხდა' : 'Failed to save video trim settings');
+      showToast(errMsg, 'error');
       throw err;
     }
   };
@@ -1029,6 +1126,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     setIsSavingTag(true);
 
     try {
+      assertCanEditClip(taggingClip, currentUser?.uid);
       const clipRef = doc(db, 'clips', taggingClip.id);
       if (!taggingProductId) {
         await updateDoc(clipRef, {
@@ -1062,13 +1160,13 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
         language === 'ka' ? 'პროდუქტის ტეგი განახლდა!' : 'Product tag updated successfully!',
         'success'
       );
-    } catch (e) {
+    } catch (e: any) {
       console.warn("Saving tag error:", e);
       setIsSavingTag(false);
-      showToast(
-        language === 'ka' ? 'პროდუქტის მიბმა ვერ მოხერხდა' : 'Failed to update product tag',
-        'error'
-      );
+      const errMsg = e instanceof ClipSecurityError
+        ? (language === 'ka' ? e.messageKa : e.message)
+        : (language === 'ka' ? 'პროდუქტის მიბმა ვერ მოხერხდა' : 'Failed to update product tag');
+      showToast(errMsg, 'error');
     }
   };
 
@@ -1384,6 +1482,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 appliedFixes={appliedFixes}
                 expandedCaptions={expandedCaptions}
                 commentsCount={clip.commentsCount || (localComments[clip.id]?.length || 0)}
+                isLikedByMe={Boolean(likedClipIds[clip.id])}
                 currentUser={currentUser}
                 hasSellerListings={sellerListings.length > 0}
                 language={language}
@@ -1513,11 +1612,13 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
         comments={comments}
         commentText={commentText}
         isSubmittingComment={isSubmittingComment}
+        deletingCommentId={deletingCommentId}
         currentUser={currentUser}
         language={language}
         onClose={() => setIsCommentsOpen(false)}
         onChangeCommentText={(t) => setCommentText(t)}
         onSubmitComment={handleCommentSubmit}
+        onDeleteComment={handleDeleteComment}
       />
 
       {/* 2. Upload Modal */}

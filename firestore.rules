@@ -739,37 +739,214 @@ service cloud.firestore {
     // ======================================================
     // 9. PROTON CLIPS
     // ======================================================
+    function getClipCount(data, key) {
+      return (key in data && data[key] is int && data[key] >= 0) ? data[key] : 0;
+    }
+
+    function isClipImageUrlOrEmpty(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (
+          val == ''
+          || val.matches('^https?://.+')
+          || val.matches('^data:image/(jpeg|jpg|png|webp);base64,.+')
+        );
+    }
+
+    function isValidClipProductInfo(info, productId) {
+      return info is map
+        && info.keys().hasAll(['id', 'title', 'price'])
+        && info.keys().hasOnly(['id', 'title', 'price', 'image', 'category'])
+        && info.id is string && info.id == productId
+        && info.title is string && info.title.size() >= 1 && info.title.size() <= 200
+        && info.price is number && info.price >= 0
+        && info.price == get(/databases/$(database)/documents/listings/$(productId)).data.price
+        && (!('image' in info) || info.image == null || isClipImageUrlOrEmpty(info.image, 2000))
+        && (!('category' in info) || info.category == null || (info.category is string && info.category.size() <= 100));
+    }
+
+    function isValidClipShape(data) {
+      return data.keys().hasAll(['videoUrl', 'caption', 'creatorId', 'creatorName', 'createdAt'])
+        && data.keys().hasOnly([
+          'videoUrl', 'caption', 'soundName', 'creatorId', 'creatorName', 'creatorAvatar',
+          'thumbnailUrl', 'duration', 'likesCount', 'likes', 'commentsCount', 'lastCommentOpId',
+          'createdAt', 'productId', 'productInfo', 'trimStart', 'trimEnd'
+        ])
+        && data.videoUrl is string && data.videoUrl.size() >= 1 && data.videoUrl.size() <= 2000 && data.videoUrl.matches('^https?://.+')
+        && data.caption is string && data.caption.size() <= 500
+        && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 200
+        && (!('soundName' in data) || data.soundName == null || (data.soundName is string && data.soundName.size() <= 200))
+        && (!('creatorAvatar' in data) || data.creatorAvatar == null || isClipImageUrlOrEmpty(data.creatorAvatar, 2000))
+        && (!('thumbnailUrl' in data) || data.thumbnailUrl == null || isClipImageUrlOrEmpty(data.thumbnailUrl, 500000))
+        && (!('duration' in data) || data.duration == null || (data.duration is number && data.duration >= 0 && data.duration <= 3600))
+        && (!('likesCount' in data) || (data.likesCount is int && data.likesCount >= 0))
+        && (!('commentsCount' in data) || (data.commentsCount is int && data.commentsCount >= 0))
+        && (!('lastCommentOpId' in data) || (data.lastCommentOpId is string && isValidId(data.lastCommentOpId)))
+        && (!('trimStart' in data) || data.trimStart == null || (data.trimStart is number && data.trimStart >= 0 && data.trimStart <= 3600))
+        && (!('trimEnd' in data) || data.trimEnd == null || (
+          data.trimEnd is number && data.trimEnd > 0 && data.trimEnd <= 3600
+          && (!('trimStart' in data) || data.trimStart == null || data.trimEnd >= data.trimStart)
+        ))
+        && (
+          (
+            (!('productId' in data) || data.productId == null || data.productId == '')
+            && (!('productInfo' in data) || data.productInfo == null)
+          ) || (
+            ('productId' in data) && data.productId is string && isValidId(data.productId)
+            && exists(/databases/$(database)/documents/listings/$(data.productId))
+            && ('productInfo' in data) && isValidClipProductInfo(data.productInfo, data.productId)
+          )
+        );
+    }
+
+    function isValidClipCreate(data) {
+      return isValidClipShape(data)
+        && data.creatorId == request.auth.uid
+        && data.createdAt == request.time
+        && ('likesCount' in data && data.likesCount == 0)
+        && ('commentsCount' in data && data.commentsCount == 0)
+        && (!('likes' in data) || (data.likes is list && data.likes.size() == 0))
+        && !('lastCommentOpId' in data);
+    }
+
+    function isValidClipLike(data, clipId, userId) {
+      return data.keys().hasAll(['userId', 'clipId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'clipId', 'createdAt'])
+        && isValidId(data.userId) && data.userId == userId
+        && isValidId(data.clipId) && data.clipId == clipId
+        && data.createdAt == request.time;
+    }
+
+    function isValidClipComment(data, clipId, uid) {
+      return data.keys().hasAll(['clipId', 'userId', 'userName', 'text', 'createdAt'])
+        && data.keys().hasOnly(['clipId', 'userId', 'userName', 'userAvatar', 'text', 'createdAt'])
+        && isValidId(data.clipId) && data.clipId == clipId
+        && isValidId(data.userId) && data.userId == uid
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 200
+        && (!('userAvatar' in data) || data.userAvatar == null || isClipImageUrlOrEmpty(data.userAvatar, 2000))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt == request.time;
+    }
+
     match /clips/{clipId} {
       allow read: if true;
-      allow create: if isVerified() && isValidId(clipId) 
-        && incoming().creatorId == request.auth.uid
-        && incoming().videoUrl is string && incoming().videoUrl.size() <= 2000
-        && incoming().caption is string && incoming().caption.size() <= 500
-        && incoming().creatorName is string && incoming().creatorName.size() <= 200
-        && incoming().createdAt == request.time;
+      allow create: if isVerified() && isValidId(clipId) && isValidClipCreate(incoming());
       allow update: if isVerified() && isValidId(clipId) && (
-        (incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'likesCount']) 
-          && incoming().likes is list && incoming().likes.size() <= 100000
-          && (incoming().likesCount is number || incoming().likesCount is int)) ||
-        (incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount'])
-          && (incoming().commentsCount is number || incoming().commentsCount is int)) ||
-        (existing().creatorId == request.auth.uid 
-          && incoming().creatorId == request.auth.uid 
+        // 1. Atomic Like: create /clips/{clipId}/likes/{uid} + increment likesCount by +1
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+          && incoming().likesCount is int
+          && incoming().likesCount == getClipCount(existing(), 'likesCount') + 1
+          && !exists(/databases/$(database)/documents/clips/$(clipId)/likes/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/clips/$(clipId)/likes/$(request.auth.uid))
+        ) ||
+        // 2. Atomic Unlike: delete /clips/{clipId}/likes/{uid} + decrement likesCount by -1
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+          && incoming().likesCount is int
+          && getClipCount(existing(), 'likesCount') >= 1
+          && incoming().likesCount == getClipCount(existing(), 'likesCount') - 1
+          && exists(/databases/$(database)/documents/clips/$(clipId)/likes/$(request.auth.uid))
+          && !existsAfter(/databases/$(database)/documents/clips/$(clipId)/likes/$(request.auth.uid))
+        ) ||
+        // 3. Atomic Comment Create: create /clips/{clipId}/comments/{lastCommentOpId} + increment commentsCount by +1
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentOpId'])
+          && incoming().commentsCount is int
+          && incoming().commentsCount == getClipCount(existing(), 'commentsCount') + 1
+          && 'lastCommentOpId' in incoming() && isValidId(incoming().lastCommentOpId)
+          && !exists(/databases/$(database)/documents/clips/$(clipId)/comments/$(incoming().lastCommentOpId))
+          && existsAfter(/databases/$(database)/documents/clips/$(clipId)/comments/$(incoming().lastCommentOpId))
+          && getAfter(/databases/$(database)/documents/clips/$(clipId)/comments/$(incoming().lastCommentOpId)).data.userId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/clips/$(clipId)/comments/$(incoming().lastCommentOpId)).data.clipId == clipId
+        ) ||
+        // 4. Atomic Comment Delete: delete /clips/{clipId}/comments/{lastCommentOpId} + decrement commentsCount by -1
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentOpId'])
+          && incoming().commentsCount is int
+          && getClipCount(existing(), 'commentsCount') >= 1
+          && incoming().commentsCount == getClipCount(existing(), 'commentsCount') - 1
+          && 'lastCommentOpId' in incoming() && isValidId(incoming().lastCommentOpId)
+          && exists(/databases/$(database)/documents/clips/$(clipId)/comments/$(incoming().lastCommentOpId))
+          && !existsAfter(/databases/$(database)/documents/clips/$(clipId)/comments/$(incoming().lastCommentOpId))
+          && (
+            get(/databases/$(database)/documents/clips/$(clipId)/comments/$(incoming().lastCommentOpId)).data.userId == request.auth.uid
+            || existing().creatorId == request.auth.uid
+          )
+        ) ||
+        // 5. Creator Metadata Update: strict ownership + immutable identity/counters + schema checks
+        (
+          existing().creatorId == request.auth.uid
+          && incoming().creatorId == existing().creatorId
           && incoming().videoUrl == existing().videoUrl
           && incoming().createdAt == existing().createdAt
-          && incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'soundName', 'productId', 'productInfo', 'trimStart', 'trimEnd']))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'caption', 'soundName', 'productId', 'productInfo', 'trimStart', 'trimEnd'
+          ])
+          && isValidClipShape(incoming())
+        )
       );
       allow delete: if isVerified() && isValidId(clipId) && existing().creatorId == request.auth.uid;
 
+      match /likes/{userId} {
+        allow get: if isOwner(userId) && isValidId(clipId) && isValidId(userId);
+        allow list: if false;
+        allow create: if isVerified() && isValidId(clipId) && isValidId(userId) && isOwner(userId)
+          && isValidClipLike(incoming(), clipId, userId)
+          && exists(/databases/$(database)/documents/clips/$(clipId))
+          && existsAfter(/databases/$(database)/documents/clips/$(clipId))
+          && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.likesCount is int
+          && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.likesCount
+             == getClipCount(get(/databases/$(database)/documents/clips/$(clipId)).data, 'likesCount') + 1;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(clipId) && isValidId(userId) && (
+          (
+            isOwner(userId)
+            && exists(/databases/$(database)/documents/clips/$(clipId))
+            && existsAfter(/databases/$(database)/documents/clips/$(clipId))
+            && getClipCount(get(/databases/$(database)/documents/clips/$(clipId)).data, 'likesCount') >= 1
+            && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.likesCount is int
+            && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.likesCount
+               == getClipCount(get(/databases/$(database)/documents/clips/$(clipId)).data, 'likesCount') - 1
+          ) || (
+            exists(/databases/$(database)/documents/clips/$(clipId))
+            && get(/databases/$(database)/documents/clips/$(clipId)).data.creatorId == request.auth.uid
+            && !existsAfter(/databases/$(database)/documents/clips/$(clipId))
+          )
+        );
+      }
+
       match /comments/{commentId} {
         allow read: if true;
-        allow create: if isVerified() && isValidId(commentId)
-          && incoming().userId == request.auth.uid
-          && incoming().clipId == clipId
-          && incoming().text is string && incoming().text.size() <= 1000
-          && (incoming().createdAt == request.time || incoming().createdAt is string || incoming().createdAt is timestamp);
-        allow delete: if isVerified() && isValidId(commentId) 
-          && (existing().userId == request.auth.uid || get(/databases/$(database)/documents/clips/$(clipId)).data.creatorId == request.auth.uid);
+        allow create: if isVerified() && isValidId(clipId) && isValidId(commentId)
+          && isValidClipComment(incoming(), clipId, request.auth.uid)
+          && exists(/databases/$(database)/documents/clips/$(clipId))
+          && existsAfter(/databases/$(database)/documents/clips/$(clipId))
+          && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.commentsCount is int
+          && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.commentsCount
+             == getClipCount(get(/databases/$(database)/documents/clips/$(clipId)).data, 'commentsCount') + 1
+          && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.lastCommentOpId == commentId;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(clipId) && isValidId(commentId)
+          && exists(/databases/$(database)/documents/clips/$(clipId))
+          && (
+            (
+              (
+                existing().userId == request.auth.uid
+                || get(/databases/$(database)/documents/clips/$(clipId)).data.creatorId == request.auth.uid
+              )
+              && existsAfter(/databases/$(database)/documents/clips/$(clipId))
+              && getClipCount(get(/databases/$(database)/documents/clips/$(clipId)).data, 'commentsCount') >= 1
+              && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.commentsCount is int
+              && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.commentsCount
+                 == getClipCount(get(/databases/$(database)/documents/clips/$(clipId)).data, 'commentsCount') - 1
+              && getAfter(/databases/$(database)/documents/clips/$(clipId)).data.lastCommentOpId == commentId
+            ) || (
+              get(/databases/$(database)/documents/clips/$(clipId)).data.creatorId == request.auth.uid
+              && !existsAfter(/databases/$(database)/documents/clips/$(clipId))
+            )
+          );
       }
     }
 

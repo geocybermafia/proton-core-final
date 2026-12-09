@@ -268,6 +268,7 @@ export interface Clip {
   likesCount?: number;
   likes?: string[];
   commentsCount?: number;
+  lastCommentOpId?: string;
   createdAt: any;
   productId?: string;
   productInfo?: {
