@@ -21,6 +21,7 @@ import {
   collection,
   connectFirestoreEmulator,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -970,5 +971,326 @@ describe('F. Market Messages', () => {
     );
     await assertFails(updateDoc(doc(aliceDb, 'market_messages', 'msg_immut'), { text: 'Edited' }));
     await assertFails(deleteDoc(doc(aliceDb, 'market_messages', 'msg_immut')));
+  });
+});
+
+// ============================================================================
+// G. Physical Listing Sold Security & Order Lifecycle
+// ============================================================================
+describe('G. Physical Listing Sold Security & Order Lifecycle', () => {
+  const PHYSICAL_LISTING_ID = 'lst_phys_emulator_001';
+  const SECOND_LISTING_ID = 'lst_phys_emulator_002';
+
+  async function seedPhysicalListing(
+    listingId: string,
+    sellerId: string,
+    overrides: Record<string, unknown> = {}
+  ): Promise<void> {
+    await seedDocumentBypassingRules('listings', listingId, {
+      id: listingId,
+      title: 'Mechanical Keyboard',
+      description: 'Tactile switches, like new',
+      price: 150,
+      currency: 'USD',
+      sellerId,
+      category: 'technics',
+      listingType: 'product',
+      country: 'Georgia',
+      city: 'Tbilisi',
+      status: 'active',
+      isSold: false,
+      image: 'https://example.com/keyboard.png',
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      ...overrides,
+    });
+  }
+
+  test('G1. Unrelated authenticated user CANNOT mark seller active physical listing as sold without activeOrderId', async () => {
+    await seedPhysicalListing(PHYSICAL_LISTING_ID, ALICE_UID);
+
+    await assertFails(
+      updateDoc(doc(charlieDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+      })
+    );
+    await assertFails(
+      updateDoc(doc(charlieDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+      })
+    );
+    await assertFails(
+      updateDoc(doc(guestDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+      })
+    );
+  });
+
+  test('G2. Buyer CANNOT mark physical listing as sold without an order (omitted, null, or empty activeOrderId)', async () => {
+    await seedPhysicalListing(PHYSICAL_LISTING_ID, ALICE_UID);
+
+    await assertFails(
+      updateDoc(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+      })
+    );
+    await assertFails(
+      updateDoc(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+        activeOrderId: null,
+      })
+    );
+    await assertFails(
+      updateDoc(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+        activeOrderId: '',
+      })
+    );
+  });
+
+  test('G3 & G4. Forged, invalid, or non-existent activeOrderId is DENIED', async () => {
+    await seedPhysicalListing(PHYSICAL_LISTING_ID, ALICE_UID);
+
+    await assertFails(
+      updateDoc(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+        activeOrderId: 'ord_non_existent_999',
+      })
+    );
+    await assertFails(
+      updateDoc(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+        activeOrderId: 'bad/order/id',
+      })
+    );
+  });
+
+  test('G5, G6, G7. Mismatched listingId, sellerId, or buyerId on referenced order is DENIED', async () => {
+    await seedPhysicalListing(PHYSICAL_LISTING_ID, ALICE_UID);
+    await seedPhysicalListing(SECOND_LISTING_ID, ALICE_UID);
+
+    // G5: Pending product order for SECOND_LISTING_ID cannot mark PHYSICAL_LISTING_ID as sold
+    await seedDocumentBypassingRules('orders', 'ord_other_listing', {
+      listingId: SECOND_LISTING_ID,
+      buyerId: BOB_UID,
+      sellerId: ALICE_UID,
+      amount: 150,
+      currency: 'USD',
+      itemTitle: 'Other Item',
+      status: 'pending',
+      orderType: 'product',
+      createdAt: new Date('2026-01-02T00:00:00Z'),
+    });
+    await assertFails(
+      updateDoc(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+        activeOrderId: 'ord_other_listing',
+      })
+    );
+
+    // G6: Order with mismatched sellerId is DENIED
+    await seedDocumentBypassingRules('orders', 'ord_wrong_seller', {
+      listingId: PHYSICAL_LISTING_ID,
+      buyerId: BOB_UID,
+      sellerId: CHARLIE_UID,
+      amount: 150,
+      currency: 'USD',
+      itemTitle: 'Keyboard',
+      status: 'pending',
+      orderType: 'product',
+      createdAt: new Date('2026-01-02T00:00:00Z'),
+    });
+    await assertFails(
+      updateDoc(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+        activeOrderId: 'ord_wrong_seller',
+      })
+    );
+
+    // G7: Charlie cannot hijack Bob's pending order to mark listing sold
+    await seedDocumentBypassingRules('orders', 'ord_bobs_order', {
+      listingId: PHYSICAL_LISTING_ID,
+      buyerId: BOB_UID,
+      sellerId: ALICE_UID,
+      amount: 150,
+      currency: 'USD',
+      itemTitle: 'Keyboard',
+      status: 'pending',
+      orderType: 'product',
+      createdAt: new Date('2026-01-02T00:00:00Z'),
+    });
+    await assertFails(
+      updateDoc(doc(charlieDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+        isSold: true,
+        activeOrderId: 'ord_bobs_order',
+      })
+    );
+  });
+
+  test('G8. Disallowed field modifications (price, sellerId, title, extra fields) during purchase transition are DENIED', async () => {
+    await seedPhysicalListing(PHYSICAL_LISTING_ID, ALICE_UID);
+
+    await assertFails(
+      runTransaction(bobDb, async (tx) => {
+        const orderRef = doc(bobDb, 'orders', 'ord_bad_fields_1');
+        tx.set(orderRef, {
+          listingId: PHYSICAL_LISTING_ID,
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 150,
+          currency: 'USD',
+          itemTitle: 'Mechanical Keyboard',
+          status: 'pending',
+          orderType: 'product',
+          shippingDetails: { phone: '+995599000111', city: 'Tbilisi', address: 'Rustaveli 1' },
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+          status: 'sold',
+          isSold: true,
+          activeOrderId: 'ord_bad_fields_1',
+          price: 1,
+        });
+      })
+    );
+
+    await assertFails(
+      runTransaction(bobDb, async (tx) => {
+        const orderRef = doc(bobDb, 'orders', 'ord_bad_fields_2');
+        tx.set(orderRef, {
+          listingId: PHYSICAL_LISTING_ID,
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 150,
+          currency: 'USD',
+          itemTitle: 'Mechanical Keyboard',
+          status: 'pending',
+          orderType: 'product',
+          shippingDetails: { phone: '+995599000111', city: 'Tbilisi', address: 'Rustaveli 1' },
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+          status: 'sold',
+          isSold: true,
+          activeOrderId: 'ord_bad_fields_2',
+          tamperedField: true,
+        });
+      })
+    );
+  });
+
+  test('G9. Legitimate atomic buyer purchase, order fulfillment, and cancellation restoration SUCCEED', async () => {
+    await seedPhysicalListing(PHYSICAL_LISTING_ID, ALICE_UID);
+    const ORDER_ID = 'ord_legit_phys_001';
+
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        const listingRef = doc(bobDb, 'listings', PHYSICAL_LISTING_ID);
+        const orderRef = doc(bobDb, 'orders', ORDER_ID);
+        tx.set(orderRef, {
+          listingId: PHYSICAL_LISTING_ID,
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 150,
+          currency: 'USD',
+          itemTitle: 'Mechanical Keyboard',
+          status: 'pending',
+          orderType: 'product',
+          shippingDetails: { phone: '+995599000111', city: 'Tbilisi', address: 'Rustaveli 1' },
+          createdAt: serverTimestamp(),
+        });
+        tx.update(listingRef, {
+          status: 'sold',
+          isSold: true,
+          activeOrderId: ORDER_ID,
+        });
+      })
+    );
+
+    const lockedSnap = await assertSucceeds(getDoc(doc(aliceDb, 'listings', PHYSICAL_LISTING_ID)));
+    assert.equal(lockedSnap.data()?.status, 'sold');
+    assert.equal(lockedSnap.data()?.isSold, true);
+    assert.equal(lockedSnap.data()?.activeOrderId, ORDER_ID);
+
+    // Cancellation atomically restores listing to active
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.update(doc(bobDb, 'orders', ORDER_ID), { status: 'cancelled' });
+        tx.update(doc(bobDb, 'listings', PHYSICAL_LISTING_ID), {
+          status: 'active',
+          isSold: false,
+          activeOrderId: deleteField(),
+        });
+      })
+    );
+
+    const restoredSnap = await assertSucceeds(getDoc(doc(aliceDb, 'listings', PHYSICAL_LISTING_ID)));
+    assert.equal(restoredSnap.data()?.status, 'active');
+    assert.equal(restoredSnap.data()?.isSold, false);
+    assert.equal(restoredSnap.data()?.activeOrderId, undefined);
+
+    // Full physical order fulfillment lifecycle: pending -> processing -> shipped -> completed
+    await seedPhysicalListing(SECOND_LISTING_ID, ALICE_UID);
+    const FULL_ORDER_ID = 'ord_legit_phys_full_002';
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'orders', FULL_ORDER_ID), {
+          listingId: SECOND_LISTING_ID,
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 150,
+          currency: 'USD',
+          itemTitle: 'Mechanical Keyboard',
+          status: 'pending',
+          orderType: 'product',
+          shippingDetails: { phone: '+995599000111', city: 'Tbilisi', address: 'Rustaveli 1' },
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'listings', SECOND_LISTING_ID), {
+          status: 'sold',
+          isSold: true,
+          activeOrderId: FULL_ORDER_ID,
+        });
+      })
+    );
+    await assertSucceeds(updateDoc(doc(aliceDb, 'orders', FULL_ORDER_ID), { status: 'processing' }));
+    await assertSucceeds(updateDoc(doc(aliceDb, 'orders', FULL_ORDER_ID), { status: 'shipped' }));
+    await assertSucceeds(updateDoc(doc(bobDb, 'orders', FULL_ORDER_ID), { status: 'completed' }));
+  });
+
+  test('G10. Legitimate seller actions (edit listing, mark own sold, restore own unlinked listing) SUCCEED', async () => {
+    await seedPhysicalListing(PHYSICAL_LISTING_ID, ALICE_UID);
+
+    // Seller edits own listing
+    await assertSucceeds(
+      updateDoc(doc(aliceDb, 'listings', PHYSICAL_LISTING_ID), {
+        title: 'Mechanical Keyboard Pro',
+        price: 175,
+      })
+    );
+
+    // Seller deactivates / marks own listing sold
+    await assertSucceeds(
+      updateDoc(doc(aliceDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'sold',
+      })
+    );
+
+    // Seller reactivates own unlinked listing (no activeOrderId)
+    await assertSucceeds(
+      updateDoc(doc(aliceDb, 'listings', PHYSICAL_LISTING_ID), {
+        status: 'active',
+        isSold: false,
+      })
+    );
   });
 });

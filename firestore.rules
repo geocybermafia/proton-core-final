@@ -380,26 +380,30 @@ service cloud.firestore {
           (
             existing().status == 'active' &&
             (!('isSold' in existing()) || existing().isSold == false) &&
+            (!('activeOrderId' in existing()) || existing().activeOrderId == null || existing().activeOrderId == '') &&
             !isUniqueDigitalAssetListingData(existing()) &&
+            !isNonPurchasableListing(existing()) &&
+            getStr(existing(), 'listingType', '') != 'service' &&
+            !(getStr(existing(), 'category', '') in ['service', 'rent', 'audience-growth']) &&
+            existing().price is number &&
+            existing().price > 0 &&
             incoming().status == 'sold' &&
+            incoming().isSold == true &&
             incoming().sellerId == existing().sellerId &&
             incoming().price == existing().price &&
+            getStr(incoming(), 'currency', 'USD') == getStr(existing(), 'currency', 'USD') &&
             incoming().createdAt == existing().createdAt &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isSold', 'activeOrderId']) &&
-            (
-              !('activeOrderId' in incoming()) ||
-              (
-                incoming().activeOrderId is string &&
-                isValidId(incoming().activeOrderId) &&
-                existsAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)) &&
-                getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.listingId == listingId &&
-                getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.buyerId == request.auth.uid &&
-                getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.sellerId == existing().sellerId &&
-                getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.amount == existing().price &&
-                getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.status == 'pending' &&
-                getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.orderType == 'product'
-              )
-            )
+            incoming().activeOrderId is string &&
+            isValidId(incoming().activeOrderId) &&
+            existsAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)) &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.listingId == listingId &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.buyerId == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.sellerId == existing().sellerId &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.amount == existing().price &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.currency == getStr(existing(), 'currency', 'USD') &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.status == 'pending' &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.orderType == 'product'
           ) ||
           // Legitimate buyer purchase transition for unique digital assets (reserved state):
           (
