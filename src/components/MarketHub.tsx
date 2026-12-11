@@ -8245,7 +8245,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             type="button"
             onClick={() => setPublishSuccessModal(null)}
             className="absolute top-4 right-4 p-2 text-proton-muted hover:text-proton-text rounded-xl transition-colors cursor-pointer"
-            aria-label="Close"
+            aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
           >
             <X size={18} />
           </button>

@@ -430,7 +430,7 @@ export function ClipStoreDrawer({
                         transition={{ type: "spring", stiffness: 500, damping: 25 }}
                         onClick={() => onChangeQuantity(q => Math.max(1, q - 1))}
                         disabled={checkoutQuantity <= 1 || isCheckingOut}
-                        aria-label="Decrease quantity"
+                        aria-label={language === 'ka' ? 'რაოდენობის შემცირება' : 'Decrease quantity'}
                         className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.14] text-white disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
                       >
                         <Minus size={14} />
@@ -444,7 +444,7 @@ export function ClipStoreDrawer({
                         transition={{ type: "spring", stiffness: 500, damping: 25 }}
                         onClick={() => onChangeQuantity(q => Math.min(10, q + 1))}
                         disabled={checkoutQuantity >= 10 || isCheckingOut}
-                        aria-label="Increase quantity"
+                        aria-label={language === 'ka' ? 'რაოდენობის გაზრდა' : 'Increase quantity'}
                         className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.14] text-white disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
                       >
                         <Plus size={14} />

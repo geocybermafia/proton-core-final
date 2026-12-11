@@ -1341,7 +1341,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 type="button"
                 onClick={() => setSearchQuery('')}
                 className="absolute right-1 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full text-zinc-400 hover:text-white cursor-pointer"
-                aria-label="Clear search"
+                aria-label={language === 'ka' ? 'ძიების გასუფთავება' : 'Clear search'}
               >
                 <X size={13} />
               </button>
@@ -1355,7 +1355,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 type="button"
                 onClick={() => setSelectedTag(null)}
                 className="min-w-[26px] min-h-[26px] flex items-center justify-center rounded-full hover:bg-proton-accent/20 cursor-pointer"
-                aria-label="Clear tag"
+                aria-label={language === 'ka' ? 'ტეგის გასუფთავება' : 'Clear tag'}
               >
                 <X size={12} />
               </button>

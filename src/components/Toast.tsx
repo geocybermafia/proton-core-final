@@ -128,7 +128,7 @@ const ToastItem: React.FC<{ toast: Toast; onClose: () => void }> = ({ toast, onC
       <button
         onClick={onClose}
         className="text-current opacity-60 hover:opacity-100 transition-opacity p-0.5 rounded-lg hover:bg-white/10 shrink-0"
-        aria-label="Close"
+        aria-label={typeof document !== 'undefined' && document.documentElement.lang === 'ka' ? 'დახურვა' : 'Close'}
         id={`toast-close-${toast.id}`}
       >
         <X className="w-4 h-4" />

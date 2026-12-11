@@ -17,9 +17,9 @@ export interface ListingPreviewMeta {
 
 const DEFAULT_ROBOT_IMAGE =
   'https://images.unsplash.com/photo-1620712943543-bcc4688e7485?auto=format&fit=crop&w=1200&h=630&q=80';
-const DEFAULT_TITLE = 'Proton — ციფრული სახლი და AI სისტემების ჰაბი / Digital House & AI Hub';
+const DEFAULT_TITLE = 'PROTON Digital Hub — ციფრული ჰაბი და AI სისტემები';
 const DEFAULT_DESC =
-  'Proton არის ადამიანებისა და კომპანიებისთვის შექმნილი მრავალფუნქციური ციფრული სივრცე — Digital House, სადაც გაერთიანებულია AI დამხმარეები, ორგანიზატორები და ავტომატიზაციის ინსტრუმენტები.';
+  'PROTON Digital Hub არის ადამიანებისა და კომპანიებისთვის შექმნილი მრავალფუნქციური ციფრული ჰაბი, სადაც გაერთიანებულია AI ასისტენტები, სამუშაო პროცესების ორგანიზატორი და მარკეტი.';
 
 // In-memory 60-second preview cache to minimize Firestore round-trips for social crawlers
 const PREVIEW_CACHE = new Map<string, { data: ListingPreviewMeta | null; expiresAt: number }>();

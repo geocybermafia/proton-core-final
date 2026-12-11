@@ -292,8 +292,8 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
             setBanner({
               type: 'success',
               message: kaNow
-                ? 'Firestore წვდომა აღდგენილია. თქვენი ლოკალური ცვლილებები შენარჩუნებულია — ახლა შეგიძლიათ შენახვა.'
-                : 'Firestore access is now available. Your local edits were preserved — you can save now.',
+                ? 'სერვერთან წვდომა აღდგენილია. თქვენი ლოკალური ცვლილებები შენარჩუნებულია — ახლა შეგიძლიათ შენახვა.'
+                : 'Cloud storage access is now available. Your local edits were preserved — you can save now.',
             });
           }
         }
@@ -315,7 +315,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
               type: 'error',
               message: kaNow
                 ? 'წვდომის შემოწმება ვერ მოხერხდა. შეამოწმეთ ინტერნეტ-კავშირი და სცადეთ თავიდან.'
-                : 'Could not verify Firestore access. Check your connection and try again.',
+                : 'Could not verify storage access. Check your connection and try again.',
             });
           } else {
             setLoadError(
@@ -695,7 +695,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
         setBanner({
           type: 'info',
           message: isKa
-            ? 'პროფილი დაიმალა (Draft). სტუმრები მას ვეღარ ნახავენ.'
+            ? 'პროფილი დაიმალა (მონახაზი). სტუმრები მას ვეღარ ნახავენ.'
             : 'Profile unpublished (Draft). Guests can no longer view it.',
         });
       } else {
@@ -723,8 +723,8 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
         setBanner({
           type: 'error',
           message: isKa
-            ? 'ცვლილებები ბაზაში არ შენახულა: Firestore-მა წვდომა დაბლოკა (permission-denied). საჭიროა განახლებული firestore.rules-ის დეპლოი. თქვენი შეტანილი მონაცემები შენარჩუნებულია.'
-            : 'Changes were NOT saved: Firestore denied access (permission-denied). Updated firestore.rules must be deployed. Your form input has been preserved.',
+            ? 'ცვლილებები ბაზაში არ შენახულა: სერვერმა წვდომა შეზღუდა. თქვენი შეტანილი მონაცემები შენარჩუნებულია.'
+            : 'Changes were NOT saved: database access is currently restricted. Your form input has been preserved.',
         });
       } else {
         console.error('[PublicProfileEditor] Unexpected error saving profile:', err);
@@ -912,7 +912,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
                         ? 'გამოქვეყნებულია'
                         : 'Published'
                       : isKa
-                        ? 'დრაფტი'
+                        ? 'მონახაზი'
                         : 'Draft'}
                   </span>
                   <span aria-hidden="true">·</span>
@@ -996,8 +996,8 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
               title={
                 permissionBlocked
                   ? isKa
-                    ? 'შენახვა გამორთულია, სანამ Firestore-ის წესები არ დადეპლოიდება'
-                    : 'Saving is disabled until Firestore security rules are deployed'
+                    ? 'შენახვა დროებით გამორთულია წვდომის შეზღუდვის გამო'
+                    : 'Saving is temporarily disabled due to access restrictions'
                   : undefined
               }
               onClick={() => persistProfile(isPublished, 'draft')}
@@ -1014,7 +1014,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
                     ? 'ცვლილებების შენახვა'
                     : 'Save Changes'
                   : isKa
-                    ? 'დრაფტად შენახვა'
+                    ? 'მონახაზად შენახვა'
                     : 'Save as Draft'}
               </span>
             </button>
@@ -1026,8 +1026,8 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
                 title={
                   permissionBlocked
                     ? isKa
-                      ? 'გამოქვეყნება გამორთულია, სანამ Firestore-ის წესები არ დადეპლოიდება'
-                      : 'Publishing is disabled until Firestore security rules are deployed'
+                      ? 'გამოქვეყნება დროებით გამორთულია წვდომის შეზღუდვის გამო'
+                      : 'Publishing is temporarily disabled due to access restrictions'
                     : undefined
                 }
                 onClick={requestPublish}
@@ -1056,8 +1056,8 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
                 <div className="space-y-1 min-w-0">
                   <p className="font-semibold text-amber-200">
                     {isKa
-                      ? 'ბაზაში შენახვა დროებით გამორთულია (Firestore permission-denied)'
-                      : 'Database persistence is currently unavailable (Firestore permission-denied)'}
+                      ? 'ბაზაში შენახვა დროებით გამორთულია (წვდომა შეზღუდულია)'
+                      : 'Database persistence is currently unavailable (access restricted)'}
                   </p>
                   <p className="text-proton-text/90 leading-relaxed">
                     {isKa
@@ -1066,8 +1066,8 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
                   </p>
                   <p className="text-proton-muted leading-relaxed">
                     {isKa
-                      ? 'კონფიგურაცია: დაადეპლოიეთ ლოკალური firestore.rules (რომელიც შეიცავს public_profiles/{uid} და usernames/{handle} წესებს) Firestore-ის ბაზაზე. დამატებით, შეგიძლიათ შექმნათ firestore.indexes.json-ში აღწერილი ინდექსები.'
-                      : 'Required setup: deploy the updated local firestore.rules (defining public_profiles/{uid} and usernames/{handle}) to the Firestore database. Optionally create the composite indexes listed in firestore.indexes.json.'}
+                      ? 'წვდომის უფლებების გააქტიურების შემდეგ შეგიძლიათ შეინახოთ და გამოაქვეყნოთ პროფილი ცვლილებების დაკარგვის გარეშე.'
+                      : 'Once database permissions are enabled for this project, you can retry and save your profile without losing edits.'}
                   </p>
                 </div>
               </div>
@@ -1360,7 +1360,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
                 type="text"
                 value={draft.handle}
                 onChange={(e) => updateField('handle', e.target.value.toLowerCase())}
-                placeholder="your_name"
+                placeholder={isKa ? 'მომხმარებლის_სახელი' : 'your_name'}
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
@@ -2182,7 +2182,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
                           : 'Enter a full https:// URL.'
                         : channel.kind === 'email'
                           ? isKa
-                            ? 'არასწორი ელ-ფოსტის ფორმატი.'
+                            ? 'არასწორი ელფოსტის ფორმატი.'
                             : 'Invalid email format.'
                           : channel.kind === 'phone'
                             ? isKa
@@ -2299,7 +2299,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
           >
             <p className="text-xs sm:text-sm text-proton-text">
               {isKa
-                ? 'დარწმუნებული ხართ? პროფილი გადავა Draft სტატუსზე და სტუმრები /u/' +
+                ? 'დარწმუნებული ხართ? პროფილი გადავა მონახაზის სტატუსზე და სტუმრები /u/' +
                   (savedProfile?.handle || '') +
                   ' მისამართზე მას ვეღარ ნახავენ. თქვენი username შენარჩუნდება.'
                 : 'Unpublish your profile? It will return to Draft and guests will no longer see /u/' +
@@ -2370,8 +2370,8 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
           {permissionBlocked && (
             <p className="text-xs text-amber-300/90">
               {isKa
-                ? 'შენახვა და გამოქვეყნება გამორთულია, სანამ firestore.rules არ დადეპლოიდება. გამოიყენეთ „წინასწარი ნახვა“ ლოკალური შედეგის სანახავად.'
-                : 'Save and Publish are disabled until firestore.rules are deployed. Use Preview Public Profile to review your local draft.'}
+                ? 'შენახვა და გამოქვეყნება დროებით გამორთულია. გამოიყენეთ „წინასწარი ნახვა“ ლოკალური შედეგის სანახავად.'
+                : 'Save and Publish are temporarily unavailable due to access restrictions. Use Preview Public Profile to review your local draft.'}
             </p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2389,7 +2389,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
                     ) : (
                       <Save className="w-4 h-4" />
                     )}
-                    <span>{isKa ? 'დრაფტად შენახვა' : 'Save as Draft'}</span>
+                    <span>{isKa ? 'მონახაზად შენახვა' : 'Save as Draft'}</span>
                   </button>
 
                   <button

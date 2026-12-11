@@ -355,7 +355,7 @@ export const FocusTimerWidget: React.FC<FocusTimerWidgetProps> = ({
                     : "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
               )}
               title={effectiveTimerMode === 'stopwatch'
-                ? (language === 'ka' ? 'წამზომი (დროის ზრდადი აღრიცხვა)' : 'Stopwatch (Count Up)')
+                ? (language === 'ka' ? 'წამმზომი (დროის ზრდადი აღრიცხვა)' : 'Stopwatch (Count Up)')
                 : (language === 'ka' ? 'დააკლიკეთ რეჟიმის შესაცვლელად (ფოკუსი / შესვენება)' : 'Click to toggle Work / Break')}
             >
               {effectiveTimerMode === 'stopwatch' ? (
@@ -402,10 +402,10 @@ export const FocusTimerWidget: React.FC<FocusTimerWidgetProps> = ({
                     type="button"
                     onClick={() => onToggleTimerMode(effectiveTimerMode === 'pomodoro' ? 'stopwatch' : 'pomodoro')}
                     className="ml-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border border-zinc-800 hover:border-zinc-700 bg-zinc-900/80 text-zinc-400 hover:text-amber-400 transition-all cursor-pointer shrink-0"
-                    title={language === 'ka' ? 'რეჟიმის შეცვლა (პომოდორო / წამზომი)' : 'Toggle Pomodoro / Stopwatch'}
+                    title={language === 'ka' ? 'რეჟიმის შეცვლა (პომოდორო / წამმზომი)' : 'Toggle Pomodoro / Stopwatch'}
                   >
                     {effectiveTimerMode === 'pomodoro'
-                      ? (language === 'ka' ? '⏱️ წამზომი' : '⏱️ Stopwatch')
+                      ? (language === 'ka' ? '⏱️ წამმზომი' : '⏱️ Stopwatch')
                       : (language === 'ka' ? '⏳ პომოდორო' : '⏳ Pomodoro')}
                   </button>
                 )}
@@ -556,14 +556,14 @@ export const FocusTimerWidget: React.FC<FocusTimerWidgetProps> = ({
               {/* Quick Presets */}
               <div className="space-y-2.5 mb-6">
                 <label className="text-[11px] font-black uppercase tracking-widest text-amber-400/90 block">
-                  {language === 'ka' ? 'სწრაფი პროფილები (Preset)' : 'Quick Presets'}
+                  {language === 'ka' ? 'სწრაფი რეჟიმები' : 'Quick Presets'}
                 </label>
                 <div className="grid grid-cols-4 gap-2.5">
                   {[
-                    { mins: 15, label: '15 წთ', sub: 'Sprint' },
-                    { mins: 25, label: '25 წთ', sub: 'Classic' },
-                    { mins: 45, label: '45 წთ', sub: 'Deep' },
-                    { mins: 60, label: '60 წთ', sub: 'Power' },
+                    { mins: 15, label: language === 'ka' ? '15 წთ' : '15 min', sub: language === 'ka' ? 'სპრინტი' : 'Sprint' },
+                    { mins: 25, label: language === 'ka' ? '25 წთ' : '25 min', sub: language === 'ka' ? 'კლასიკური' : 'Classic' },
+                    { mins: 45, label: language === 'ka' ? '45 წთ' : '45 min', sub: language === 'ka' ? 'ღრმა' : 'Deep' },
+                    { mins: 60, label: language === 'ka' ? '60 წთ' : '60 min', sub: language === 'ka' ? 'მაქსიმალური' : 'Power' },
                   ].map((item) => (
                     <button
                       key={item.mins}
@@ -691,7 +691,7 @@ export const FocusTimerWidget: React.FC<FocusTimerWidgetProps> = ({
                     </div>
                     <div>
                       <div className="text-sm font-bold text-white">
-                        {language === 'ka' ? 'ხმოვანი შეტყობინება (AI Voice)' : 'Voice Announcements'}
+                        {language === 'ka' ? 'ხმოვანი შეტყობინებები' : 'Voice Announcements'}
                       </div>
                       <div className="text-[11px] text-zinc-400 mt-0.5">
                         {language === 'ka' ? 'ქართული/ინგლისური ხმოვანი გაფრთხილება დაწყება/დასრულებაზე' : 'Spoken audio alert on start & completion'}
@@ -754,7 +754,7 @@ export const FocusTimerWidget: React.FC<FocusTimerWidgetProps> = ({
                   className="px-3 py-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white font-mono text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   <Clock size={14} />
-                  <span>{effectiveTimerMode === 'pomodoro' ? 'Stopwatch' : 'Pomodoro'}</span>
+                  <span>{effectiveTimerMode === 'pomodoro' ? (language === 'ka' ? 'წამმზომი' : 'Stopwatch') : (language === 'ka' ? 'პომოდორო' : 'Pomodoro')}</span>
                 </button>
               )}
             </div>
@@ -883,8 +883,8 @@ export const FocusTimerWidget: React.FC<FocusTimerWidgetProps> = ({
           {/* Zen Footer */}
           <div className="w-full max-w-4xl text-center text-xs text-zinc-600 font-mono">
             {language === 'ka' 
-              ? 'Proton Focus Space · ყველა შეტყობინება და მენიუ დროებით დაბლოკილია თქვენი კონცენტრაციისთვის'
-              : 'Proton Focus Space · Distraction-free deep work zone'}
+              ? 'PROTON Focus · ყველა შეტყობინება და მენიუ დროებით დაბლოკილია თქვენი კონცენტრაციისთვის'
+              : 'PROTON Focus · Distraction-free deep work zone'}
           </div>
 
         </div>,

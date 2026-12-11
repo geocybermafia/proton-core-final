@@ -155,9 +155,6 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-proton-text truncate flex items-center gap-2">
                             <span>{language === 'ka' ? route.titleKa : route.titleEn}</span>
-                            <span className="text-[9px] font-mono text-proton-muted opacity-60">
-                              ({route.view})
-                            </span>
                           </div>
                           <div className="text-[10px] text-proton-muted truncate font-mono mt-0.5">
                             {language === 'ka' ? route.descriptionKa : route.descriptionEn}
@@ -168,7 +165,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                       <div className="flex items-center gap-2 shrink-0 ml-2">
                         {isSelected && (
                           <span className="text-[9px] font-mono font-bold text-proton-accent uppercase tracking-wider flex items-center gap-1">
-                            {language === 'ka' ? 'გადავლა' : 'Go'}
+                            {language === 'ka' ? 'გადასვლა' : 'Go'}
                             <CornerDownLeft size={10} />
                           </span>
                         )}
@@ -181,7 +178,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
             ) : (
               <div className="p-4 text-center space-y-2">
                 <p className="text-xs text-proton-muted font-mono">
-                  {language === 'ka' ? `ბრძანება "${query}" ვერ მოიძებნა მარშრუტების სიაში.` : `No direct route found for "${query}".`}
+                  {language === 'ka' ? `შედეგი „${query}“ ვერ მოიძებნა.` : `No results found for "${query}".`}
                 </p>
               </div>
             )}

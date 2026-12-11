@@ -65,7 +65,7 @@ describe('PROTON — Dynamic Market Listing Link Preview (SEO & Open Graph)', ()
     });
 
     assert.match(html, /images\.unsplash\.com\/photo-1620712943543-bcc4688e7485/);
-    assert.match(html, /Proton — ციფრული სახლი და AI სისტემების ჰაბი/);
+    assert.match(html, /PROTON Digital Hub — ციფრული ჰაბი და AI სისტემები/);
   });
 
   it('3. Safely escapes HTML special characters to prevent attribute injection / XSS', () => {

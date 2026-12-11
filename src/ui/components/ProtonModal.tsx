@@ -97,7 +97,7 @@ export const ProtonModal: React.FC<ProtonModalProps> = ({
                   <button
                     onClick={onClose}
                     className="p-2 rounded-xl text-proton-muted hover:text-proton-text hover:bg-proton-bg border border-transparent hover:border-proton-border transition-all cursor-pointer ml-4 shrink-0"
-                    aria-label="Close dialog"
+                    aria-label={typeof document !== 'undefined' && document.documentElement.lang === 'ka' ? 'ფანჯრის დახურვა' : 'Close dialog'}
                   >
                     <X size={18} />
                   </button>

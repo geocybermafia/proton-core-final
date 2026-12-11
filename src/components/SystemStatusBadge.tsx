@@ -111,7 +111,7 @@ export const SystemStatusBadge: React.FC<SystemStatusBadgeProps> = ({
             <div className="flex justify-between items-center bg-white/5 p-2 rounded-xl border border-white/5">
               <span className="text-proton-muted flex items-center gap-1.5 font-sans">
                 <Zap size={12} className="text-amber-400" />
-                {language === 'ka' ? 'სერვერის Latency:' : 'Server Latency:'}
+                {language === 'ka' ? 'სერვერის პასუხის დრო:' : 'Server Response Time:'}
               </span>
               <span className="font-bold text-white">
                 {latency !== null && latency !== undefined ? `${latency} ms` : (language === 'ka' ? 'არ იზომება' : 'N/A')}
@@ -133,8 +133,8 @@ export const SystemStatusBadge: React.FC<SystemStatusBadgeProps> = ({
 
           <p className="text-[10px] text-proton-muted leading-relaxed font-sans bg-black/40 p-2.5 rounded-xl border border-white/5">
             {language === 'ka'
-              ? 'ℹ️ ინდიკატორი ზომავს Firestore სერვერთან კავშირისა და პასუხის დროს (Latency) და არა ინტერნეტის საერთო სიჩქარეს.'
-              : 'ℹ️ Measures Firestore backend roundtrip latency, not general internet bandwidth.'}
+              ? 'ℹ️ ინდიკატორი ზომავს ღრუბლოვან სერვერთან კავშირისა და პასუხის დროს და არა ინტერნეტის საერთო სიჩქარეს.'
+              : 'ℹ️ Measures cloud server roundtrip response time, not general internet bandwidth.'}
           </p>
         </div>
       )}

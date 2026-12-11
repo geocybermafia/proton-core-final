@@ -177,8 +177,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       if (force) {
         showToast(
           language === 'ka' 
-            ? 'Firebase ტოკენი განახლდა Google-ის სერვერიდან' 
-            : 'Firebase token refreshed from Google servers',
+            ? 'სესიის უსაფრთხოების მონაცემები განახლდა' 
+            : 'Session security status refreshed',
           'success'
         );
       }
@@ -839,8 +839,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             showToast(
               err?.message ||
                 (language === 'ka'
-                  ? 'ელფოსტის შეცვლა ვერ მოხერხდა — Firebase Auth და პროფილი უცვლელია'
-                  : 'Email change failed — Firebase Auth and profile remain unchanged'),
+                  ? 'ელფოსტის შეცვლა ვერ მოხერხდა — მიმდინარე მონაცემები უცვლელია'
+                  : 'Email update failed — account and profile remain unchanged'),
               'error'
             );
           } finally {
@@ -917,7 +917,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       } catch (err: any) {
         console.error("Error writing language to Firestore:", err);
         showToast(
-          newLang === 'ka' ? 'ენის შენახვის შეცდომა Firestore-ში' : 'Error saving language to Firestore',
+          newLang === 'ka' ? 'ენის შენახვის შეცდომა' : 'Error saving language preference',
           'error'
         );
       }
@@ -1419,7 +1419,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="block md:hidden text-[9px] font-black uppercase tracking-tight text-center whitespace-nowrap leading-tight">{tab.shortLabel}</span>
                 <span className="hidden md:block text-[11px] font-black uppercase tracking-wider flex-1 text-left whitespace-normal break-words leading-tight">{tab.label}</span>
                 {tab.id === 'profile' && isProfileDirty && (
-                  <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-400 text-[9px] font-mono font-bold animate-pulse shrink-0 absolute top-1.5 right-1.5 md:relative md:top-auto md:right-auto" title="Unsaved changes">
+                  <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-400 text-[9px] font-mono font-bold animate-pulse shrink-0 absolute top-1.5 right-1.5 md:relative md:top-auto md:right-auto" title={language === 'ka' ? 'შეუნახავი ცვლილებები' : 'Unsaved changes'}>
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                   </span>
                 )}
@@ -1847,7 +1847,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         leftIcon={<User size={18} className="text-proton-accent/70" />}
                         value={userProfile.name || ''}
                         onChange={e => setUserProfile(prev => ({ ...prev, name: e.target.value }))}
-                        placeholder="e.g. John Doe"
+                        placeholder={language === 'ka' ? 'მაგ: გიორგი ბერიძე' : 'e.g. Alex Morgan'}
                       />
 
                       <ProtonInput
@@ -1859,7 +1859,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         onChange={e => setUserProfile(prev => ({ ...prev, email: e.target.value }))}
                         onBlur={() => setEmailTouched(true)}
                         error={emailError ? (language === 'ka' ? 'არასწორი ელფოსტის ფორმატი (მაგ: name@domain.com)' : 'Invalid email format (e.g. name@domain.com)') : undefined}
-                        placeholder="e.g. john@example.com"
+                        placeholder={language === 'ka' ? 'მაგ: name@example.com' : 'e.g. name@example.com'}
                       />
 
                       <ProtonInput
@@ -1868,7 +1868,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         leftIcon={<Globe size={18} className="text-proton-accent/70" />}
                         value={userProfile.region || ''}
                         onChange={e => setUserProfile(prev => ({ ...prev, region: e.target.value }))}
-                        placeholder="e.g. Tbilisi, GE"
+                        placeholder={language === 'ka' ? 'მაგ: თბილისი, საქართველო' : 'e.g. Tbilisi, Georgia'}
                       />
 
                       <ProtonInput
@@ -2492,7 +2492,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             showToast(
                               next 
                                 ? (language === 'ka' ? 'შეტყობინებები ჩაირთო! რეალური დროის სინქრონიზაცია აქტიურია.' : 'Global notifications enabled! Real-time alerts are active.') 
-                                : (language === 'ka' ? 'შეტყობინებები გაითიშა. მონაცემების კითხვა შეჩერებულია.' : 'Global notifications muted. Firestore polling paused.'),
+                                : (language === 'ka' ? 'შეტყობინებები გაითიშა.' : 'Global notifications muted.'),
                               next ? 'success' : 'info'
                             );
                           }}
@@ -2639,7 +2639,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 {language === 'ka' ? 'ადმინისტრატორის სტატუსი და Custom Claims' : 'Administrator Status & Custom Claims'}
                               </span>
                               <span className="text-[10px] text-proton-muted font-bold block">
-                                {language === 'ka' ? 'Firebase Auth & Firestore Rules ABAC ვალიდაცია' : 'Firebase Auth & Firestore Rules ABAC validation'}
+                                {language === 'ka' ? 'წვდომის უფლებებისა და უსაფრთხოების შემოწმება' : 'Access control and security verification'}
                               </span>
                             </div>
                           </div>
@@ -2649,10 +2649,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             onClick={() => fetchTokenClaims(true)}
                             disabled={isRefreshingClaims}
                             className="px-3.5 py-2 rounded-xl bg-proton-secondary/20 hover:bg-proton-secondary/40 border border-proton-border/50 text-xs font-bold flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer text-proton-text"
-                            title={language === 'ka' ? 'ტოკენის ხელახალი მოთხოვნა' : 'Refresh Token'}
+                            title={language === 'ka' ? 'სტატუსის განახლება' : 'Refresh Status'}
                           >
                             <RefreshCw size={14} className={cn(isRefreshingClaims && "animate-spin text-proton-accent")} />
-                            <span>{language === 'ka' ? 'ტოკენის განახლება' : 'Refresh ID Token'}</span>
+                            <span>{language === 'ka' ? 'სტატუსის განახლება' : 'Refresh Status'}</span>
                           </button>
                         </div>
 
@@ -2669,10 +2669,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           <div className="p-3 bg-proton-bg/60 border border-proton-border/40 rounded-xl flex items-center justify-between">
                             <div className="min-w-0 pr-2">
                               <span className="text-[9px] text-proton-muted font-black uppercase tracking-wider block mb-1">
-                                {language === 'ka' ? 'Firebase Auth UID' : 'Firebase Auth UID'}
+                                {language === 'ka' ? 'მომხმარებლის ID' : 'User ID'}
                               </span>
                               <span className="font-mono text-proton-text text-[11px] truncate block select-all">
-                                {user?.uid || (language === 'ka' ? 'ავტორიზაცია საჭიროა UID-ს სანახავად' : 'Sign in required to view UID')}
+                                {user?.uid || (language === 'ka' ? 'ავტორიზაცია საჭიროა ID-ის სანახავად' : 'Sign in required to view ID')}
                               </span>
                             </div>
                             {user?.uid && (
@@ -2682,10 +2682,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                   navigator.clipboard.writeText(user.uid);
                                   setCopiedUid(true);
                                   setTimeout(() => setCopiedUid(false), 2000);
-                                  showToast(language === 'ka' ? 'UID დაკოპირდა' : 'UID copied to clipboard', 'info');
+                                  showToast(language === 'ka' ? 'ID დაკოპირდა' : 'ID copied to clipboard', 'info');
                                 }}
                                 className="p-2 rounded-lg bg-proton-secondary/30 hover:bg-proton-secondary/60 text-proton-muted hover:text-proton-text transition-all shrink-0 cursor-pointer"
-                                title="Copy UID"
+                                title={language === 'ka' ? 'ID-ის კოპირება' : 'Copy ID'}
                               >
                                 {copiedUid ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
                               </button>

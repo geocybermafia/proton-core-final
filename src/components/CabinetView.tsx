@@ -127,7 +127,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
                     {lang === 'ka' ? 'ავტორიზაცია აუცილებელია' : 'Sign In Required'}
                   </h3>
                   <span className="px-2 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[9px] font-black uppercase tracking-widest rounded-md">
-                    GUEST NODE
+                    {(t as any).guest_mode}
                   </span>
                 </div>
                 <p className="text-xs text-proton-muted font-medium max-w-xl leading-relaxed">
@@ -345,7 +345,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
             <div className="flex gap-2">
               <div className="px-3.5 py-1.5 bg-proton-bg/60 border border-proton-border rounded-xl flex items-center gap-2.5 shadow-inner">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-[10px] font-black uppercase text-proton-text tracking-widest">Live Sync</span>
+                <span className="text-[10px] font-black uppercase text-proton-text tracking-widest">{(t as any).live_sync}</span>
               </div>
             </div>
           </div>
@@ -358,7 +358,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
               <p className="text-[10px] font-black uppercase text-emerald-400/90 tracking-widest mb-1.5 flex items-center justify-between">
                 <span>{(t as any).revenue}</span>
                 <span className="px-1.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded text-[8px] font-mono">
-                  {Object.keys(currencyRevenueMap).length > 0 ? Object.keys(currencyRevenueMap).join(' / ') : 'FIAT'}
+                  {Object.keys(currencyRevenueMap).length > 0 ? Object.keys(currencyRevenueMap).join(' / ') : (lang === 'ka' ? 'ვალუტა' : 'Currency')}
                 </span>
               </p>
               <div className="flex flex-col gap-1">
@@ -392,7 +392,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
               <div className="flex items-end justify-between">
                 <p className="text-2xl sm:text-3xl font-black text-proton-text">{completedOrderCount}</p>
                 <span className="text-[10px] font-bold text-proton-muted uppercase bg-proton-bg/60 px-2 py-0.5 rounded border border-proton-border">
-                  Orders
+                  {(t as any).orders_unit}
                 </span>
               </div>
             </div>
@@ -405,7 +405,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
               <div className="flex items-end justify-between">
                 <p className="text-2xl sm:text-3xl font-black text-proton-text">{activeListingsCount}</p>
                 <span className="text-[10px] font-bold text-proton-muted uppercase bg-proton-bg/60 px-2 py-0.5 rounded border border-proton-border">
-                  Items
+                  {(t as any).items_unit}
                 </span>
               </div>
             </div>
@@ -419,7 +419,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
                   <Package size={14} className="text-proton-accent" />
                   {(t as any).recent_orders}
                 </h4>
-                <span className="text-[9px] font-mono text-proton-muted uppercase font-bold">Seller Orders</span>
+                <span className="text-[9px] font-mono text-proton-muted uppercase font-bold">{(t as any).seller_orders}</span>
               </div>
               {orderActionError && (
                 <div className="mx-5 mt-3 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-[11px] font-bold">
@@ -430,9 +430,9 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
                 <table className="w-full text-left text-xs min-w-[440px]">
                   <thead>
                     <tr className="border-b border-proton-border/60 uppercase text-[9px] font-black text-proton-muted tracking-widest bg-proton-bg/20">
-                      <th className="px-5 py-3">Item</th>
-                      <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3 text-right">Actions</th>
+                      <th className="px-5 py-3">{(t as any).col_item}</th>
+                      <th className="px-5 py-3">{(t as any).col_status}</th>
+                      <th className="px-5 py-3 text-right">{(t as any).col_actions}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-proton-border/40">
@@ -441,7 +441,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
                         <td colSpan={3} className="px-6 py-8">
                           <div className="flex items-center justify-center gap-2 text-proton-muted font-bold text-xs uppercase tracking-widest animate-pulse">
                             <RefreshCw size={14} className="animate-spin text-proton-accent" />
-                            <span>{(t as any).loading || 'Syncing orders...'}</span>
+                            <span>{(t as any).syncing_orders}</span>
                           </div>
                         </td>
                       </tr>
@@ -487,7 +487,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
                                   )}
                                 </div>
                                 <div>
-                                  <p className="font-black text-proton-text truncate max-w-[160px] sm:max-w-xs">{order.itemTitle || (order as any).title || 'Order Item'}</p>
+                                  <p className="font-black text-proton-text truncate max-w-[160px] sm:max-w-xs">{order.itemTitle || (order as any).title || (t as any).order_item_fallback}</p>
                                   <div className="flex items-center gap-2">
                                     <p className="text-[9px] font-bold text-proton-muted uppercase tracking-tight">{order.amount ?? (order as any).price ?? 0} {order.currency || 'USD'}</p>
                                     <span className="text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-proton-bg/70 border border-proton-border text-proton-muted">
@@ -639,7 +639,7 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
                       <h4 className="text-xs font-black uppercase tracking-widest text-proton-text">
                         {user.providerData?.some(p => p.providerId === 'google.com')
                           ? (lang === 'ka' ? 'Google ავტორიზაცია' : 'Google Auth Provider')
-                          : (lang === 'ka' ? 'ელ-ფოსტის ავტორიზაცია' : 'Email/Password Auth')}
+                          : (lang === 'ka' ? 'ელფოსტის ავტორიზაცია' : 'Email/Password Auth')}
                       </h4>
                       <p className="text-[10px] text-proton-muted font-mono font-medium truncate max-w-[180px]">
                         {user.email || profile.email}

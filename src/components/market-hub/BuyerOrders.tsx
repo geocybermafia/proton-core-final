@@ -618,7 +618,7 @@ export const BuyerOrders = React.memo(function BuyerOrders({
                             copyToClipboard(order.trackingInfo!.trackingNumber!, `track-${order.id}`);
                           }}
                           className="p-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-500 transition-colors cursor-pointer"
-                          title="Copy tracking code"
+                          title={language === 'ka' ? 'თრექინგ კოდის კოპირება' : 'Copy tracking code'}
                         >
                           {copiedId === `track-${order.id}` ? <Check size={11} /> : <Copy size={11} />}
                         </button>
@@ -705,7 +705,7 @@ export const BuyerOrders = React.memo(function BuyerOrders({
                                       type="button"
                                       onClick={() => copyToClipboard(order.trackingInfo!.trackingNumber!, `track-full-${order.id}`)}
                                       className="p-1 rounded bg-proton-card hover:bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-text transition-colors cursor-pointer"
-                                      title="Copy tracking number"
+                                      title={language === 'ka' ? 'თრექინგ ნომრის კოპირება' : 'Copy tracking number'}
                                     >
                                       {copiedId === `track-full-${order.id}` ? <Check size={10} className="text-emerald-500" /> : <Copy size={10} />}
                                     </button>
@@ -742,7 +742,7 @@ export const BuyerOrders = React.memo(function BuyerOrders({
                               type="button"
                               onClick={() => copyToClipboard(order.id, `order-id-${order.id}`)}
                               className="p-1 rounded hover:bg-proton-bg text-proton-muted hover:text-proton-text transition-colors cursor-pointer"
-                              title="Copy Order ID"
+                              title={language === 'ka' ? 'შეკვეთის ID-ის კოპირება' : 'Copy Order ID'}
                             >
                               {copiedId === `order-id-${order.id}` ? <Check size={10} className="text-emerald-500" /> : <Copy size={10} />}
                             </button>

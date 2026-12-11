@@ -212,7 +212,7 @@ export const OrderDetailsModal = React.memo(function OrderDetailsModal({
                     type="button"
                     onClick={() => handleCopy(order.trackingInfo!.trackingNumber!, language === 'ka' ? 'თრექინგ კოდი' : 'Tracking Number')}
                     className="p-1 rounded hover:bg-proton-bg text-proton-muted hover:text-proton-text transition-colors cursor-pointer"
-                    title="Copy tracking code"
+                    title={language === 'ka' ? 'თრექინგ კოდის კოპირება' : 'Copy tracking code'}
                   >
                     {copiedId === (language === 'ka' ? 'თრექინგ კოდი' : 'Tracking Number') ? (
                       <Check size={12} className="text-emerald-500" />
@@ -558,7 +558,7 @@ export const OrderDetailsModal = React.memo(function OrderDetailsModal({
                     type="button"
                     onClick={() => handleCopy(order.id, language === 'ka' ? 'შეკვეთის ID' : 'Order ID')}
                     className="p-1.5 rounded-lg bg-proton-bg hover:bg-proton-accent/10 text-proton-muted hover:text-proton-text border border-proton-border transition-colors shrink-0 cursor-pointer"
-                    title="Copy Order ID"
+                    title={language === 'ka' ? 'შეკვეთის ID-ის კოპირება' : 'Copy Order ID'}
                   >
                     {copiedId === (language === 'ka' ? 'შეკვეთის ID' : 'Order ID') ? (
                       <Check size={13} className="text-emerald-500" />
@@ -764,7 +764,7 @@ export const OrderDetailsModal = React.memo(function OrderDetailsModal({
                                     type="button"
                                     onClick={() => handleCopy(order.trackingInfo!.trackingNumber!, language === 'ka' ? 'თრექინგ ნომერი' : 'Tracking Number')}
                                     className="p-1 rounded hover:bg-proton-bg text-proton-muted hover:text-proton-text cursor-pointer"
-                                    title="Copy tracking number"
+                                    title={language === 'ka' ? 'თრექინგ ნომრის კოპირება' : 'Copy tracking number'}
                                   >
                                     {copiedId === (language === 'ka' ? 'თრექინგ ნომერი' : 'Tracking Number') ? (
                                       <Check size={12} className="text-emerald-500" />

@@ -737,7 +737,7 @@ Guidelines:
                   "w-12 h-12 rounded-2xl border flex items-center justify-center transition-all cursor-pointer",
                   showTopKeyboard ? "bg-blue-500/20 border-blue-500/40 text-blue-400" : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10"
                 )}
-                title="Type instead"
+                title={language === 'ka' ? 'ტექსტის აკრეფა' : 'Type instead'}
               >
                 <Keyboard size={18} />
               </button>
@@ -763,7 +763,7 @@ Guidelines:
                     type="text"
                     value={topInputText}
                     onChange={(e) => setTopInputText(e.target.value)}
-                    placeholder={`Type in ${topLang}...`}
+                    placeholder={language === 'ka' ? 'ჩაწერეთ ტექსტი...' : `Type in ${topLang}...`}
                     className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-blue-500/50 transition-all placeholder-white/30"
                   />
                   <button
@@ -870,7 +870,7 @@ Guidelines:
           <button 
             onClick={() => setShowHistory(true)}
             className="w-10 h-10 rounded-full border border-white/10 text-white/40 hover:bg-white/5 transition-all flex items-center justify-center cursor-pointer"
-            title="Translation History"
+            title={language === 'ka' ? 'თარგმანების ისტორია' : 'Translation History'}
           >
              <History size={18} />
           </button>
@@ -994,7 +994,7 @@ Guidelines:
                 "w-12 h-12 rounded-2xl border flex items-center justify-center transition-all cursor-pointer",
                 showBottomKeyboard ? "bg-amber-500/20 border-amber-500/40 text-amber-400" : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10"
               )}
-              title="Type instead"
+              title={language === 'ka' ? 'ტექსტის აკრეფა' : 'Type instead'}
             >
               <Keyboard size={18} />
             </button>
@@ -1020,7 +1020,7 @@ Guidelines:
                   type="text"
                   value={bottomInputText}
                   onChange={(e) => setBottomInputText(e.target.value)}
-                  placeholder={bottomLang === 'Georgian' ? `ჩაწერეთ ქართულად...` : `Type in ${bottomLang}...`}
+                  placeholder={language === 'ka' ? 'ჩაწერეთ ტექსტი...' : `Type in ${bottomLang}...`}
                   className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-amber-500/50 transition-all placeholder-white/30"
                 />
                 <button
@@ -1037,7 +1037,7 @@ Guidelines:
           {isDesktop && status === 'idle' && !showBottomKeyboard && (
             <div className="text-[10px] font-bold text-white/30 uppercase tracking-widest flex items-center gap-2">
                <span className="px-2 py-0.5 rounded border border-white/10 bg-white/5">SPACE</span>
-               to Speak
+               {language === 'ka' ? 'სასაუბროდ' : 'to Speak'}
             </div>
           )}
         </div>
@@ -1057,7 +1057,7 @@ Guidelines:
                  <Info size={20} className="text-white" />
                </div>
                <div className="flex-1">
-                  <p className="text-[11px] font-black uppercase tracking-widest mb-1">Access Denied</p>
+                  <p className="text-[11px] font-black uppercase tracking-widest mb-1">{language === 'ka' ? 'წვდომა უარყოფილია' : 'Access Denied'}</p>
                   <p className="text-xs font-medium text-white/90 leading-relaxed">{permissionError}</p>
                </div>
             </div>
@@ -1134,7 +1134,7 @@ Guidelines:
                           >
                             <Volume2 size={16} className={cn(isItemSpeaking && "animate-bounce")} />
                             <span className="text-[10px] uppercase font-mono">
-                              {isItemSpeaking ? 'Stop' : 'Play'}
+                              {isItemSpeaking ? (language === 'ka' ? 'გაჩერება' : 'Stop') : (language === 'ka' ? 'მოსმენა' : 'Play')}
                             </span>
                           </button>
                         </div>

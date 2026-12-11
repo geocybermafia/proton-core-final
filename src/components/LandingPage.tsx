@@ -58,7 +58,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
   const localContent = {
     en: {
       platform_title: "Explore Features",
-      platform_subtitle: "Proton brings together four essential tools designed to work in beautiful harmony under your guiding hand.",
+      platform_subtitle: "PROTON Digital Hub brings together four essential tools designed to work in harmony under your guiding hand.",
       
       modules: [
         {
@@ -74,8 +74,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
           color: "text-emerald-400 border-emerald-500/20 bg-emerald-500/5"
         },
         {
-          title: "Visual Process Planners",
-          desc: "Create simple chains of tasks and rules. Make triggers to automate routines, coordinate your schedule, and coordinate steps without any coding experience.",
+          title: "Workflows",
+          desc: "Create simple chains of tasks and rules. Make triggers to automate routines, organize your schedule, and coordinate steps without any coding experience.",
           icon: Workflow,
           color: "text-cyan-400 border-cyan-500/20 bg-cyan-500/5"
         },
@@ -87,18 +87,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
         }
       ],
 
-      how_it_works_title: "How Proton Simplifies Your Day",
+      how_it_works_title: "How PROTON Simplifies Your Day",
       how_it_works_subtitle: "A completely transparent, secure, and friendly three-step process built to guide your growth.",
       steps: [
         {
           num: "01",
           title: "Enter Your Workspace",
-          desc: "Sign up and build your personal profile. Set your preferred language and operating region so your dashboard instantly feels familiar and cozy."
+          desc: "Sign up and build your personal profile. Set your preferred language and operating region so your workspace instantly feels clear and ready."
         },
         {
           num: "02",
           title: "Choose Your Tools",
-          desc: "Activate helpful AI assistants and organize your routine tasks visually with our friendly process planners. No complicated settings required."
+          desc: "Activate helpful AI assistants and organize your routine tasks visually with our workspace organizer. No complicated settings required."
         },
         {
           num: "03",
@@ -108,19 +108,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
       ],
 
       faqs_title: "Frequently Asked Questions",
-      faqs_subtitle: "Everything you need to know about Proton platforms and capabilities.",
+      faqs_subtitle: "Everything you need to know about PROTON capabilities.",
       faqs: [
         {
-          q: "What is Proton?",
-          a: "Proton is a warm, simple, and fully responsive digital home designed to bring helpful AI assistants, task organizers, and neighborhood trade onto a single screen."
+          q: "What is PROTON Digital Hub?",
+          a: "PROTON Digital Hub is a responsive digital workspace designed to bring AI assistants, workspace organizers, and local trade onto a single screen."
         },
         {
           q: "Who is this platform designed for?",
-          a: "It is built for local makers, freelance designers, modern team managers, and anyone who wants to automate daily tasks, list products, and connect in a friendly space."
+          a: "It is built for local makers, freelance designers, modern team managers, and anyone who wants to automate daily tasks, list products, and connect in a unified space."
         },
         {
           q: "Is technical experience required to use these tools?",
-          a: "Not at all. Proton offers intuitive visual boards where you can speak to AI, manage items, and design task logic using plain everyday language."
+          a: "Not at all. PROTON offers intuitive visual boards where you can speak to AI, manage items, and design task logic using plain everyday language."
         },
         {
           q: "How safe are orders in the Marketplace?",
@@ -128,22 +128,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
         },
         {
           q: "Can I use it on mobile or other languages?",
-          a: "Yes! Proton works beautifully on your smartphone, tablet, or desktop. It lets you switch instantly between Georgian (KA) and English (EN) while saving your preferences safely."
+          a: "Yes! PROTON works smoothly on your smartphone, tablet, or desktop. It lets you switch instantly between Georgian (KA) and English (EN) while saving your preferences safely."
         }
       ],
 
-      cta_bottom_title: "Ready to feel at home in your digital workspace?",
-      cta_bottom_desc: "Join the Proton community today to organize, automate, and share your project goals with total clarity and absolute ease.",
+      cta_bottom_title: "Ready to work inside one unified digital hub?",
+      cta_bottom_desc: "Join the PROTON community today to organize, automate, and share your project goals with total clarity and ease.",
       cta_bottom_btn: "Open Your Workspace"
     },
     ka: {
       platform_title: "აღმოაჩინე ძირითადი ხელსაწყოები",
-      platform_subtitle: "Proton-ი აერთიანებს ოთხ უმნიშვნელოვანეს მოდულს, რომლებიც მუშაობენ სრულ ჰარმონიაში თქვენი ხელმძღვანელობით.",
+      platform_subtitle: "PROTON Digital Hub-ი აერთიანებს ოთხ უმნიშვნელოვანეს მოდულს, რომლებიც მუშაობენ სრულ ჰარმონიაში თქვენი ხელმძღვანელობით.",
       
       modules: [
         {
           title: "AI დამხმარეები",
-          desc: "შექმენით და გაესაუბრეთ სპეციალიზებულ ასისტენტებს. მეილების წერიდან დაწყებული სიების მომზადებით, ისინი მზად არიან დაგეხმარონ ნებისმიერ საქმეში.",
+          desc: "შექმენით და გაესაუბრეთ სპეციალიზებულ ასისტენტებს. წერილების შედგენიდან დაწყებული სიების მომზადებით, ისინი მზად არიან დაგეხმარონ ნებისმიერ საქმეში.",
           icon: Sparkles,
           color: "text-amber-400 border-amber-500/20 bg-amber-500/5"
         },
@@ -154,7 +154,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
           color: "text-emerald-400 border-emerald-500/20 bg-emerald-500/5"
         },
         {
-          title: "მარტივი ორგანიზატორი",
+          title: "სამუშაო პროცესები",
           desc: "მოაწესრიგეთ თქვენი ყოველდღიური საქმეები და გეგმები სულ რაღაც წამებში. შექმენით დავალებების ჯაჭვები ყოველგვარი კოდის წერის გარეშე.",
           icon: Workflow,
           color: "text-cyan-400 border-cyan-500/20 bg-cyan-500/5"
@@ -167,32 +167,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
         }
       ],
 
-      how_it_works_title: "როგორ გვიმარტივებს Proton ყოველდღიურობას",
+      how_it_works_title: "როგორ გვიმარტივებს PROTON ყოველდღიურობას",
       how_it_works_subtitle: "სრულიად გამჭვირვალე, საიმედო და მეგობრული 3-საფეხურიანი გზა თქვენი მიზნების მისაღწევად.",
       steps: [
         {
           num: "01",
           title: "შედი სამუშაო სივრცეში",
-          desc: "დარეგისტრირდი და შექმენი პირადი პროფილი. აირჩიე შენთვის საყვარელი ენა და რეგიონი, რათა დეშბორდზე თავი მყუდროდ იგრძნო."
+          desc: "დარეგისტრირდი და შექმენი პირადი პროფილი. აირჩიე შენთვის სასურველი ენა და რეგიონი მართვის დაფის მოსარგებად."
         },
         {
           num: "02",
           title: "აირჩიე შენი ხელსაწყოები",
-          desc: "გაააქტიურე მეგობრული AI ასისტენტები და დაგეგმე დავალებები მარტივი ორგანიზატორის საშუალებით, ზედმეტი სირთულეების გარეშე."
+          desc: "გაააქტიურე მეგობრული AI ასისტენტები და დაგეგმე დავალებები სამუშაო სივრცის ორგანიზატორის საშუალებით, ზედმეტი სირთულეების გარეშე."
         },
         {
           num: "03",
           title: "დაუკავშირდი და განვითარდი",
-          desc: "განათავსე შენი ნივთები თუ მომსახურება უბნის მარკეტზე, ადევნე თვალი შეკვეთებს, ხოლო AI დამხმარეები ფონურ რეჟიმში შეგახსენებენ უმნიშვნელოვანეს საქმეებს."
+          desc: "განათავსე შენი ნივთები თუ მომსახურება მარკეტზე, ადევნე თვალი შეკვეთებს, ხოლო AI დამხმარეები ფონურ რეჟიმში შეგახსენებენ უმნიშვნელოვანეს საქმეებს."
         }
       ],
 
       faqs_title: "ხშირად დასმული კითხვები",
-      faqs_subtitle: "ყველაფერი, რაც გსურს იცოდე Proton პლატფორმისა და შესაძლებლობების შესახებ.",
+      faqs_subtitle: "ყველაფერი, რაც გსურს იცოდე PROTON პლატფორმისა და შესაძლებლობების შესახებ.",
       faqs: [
         {
-          q: "რა არის Proton?",
-          a: "Proton არის თბილი, მოსახერხებელი და სრულად ადაპტირებული ციფრული სახლი, რომელიც აერთიანებს AI დამხმარეებს, საქმეების ორგანიზატორსა და მეგობრულ სავაჭრო მარკეტს ერთ ეკრანზე."
+          q: "რა არის PROTON Digital Hub?",
+          a: "PROTON Digital Hub არის მოსახერხებელი და სრულად ადაპტირებული ციფრული ჰაბი, რომელიც აერთიანებს AI ასისტენტებს, სამუშაო სივრცის ორგანიზატორსა და მარკეტს ერთ ეკრანზე."
         },
         {
           q: "ვისთვის არის განკუთვნილი ეს პლატფორმა?",
@@ -200,7 +200,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
         },
         {
           q: "საჭიროა თუ არა ტექნიკური გამოცდილება ამ ხელსაწყოების გამოსაყენებლად?",
-          a: "სულაც არა. Proton-ი გთავაზობს ინტუიციურ ვიზუალურ დაფებს, სადაც შეგიძლიათ ესაუბროთ AI-ს და დაალაგოთ შეკვეთები უბრალო, სასაუბრო ენით."
+          a: "სულაც არა. PROTON-ი გთავაზობს ინტუიციურ ვიზუალურ დაფებს, სადაც შეგიძლიათ ესაუბროთ AI-ს და დაალაგოთ შეკვეთები უბრალო, სასაუბრო ენით."
         },
         {
           q: "რამდენად უსაფრთხოა მარკეტის შეკვეთები?",
@@ -208,12 +208,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
         },
         {
           q: "შესაძლებელია თუ არა მისი გამოყენება ტელეფონით ან სხვადასხვა ენაზე?",
-          a: "დიახ! Proton-ი არაჩვეულებრივად მუშაობს თქვენს სმარტფონში, პლანშეტში თუ კომპიუტერზე, და საშუალებას გაძლევთ წამში გადახვიდეთ ქართულ (KA) ან ინგლისურ (EN) ენაზე."
+          a: "დიახ! PROTON-ი არაჩვეულებრივად მუშაობს თქვენს სმარტფონში, პლანშეტში თუ კომპიუტერზე, და საშუალებას გაძლევთ წამში გადახვიდეთ ქართულ (KA) ან ინგლისურ (EN) ენაზე."
         }
       ],
 
-      cta_bottom_title: "მზად ხარ იგრძნო თავი საკუთარ სახლში?",
-      cta_bottom_desc: "შეუერთდი Proton-ის მეგობრულ საზოგადოებას დღესვე, რათა დაგეგმო, გააერთიანო და განახორციელო შენი მიზნები სრული სიმარტივით.",
+      cta_bottom_title: "მზად ხარ ერთიან ციფრულ ჰაბში სამუშაოდ?",
+      cta_bottom_desc: "შეუერთდი PROTON-ის საზოგადოებას დღესვე, რათა დაგეგმო, გააერთიანო და განახორციელო შენი მიზნები სრული სიმარტივით.",
       cta_bottom_btn: "გახსენი სამუშაო სივრცე"
     }
   };
@@ -261,7 +261,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
             <div className="w-10 h-10 rounded-xl bg-proton-accent flex items-center justify-center text-proton-bg shadow-lg shadow-proton-accent/20">
               <Zap size={22} fill="currentColor" />
             </div>
-            <span className="text-xl font-black tracking-tighter uppercase whitespace-nowrap">Proton AI</span>
+            <span className="text-xl font-black tracking-tighter uppercase whitespace-nowrap">PROTON Enterprise</span>
           </div>
           
           <div className="flex items-center gap-2 sm:gap-6">
@@ -608,7 +608,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onLogin,
             <div className="w-8 h-8 rounded-lg bg-proton-accent flex items-center justify-center text-proton-bg">
               <Zap size={18} fill="currentColor" />
             </div>
-            <span className="text-sm font-black tracking-tighter uppercase whitespace-nowrap">Proton Systems</span>
+            <span className="text-sm font-black tracking-tighter uppercase whitespace-nowrap">PROTON Digital Hub</span>
           </div>
           <p className="text-xs text-proton-muted font-mono uppercase tracking-[0.2em]">
             {t.footer_text}

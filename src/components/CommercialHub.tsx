@@ -79,7 +79,7 @@ export const CommercialHub: React.FC<CommercialHubProps> = ({ language }) => {
   const estimatedAcquisitionValue = netARR * multiplier;
 
   // White Labelling simulator state
-  const [brandName, setBrandName] = useState<string>('Proton AI Enterprise');
+  const [brandName, setBrandName] = useState<string>('PROTON Enterprise');
   const [accentColor, setAccentColor] = useState<string>('#00f2ff');
   const [headline, setHeadline] = useState<string>('Next-Gen AI Workspace for Elite Teams');
   const [generatingLogo, setGeneratingLogo] = useState<boolean>(false);
@@ -851,10 +851,10 @@ app.post('/api/checkout/session', async (req, res) => {
                   
                   <div className="space-y-2.5">
                     {[
-                      { l: language === 'ka' ? 'TypeScript სორს-კოდი' : 'TypeScript Full Source Code', v: 'Clean & Fully Bundled' },
-                      { l: language === 'ka' ? 'საავტორო უფლებები & ლიცენზია' : 'Intellectual Property & IP License', v: '100% Retained and Clean' },
-                      { l: language === 'ka' ? 'Firestore & Supabase ბაზა' : 'Firestore & Supabase Infrastructure', v: 'Ready to Transfer' },
-                      { l: language === 'ka' ? 'რუკებისა & Leaflet მოდულები' : 'Leaflet Map and GIS Service', v: 'Turnkey Integration' },
+                      { l: language === 'ka' ? 'TypeScript საწყისი კოდი' : 'TypeScript Full Source Code', v: language === 'ka' ? 'სრული და გამართული პაკეტი' : 'Clean & Fully Bundled' },
+                      { l: language === 'ka' ? 'საავტორო უფლებები და ლიცენზია' : 'Intellectual Property & IP License', v: language === 'ka' ? '100% შენარჩუნებული და სუფთა' : '100% Retained and Clean' },
+                      { l: language === 'ka' ? 'Firestore და Supabase ბაზა' : 'Firestore & Supabase Infrastructure', v: language === 'ka' ? 'გადასაცემად მზად' : 'Ready to Transfer' },
+                      { l: language === 'ka' ? 'რუკების და GIS მოდულები' : 'Leaflet Map and GIS Service', v: language === 'ka' ? 'მზა ინტეგრაცია' : 'Turnkey Integration' },
                     ].map((item, idx) => (
                       <div key={idx} className="flex justify-between items-center text-xs font-mono">
                         <span className="text-proton-muted">{item.l}</span>
@@ -870,7 +870,7 @@ app.post('/api/checkout/session', async (req, res) => {
                   <button 
                     onClick={() => {
                       const text = `
-Proton AI SaaS - Exit Valuation Listing Package
+PROTON SaaS - Exit Valuation Listing Package
 ===================================================
 Simulated Valuation Parameters:
 - Target Monthly Active Users: ${activeUsers}
@@ -1221,12 +1221,12 @@ High-Value Infrastructure Assets Included:
                       {copiedCode ? (
                         <>
                           <Check size={14} className="text-emerald-400" />
-                          <span className="text-emerald-400">Copied!</span>
+                          <span className="text-emerald-400">{language === 'ka' ? 'დაკოპირდა!' : 'Copied!'}</span>
                         </>
                       ) : (
                         <>
                           <Copy size={14} />
-                          <span>Copy API Code</span>
+                          <span>{language === 'ka' ? 'API კოდის კოპირება' : 'Copy API Code'}</span>
                         </>
                       )}
                     </button>

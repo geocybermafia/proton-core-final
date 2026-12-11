@@ -1240,7 +1240,7 @@ ${
                 {language === 'ka' ? 'AI ასისტენტის დამატება' : 'Deploy AI Assistant'}
               </div>
               <div className="text-[9px] text-cyan-400/80 uppercase font-mono tracking-widest mt-0.5 font-bold">
-                Configure AI Assistant Parameters
+                {language === 'ka' ? 'AI ასისტენტის პარამეტრების კონფიგურაცია' : 'Configure AI Assistant Parameters'}
               </div>
             </div>
           </div>
@@ -1254,7 +1254,7 @@ ${
               onClick={() => setIsCreatorOpen(false)}
               className="font-mono text-slate-400 hover:text-white"
             >
-              Cancel
+              {language === 'ka' ? 'გაუქმება' : 'Cancel'}
             </ProtonButton>
             <ProtonButton
               type="button"
@@ -1266,7 +1266,7 @@ ${
               rightIcon={<Check size={14} strokeWidth={3} />}
               className="bg-cyan-500 hover:bg-cyan-400 text-black font-mono font-bold"
             >
-              Deploy AI Assistant
+              {language === 'ka' ? 'ასისტენტის დამატება' : 'Deploy AI Assistant'}
             </ProtonButton>
           </>
         }
@@ -1275,47 +1275,51 @@ ${
           {/* Main forms */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <ProtonInput 
-              label="AI Assistant Name (English) *"
+              label={language === 'ka' ? 'AI ასისტენტის სახელი (ინგლისურად) *' : 'AI Assistant Name (English) *'}
               type="text" 
               value={newPersonaNameEn}
               onChange={(e) => setNewPersonaNameEn(e.target.value)}
-              placeholder="e.g. Sentry Code"
+              placeholder={language === 'ka' ? 'მაგ. Sentry Code' : 'e.g. Sentry Code'}
             />
             <ProtonInput 
-              label="AI ასისტენტის სახელი (ქართულად)"
+              label={language === 'ka' ? 'AI ასისტენტის სახელი (ქართულად)' : 'AI Assistant Name (Georgian)'}
               type="text" 
               value={newPersonaNameKa}
               onChange={(e) => setNewPersonaNameKa(e.target.value)}
-              placeholder="მაგ. სენტრი კოდი"
+              placeholder={language === 'ka' ? 'მაგ. სენტრი კოდი' : 'e.g. სენტრი კოდი'}
             />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <ProtonInput 
-              label="AI Assistant Role (e.g. Architect)"
+              label={language === 'ka' ? 'როლი (მაგ. არქიტექტორი)' : 'AI Assistant Role (e.g. Architect)'}
               type="text" 
               value={newPersonaRole}
               onChange={(e) => setNewPersonaRole(e.target.value)}
-              placeholder="e.g. System Audit Specialist"
+              placeholder={language === 'ka' ? 'მაგ. სისტემური აუდიტის სპეციალისტი' : 'e.g. System Audit Specialist'}
             />
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-cyan-300 uppercase tracking-wider font-mono">
-                Language Preference
+                {language === 'ka' ? 'სამუშაო ენა' : 'Language Preference'}
               </label>
               <div className="grid grid-cols-3 gap-2">
-                {['English', 'Georgian', 'Mixed'].map((l) => (
+                {[
+                  { value: 'English', labelKa: 'ინგლისური', labelEn: 'English' },
+                  { value: 'Georgian', labelKa: 'ქართული', labelEn: 'Georgian' },
+                  { value: 'Mixed', labelKa: 'შერეული', labelEn: 'Mixed' },
+                ].map((l) => (
                   <ProtonButton
-                    key={l}
+                    key={l.value}
                     type="button"
-                    variant={newPersonaLang === l ? 'subtle' : 'ghost'}
+                    variant={newPersonaLang === l.value ? 'subtle' : 'ghost'}
                     size="sm"
-                    onClick={() => setNewPersonaLang(l as any)}
+                    onClick={() => setNewPersonaLang(l.value as any)}
                     className={cn(
                       "py-2.5 text-[10px] font-mono font-bold",
-                      newPersonaLang === l ? "bg-cyan-500/20 text-cyan-300 border-cyan-400" : "text-slate-400 hover:text-white"
+                      newPersonaLang === l.value ? "bg-cyan-500/20 text-cyan-300 border-cyan-400" : "text-slate-400 hover:text-white"
                     )}
                   >
-                    {l}
+                    {language === 'ka' ? l.labelKa : l.labelEn}
                   </ProtonButton>
                 ))}
               </div>
@@ -1324,18 +1328,18 @@ ${
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <ProtonInput 
-              label="Brief Description (English)"
+              label={language === 'ka' ? 'მოკლე აღწერა (ინგლისურად)' : 'Brief Description (English)'}
               type="text" 
               value={newPersonaDesc}
               onChange={(e) => setNewPersonaDesc(e.target.value)}
-              placeholder="e.g. Security audit intelligence engine..."
+              placeholder={language === 'ka' ? 'მაგ. უსაფრთხოების აუდიტის ასისტენტი...' : 'e.g. Security audit intelligence engine...'}
             />
             <ProtonInput 
-              label="მოკლე აღწერა (ქართულად)"
+              label={language === 'ka' ? 'მოკლე აღწერა (ქართულად)' : 'Brief Description (Georgian)'}
               type="text" 
               value={newPersonaDescKa}
               onChange={(e) => setNewPersonaDescKa(e.target.value)}
-              placeholder="მაგ. უსაფრთხოების აუდიტის ინტელექტუალი..."
+              placeholder={language === 'ka' ? 'მაგ. უსაფრთხოების აუდიტის ასისტენტი...' : 'e.g. Georgian summary...'}
             />
           </div>
 
@@ -1343,7 +1347,7 @@ ${
           <div className="space-y-3 p-4 bg-black/60 border border-cyan-500/30 rounded-2xl">
             <div className="flex justify-between items-center">
               <label className="text-xs font-mono font-bold text-cyan-300 uppercase tracking-wider">
-                Select Avatar Icon
+                {language === 'ka' ? 'აირჩიეთ ავატარის ხატულა' : 'Select Avatar Icon'}
               </label>
               <div className="flex gap-2">
                 <button
@@ -1351,14 +1355,14 @@ ${
                   onClick={() => setSelectedAvatarType('preset')}
                   className={cn("text-[10px] font-mono font-bold uppercase tracking-widest transition-colors cursor-pointer", selectedAvatarType === 'preset' ? "text-cyan-400" : "text-slate-500 hover:text-white")}
                 >
-                  Presets
+                  {language === 'ka' ? 'შაბლონები' : 'Presets'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedAvatarType('url')}
                   className={cn("text-[10px] font-mono font-bold uppercase tracking-widest transition-colors cursor-pointer", selectedAvatarType === 'url' ? "text-cyan-400" : "text-slate-500 hover:text-white")}
                 >
-                  Image Link
+                  {language === 'ka' ? 'სურათის ბმული' : 'Image Link'}
                 </button>
               </div>
             </div>
@@ -1398,12 +1402,18 @@ ${
                       size="md" 
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="font-bold text-cyan-200 truncate">Avatar Live Preview</div>
+                      <div className="font-bold text-cyan-200 truncate">
+                        {language === 'ka' ? 'ავატარის წინასწარი ნახვა' : 'Avatar Live Preview'}
+                      </div>
                       <div className="text-[10px] text-slate-400 mt-0.5">
                         {isValidAvatarUrl(newPersonaAvatarUrl) ? (
-                          <span className="text-emerald-400 font-mono font-bold">✓ Valid URL Format</span>
+                          <span className="text-emerald-400 font-mono font-bold">
+                            {language === 'ka' ? '✓ ვალიდური URL ფორმატი' : '✓ Valid URL Format'}
+                          </span>
                         ) : (
-                          <span className="text-amber-400 font-mono font-bold">⚠ Invalid URL Format — Will Fallback Gracefully</span>
+                          <span className="text-amber-400 font-mono font-bold">
+                            {language === 'ka' ? '⚠ არავალიდური URL — გამოყენებული იქნება სარეზერვო ხატულა' : '⚠ Invalid URL Format — Will Fallback Gracefully'}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -1417,9 +1427,11 @@ ${
           <div className="space-y-1.5">
             <div className="flex justify-between items-center">
               <label className="text-xs font-mono font-bold text-cyan-300 uppercase tracking-wider">
-                AI Assistant System Instructions
+                {language === 'ka' ? 'AI ასისტენტის სისტემური ინსტრუქცია' : 'AI Assistant System Instructions'}
               </label>
-              <ProtonBadge variant="accent" size="sm" className="bg-cyan-500/20 text-cyan-300 border-cyan-500/40">Provides System Guidelines</ProtonBadge>
+              <ProtonBadge variant="accent" size="sm" className="bg-cyan-500/20 text-cyan-300 border-cyan-500/40">
+                {language === 'ka' ? 'სისტემური მითითება' : 'Provides System Guidelines'}
+              </ProtonBadge>
             </div>
             <textarea 
               value={newPersonaInstructions}
@@ -1427,7 +1439,9 @@ ${
               onKeyDown={(e) => e.stopPropagation()}
               onKeyUp={(e) => e.stopPropagation()}
               onKeyPress={(e) => e.stopPropagation()}
-              placeholder="E.g. Analyze all user statements for business priorities. Structure answers inside highly clean markdown tags..."
+              placeholder={language === 'ka'
+                ? 'მაგ. გააანალიზეთ მომხმარებლის მოთხოვნები ბიზნეს პრიორიტეტების მიხედვით და წარმოადგინეთ სუფთა სტრუქტურით...'
+                : 'E.g. Analyze all user statements for business priorities. Structure answers inside highly clean markdown tags...'}
               className="w-full h-28 bg-black/80 border border-cyan-500/40 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 rounded-xl p-3.5 text-xs text-cyan-100 placeholder:text-cyan-600/50 focus:outline-none transition-all font-mono leading-relaxed"
             />
           </div>

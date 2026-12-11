@@ -677,7 +677,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                 <EyeOff className="w-4 h-4 mt-0.5 shrink-0" />
                 <div className="min-w-0 break-words">
                   <span className="font-semibold">
-                    {isKa ? 'გამოუქვეყნებელი (Draft): ' : 'Unpublished (Draft): '}
+                    {isKa ? 'გამოუქვეყნებელი (მონახაზი): ' : 'Unpublished (Draft): '}
                   </span>
                   {isKa
                     ? 'ამ გვერდს მხოლოდ თქვენ ხედავთ. სტუმრებს გამოუჩნდებათ "პროფილი ვერ მოიძებნა".'
@@ -864,7 +864,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                             : 'text-proton-muted hover:text-proton-text'
                         )}
                       >
-                        ქარ
+                        KA
                       </button>
                       <button
                         type="button"
@@ -876,7 +876,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                             : 'text-proton-muted hover:text-proton-text'
                         )}
                       >
-                        ENG
+                        EN
                       </button>
                     </div>
                   )}

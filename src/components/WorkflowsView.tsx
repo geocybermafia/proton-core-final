@@ -286,7 +286,7 @@ const WorkflowEditor = ({
             <Suspense fallback={
               <div className="h-full w-full flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                 <Loader2 className="animate-spin text-proton-accent" size={24} />
-                <span className="uppercase tracking-widest">Loading Builder...</span>
+                <span className="uppercase tracking-widest">{language === 'ka' ? 'იტვირთება...' : 'Loading Builder...'}</span>
               </div>
             }>
               <EnterpriseWorkflowBuilder workflow={formData} onSave={setFormData} onPersist={onSave} language={language} />
@@ -308,7 +308,7 @@ const WorkflowEditor = ({
                   </h4>
                   <p className="text-xs text-proton-muted max-w-sm leading-relaxed mx-auto">
                     {language === 'ka' 
-                      ? 'მიმდინარეობს ვორქფლოუს ლოგიკის, ეფექტურობისა და შესაძლო გაუმჯობესებების დეტალური ანალიზი.' 
+                      ? 'მიმდინარეობს სამუშაო პროცესის ლოგიკის, ეფექტურობისა და შესაძლო გაუმჯობესებების დეტალური ანალიზი.' 
                       : 'Running a deep structural review of process logical efficiency and possible bottlenecks.'}
                   </p>
                 </div>
@@ -486,8 +486,8 @@ const WorkflowEditor = ({
         )}
 
         <div className="flex gap-4 pt-4">
-          <button type="button" onClick={onClose} className="flex-1 py-3 rounded-xl border border-proton-border font-bold text-sm hover:bg-proton-card transition-all">Cancel</button>
-          <button type="button" onClick={() => onSave(formData)} className="flex-1 py-3 rounded-xl bg-proton-accent text-proton-bg font-bold text-sm hover:scale-105 active:scale-95 transition-all">Save</button>
+          <button type="button" onClick={onClose} className="flex-1 py-3 rounded-xl border border-proton-border font-bold text-sm hover:bg-proton-card transition-all">{language === 'ka' ? 'გაუქმება' : 'Cancel'}</button>
+          <button type="button" onClick={() => onSave(formData)} className="flex-1 py-3 rounded-xl bg-proton-accent text-proton-bg font-bold text-sm hover:scale-105 active:scale-95 transition-all">{language === 'ka' ? 'შენახვა' : 'Save'}</button>
         </div>
       </motion.div>
     </motion.div>
@@ -616,13 +616,13 @@ export default function WorkflowsView({
         await deleteDoc(docRef).catch(e => handleFirestoreError(e, 'delete', docRef.path));
       }
       showToast(
-        language === 'ka' ? 'ვორქფლოუ წარმატებით წაიშალა!' : 'Workflow deleted successfully!',
+        language === 'ka' ? 'სამუშაო პროცესი წარმატებით წაიშალა!' : 'Workflow deleted successfully!',
         'success'
       );
     } catch (err) {
       console.error(err);
       showToast(
-        language === 'ka' ? 'ვორქფლოუს წაშლა ვერ მოხერხდა.' : 'Failed to delete workflow.',
+        language === 'ka' ? 'სამუშაო პროცესის წაშლა ვერ მოხერხდა.' : 'Failed to delete workflow.',
         'error'
       );
     }
@@ -900,14 +900,14 @@ export default function WorkflowsView({
                           e.stopPropagation();
                           setConfirmation({
                             message: language === 'ka'
-                              ? `დარწმუნებული ხართ, რომ გსურთ ვორქფლოუს "${wf.name}" წაშლა?`
+                              ? `დარწმუნებული ხართ, რომ გსურთ სამუშაო პროცესის "${wf.name}" წაშლა?`
                               : `Are you sure you want to delete workflow "${wf.name}"?`,
                             action: () => handleDeleteWorkflow(wf.id)
                           });
                         }}
                         className="p-2.5 rounded-xl bg-proton-card/50 text-proton-muted hover:text-red-400 hover:bg-red-500/10 hover:border-red-500/30 transition-all border border-proton-border"
-                        title={language === 'ka' ? 'ვორქფლოუს წაშლა' : 'Delete workflow'}
-                        aria-label={language === 'ka' ? 'ვორქფლოუს წაშლა' : 'Delete workflow'}
+                        title={language === 'ka' ? 'სამუშაო პროცესის წაშლა' : 'Delete workflow'}
+                        aria-label={language === 'ka' ? 'სამუშაო პროცესის წაშლა' : 'Delete workflow'}
                       >
                         <Trash2 size={18} />
                       </button>
@@ -919,7 +919,7 @@ export default function WorkflowsView({
                     <div className="flex items-center gap-2 px-3 py-1.5 bg-proton-accent/5 hover:bg-proton-accent/10 border border-proton-accent/20 rounded-2xl w-fit transition-all duration-300">
                       <Link size={12} className="text-proton-accent animate-pulse" />
                       <span className="text-[8px] font-black uppercase tracking-wider text-proton-accent">
-                        {language === 'ka' ? 'დამოკიდებულია პერსონაზე:' : 'PERSONA-LINKED:'}
+                        {language === 'ka' ? 'მიბმული ასისტენტი:' : 'LINKED ASSISTANT:'}
                       </span>
                       <span className="text-[10px] font-black text-proton-text flex items-center gap-1.5">
                         <span>{persona.avatar}</span>
@@ -932,14 +932,14 @@ export default function WorkflowsView({
                     <div className="p-4 rounded-2xl bg-proton-bg/40 border border-proton-border group-hover:border-proton-accent/20 transition-colors">
                       <div className="text-proton-muted uppercase tracking-[0.2em] text-[8px] font-bold mb-2 flex items-center gap-1.5">
                          <div className="w-1 h-1 rounded-full bg-proton-accent" />
-                         TRIGGER / ტრიგერი
+                         {language === 'ka' ? 'ტრიგერი' : 'TRIGGER'}
                       </div>
                       <p className="text-proton-text font-mono text-sm truncate">{wf.trigger || '—'}</p>
                     </div>
                     <div className="p-4 rounded-2xl bg-proton-bg/40 border border-proton-border group-hover:border-proton-accent/20 transition-colors">
                       <div className="text-proton-muted uppercase tracking-[0.2em] text-[8px] font-bold mb-2 flex items-center gap-1.5">
                          <div className="w-1 h-1 rounded-full bg-proton-secondary" />
-                         ACTION / მოქმედება
+                         {language === 'ka' ? 'მოქმედება' : 'ACTION'}
                       </div>
                       <p className="text-proton-text font-mono text-sm truncate">{wf.action || '—'}</p>
                     </div>

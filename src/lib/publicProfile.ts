@@ -448,7 +448,7 @@ export interface SafePublicContactLink {
 
 const CONTACT_CHANNEL_LABELS: Record<PublicProfileContactKey, { ka: string; en: string }> = {
   website: { ka: 'ვებსაიტი', en: 'Website' },
-  email: { ka: 'ელ-ფოსტა', en: 'Email' },
+  email: { ka: 'ელფოსტა', en: 'Email' },
   phone: { ka: 'დარეკვა', en: 'Call' },
   whatsapp: { ka: 'WhatsApp', en: 'WhatsApp' },
   telegram: { ka: 'Telegram', en: 'Telegram' },
@@ -684,7 +684,7 @@ export const PUBLIC_CONTACT_CHANNEL_META: readonly PublicContactChannelMeta[] = 
   },
   {
     key: 'email',
-    labelKa: 'საჯარო ელ-ფოსტა',
+    labelKa: 'საჯარო ელფოსტა',
     labelEn: 'Public Email',
     placeholderKa: 'hello@example.com',
     placeholderEn: 'hello@example.com',

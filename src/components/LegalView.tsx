@@ -25,7 +25,7 @@ export function LegalView({ type, language, t, currentTheme, onBack }: LegalView
         )}
       >
         <ArrowLeft size={16} />
-        {language === 'ka' ? 'უკან დაბრუნება' : 'Back to Market'}
+        {language === 'ka' ? 'უკან' : 'Back'}
       </button>
 
       <div className={cn("p-12 md:p-20 rounded-[48px] border", currentTheme.card)}>

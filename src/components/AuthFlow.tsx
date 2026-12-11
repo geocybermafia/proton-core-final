@@ -22,6 +22,33 @@ export function getEmailRegistrationSuccessMessage(language: 'en' | 'ka'): strin
     : 'Registration completed successfully!';
 }
 
+export function localizeAuthError(err: any, language: 'en' | 'ka'): string {
+  const code = typeof err?.code === 'string' ? err.code : '';
+  const isKa = language === 'ka';
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return isKa ? 'ელფოსტა ან პაროლი არასწორია.' : 'Invalid email or password.';
+    case 'auth/email-already-in-use':
+      return isKa ? 'ეს ელფოსტა უკვე გამოყენებულია.' : 'This email address is already registered.';
+    case 'auth/invalid-email':
+      return isKa ? 'გთხოვთ მიუთითოთ სწორი ელფოსტის მისამართი.' : 'Please enter a valid email address.';
+    case 'auth/weak-password':
+      return isKa ? 'პაროლი ძალიან სუსტია (მინიმუმ 6 სიმბოლო).' : 'Password is too weak (minimum 6 characters).';
+    case 'auth/too-many-requests':
+      return isKa ? 'ძალიან ბევრი მცდელობაა. სცადეთ მოგვიანებით.' : 'Too many attempts. Please try again later.';
+    case 'auth/network-request-failed':
+      return isKa ? 'ქსელის შეცდომა. შეამოწმეთ ინტერნეტ-კავშირი.' : 'Network error. Please check your internet connection.';
+    default:
+      return isKa
+        ? 'ავტორიზაციის შესრულება ვერ მოხერხდა. სცადეთ თავიდან.'
+        : (typeof err?.message === 'string' && err.message.trim()
+            ? err.message
+            : 'Authentication failed. Please try again.');
+  }
+}
+
 export function canSubmitAuthForm(loading: boolean, registrationSucceeded: boolean): boolean {
   return !loading && !registrationSucceeded;
 }
@@ -131,7 +158,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
         setSuccess(t.reset_email_sent);
       } catch (err: any) {
         console.error("Reset Error:", err);
-        setError(err.message);
+        setError(localizeAuthError(err, currentLang));
       } finally {
         setLoading(false);
       }
@@ -196,7 +223,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
       cancelAuthVisitorLinkIntent();
       setRegistrationSucceeded(false);
       setSuccess('');
-      setError(err.message);
+      setError(localizeAuthError(err, currentLang));
     } finally {
       setLoading(false);
     }
@@ -270,7 +297,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-1">
             <label className="text-sm font-medium text-proton-text">
-              {language === 'ka' ? 'ელ-ფოსტა' : 'Email Address'}
+              {currentLang === 'ka' ? t.email : 'Email Address'}
             </label>
             <input
               type="email"
@@ -421,7 +448,9 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
           <>
             <div className="relative my-6 text-center">
               <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-proton-border"></div></div>
-              <span className="relative px-3 bg-proton-card text-xs text-proton-muted">OR</span>
+              <span className="relative px-3 bg-proton-card text-xs text-proton-muted">
+                {currentLang === 'ka' ? 'ან' : 'OR'}
+              </span>
             </div>
 
             <button 

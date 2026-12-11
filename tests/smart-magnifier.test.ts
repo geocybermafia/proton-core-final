@@ -162,7 +162,7 @@ describe('PROTON Smart Magnifier Utilities & Routing', () => {
 
     // Standardized terminology and Phase 1 localization invariants in translations.ts
     for (const requiredTerm of [
-      'სმარტ ლუპა',
+      'ვადის კონტროლი',
       'გადიდება',
       'შემცირება',
       'კადრის გაყინვა',
@@ -179,7 +179,7 @@ describe('PROTON Smart Magnifier Utilities & Routing', () => {
       'ორიგინალი',
       'გაუმჯობესებული',
       'წაკითხვის ზონა',
-      'Smart Magnifier',
+      'Expiry Control',
       'Zoom In',
       'Zoom Out',
       'Freeze Frame',

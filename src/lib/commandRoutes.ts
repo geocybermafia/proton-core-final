@@ -28,10 +28,10 @@ export const COMMAND_ROUTES: CommandRoute[] = [
     id: 'clips',
     keywords: ['clips', 'video', 'feed', 'reels', 'shorts', 'media', 'play', 'კლიპები', 'ვიდეო', 'ფიდი'],
     view: 'clips',
-    titleEn: 'Proton Clips',
-    titleKa: 'პროტონ კლიპები',
-    descriptionEn: 'Short video feed, AI generated clips, and reels',
-    descriptionKa: 'ვიდეო ფიდი, AI კლიპები და რგოლები',
+    titleEn: 'PROTON Clips',
+    titleKa: 'PROTON კლიპები',
+    descriptionEn: 'Short video feed and curated clips',
+    descriptionKa: 'მოკლე ვიდეოების ფიდი და კლიპები',
     category: 'creative'
   },
   /* Temporarily hidden Personas route
@@ -63,7 +63,7 @@ export const COMMAND_ROUTES: CommandRoute[] = [
     view: 'image',
     uiMode: 'creative',
     titleEn: 'Image Studio',
-    titleKa: 'სურათების სტუდია',
+    titleKa: 'ვიზუალური სტუდია',
     descriptionEn: 'Generate and edit AI visual artwork and photos',
     descriptionKa: 'AI სურათების და ფოტოების გენერაცია',
     category: 'creative'
@@ -124,13 +124,13 @@ export const COMMAND_ROUTES: CommandRoute[] = [
   },
   {
     id: 'magnifier',
-    keywords: ['magnifier', 'smart magnifier', 'zoom', 'camera', 'lens', 'loupe', 'ლუპა', 'გადიდება', 'კამერა', 'სმარტ ლუპა'],
+    keywords: ['magnifier', 'smart magnifier', 'expiry', 'expiry control', 'zoom', 'camera', 'lens', 'loupe', 'ლუპა', 'გადიდება', 'კამერა', 'სმარტ ლუპა', 'ვადა', 'ვადის კონტროლი'],
     view: 'magnifier',
     uiMode: 'business',
-    titleEn: 'Smart Magnifier',
-    titleKa: 'სმარტ ლუპა',
-    descriptionEn: 'Mobile-first camera magnifier with zoom and freeze frame',
-    descriptionKa: 'მობილური კამერის ლუპა გადიდებით და კადრის გაყინვით',
+    titleEn: 'Expiry Control',
+    titleKa: 'ვადის კონტროლი',
+    descriptionEn: 'Camera inspection tool for expiry dates and small labels with zoom and freeze frame',
+    descriptionKa: 'ვადებისა და მცირე წარწერების დათვალიერება კამერის გადიდებითა და კადრის გაყინვით',
     category: 'business'
   },
   {
@@ -145,10 +145,10 @@ export const COMMAND_ROUTES: CommandRoute[] = [
   },
   {
     id: 'profile',
-    keywords: ['profile', 'cabinet', 'account', 'user', 'me', 'avatar', 'პროფილი', 'კაბინეტი', 'ანგარიში', 'ავატარი'],
+    keywords: ['profile', 'cabinet', 'account', 'user', 'me', 'avatar', 'პროფილი', 'კაბინეტი', 'პირადი კაბინეტი', 'ანგარიში', 'ავატარი'],
     view: 'profile',
-    titleEn: 'User Cabinet',
-    titleKa: 'მომხმარებლის კაბინეტი',
+    titleEn: 'Personal Cabinet',
+    titleKa: 'პირადი კაბინეტი',
     descriptionEn: 'User profile, account level, and achievements',
     descriptionKa: 'პროფილი, დონე და მიღწევები',
     category: 'core'
@@ -157,7 +157,7 @@ export const COMMAND_ROUTES: CommandRoute[] = [
     id: 'documentation',
     keywords: ['documentation', 'docs', 'guide', 'help', 'info', 'faq', 'დოკუმენტაცია', 'ინსტრუქცია', 'დახმარება'],
     view: 'documentation',
-    titleEn: 'Documentation & Guide',
+    titleEn: 'Documentation',
     titleKa: 'დოკუმენტაცია',
     descriptionEn: 'Platform user manual and technical guide',
     descriptionKa: 'პლატფორმის ინსტრუქცია და დოკუმენტაცია',

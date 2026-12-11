@@ -242,8 +242,8 @@ export const CreativeStudioHub: React.FC<CreativeStudioHubProps> = ({
   const cards = [
     {
       id: 'image',
-      title: isKa ? 'სურათების გენერატორი' : 'Image Generator',
-      subtitle: isKa ? 'ვიზუალური სტუდია' : 'Visual Art Studio',
+      title: isKa ? 'ვიზუალური სტუდია' : 'Image Studio',
+      subtitle: isKa ? 'სურათების გენერატორი' : 'Image Generator',
       desc: isKa 
         ? 'მაღალი ხარისხის ილუსტრაციების, გრაფიკისა და დიზაინის გენერაცია AI ასპექტის ფორმატებით, სტილებითა და გაუმჯობესების ხელსაწყოებით.'
         : 'Generate high-quality illustrations, graphics, and art with custom aspect ratios, style presets, and magic prompt enhancers.',
@@ -256,10 +256,10 @@ export const CreativeStudioHub: React.FC<CreativeStudioHubProps> = ({
     },
     {
       id: 'translator',
-      title: isKa ? 'ორენოვანი მთარგმნელი' : 'Bilingual Translator',
-      subtitle: isKa ? 'სათარჯიმნო კაბინეტი' : 'Translation Cabinet',
+      title: isKa ? 'AI მთარგმნელი' : 'AI Translator',
+      subtitle: isKa ? 'ორენოვანი თარგმანი' : 'Bilingual Translation',
       desc: isKa 
-        ? 'ხმოვანი და ტექსტური სინქრონული თარგმანი ინგლისურ და ქართულ ენებს შორის, ინტეგრირებული ადგილობრივი ხელოსნობის გლოსარიუმით.'
+        ? 'ხმოვანი და ტექსტური სინქრონული თარგმანი ინგლისურ და ქართულ ენებს შორის, ინტეგრირებული სფერული ტერმინოლოგიური ლექსიკონით.'
         : 'Real-time face-to-face vocal and text translation between English and Georgian with built-in creative industry glossary terms.',
       icon: Languages,
       color: 'amber',
@@ -270,8 +270,8 @@ export const CreativeStudioHub: React.FC<CreativeStudioHubProps> = ({
     },
     {
       id: 'copywriting',
-      title: isKa ? 'სარეკლამო კოპირაიტინგი' : 'Advertising Copywriting',
-      subtitle: isKa ? 'მარკეტინგული გენერატორი' : 'Marketing Ad Writer',
+      title: isKa ? 'კოპირაიტინგის სტუდია' : 'Copywriting Studio',
+      subtitle: isKa ? 'სარეკლამო ტექსტები' : 'Marketing Copy',
       desc: isKa 
         ? 'პროფესიონალური სარეკლამო ტექსტების, ლოზუნგებისა და პოსტების გენერაცია მორგებული ტონით, პლატფორმებითა და სოციალური მედიის მაკეტებით.'
         : 'Generate persuasive marketing copy, slogans, and social media captions with customizable tones, platforms, and interactive previews.',
@@ -299,8 +299,8 @@ export const CreativeStudioHub: React.FC<CreativeStudioHubProps> = ({
           </h1>
           <p className="text-proton-muted text-base font-medium leading-relaxed">
             {isKa 
-              ? 'გამოიყენეთ პროტონის მოწინავე ხელოვნური ინტელექტი ილუსტრაციების შესაქმნელად, მყისიერი ორენოვანი თარგმანისთვის ან გაყიდვებზე ორიენტირებული სარეკლამო ტექსტების დასაწერად.'
-              : 'Utilize advanced Proton computing systems to render custom graphics, perform synchronous speech translation, or generate highly engaging marketing content.'}
+              ? 'გამოიყენეთ PROTON-ის მოწინავე ხელოვნური ინტელექტი ილუსტრაციების შესაქმნელად, მყისიერი ორენოვანი თარგმანისთვის ან გაყიდვებზე ორიენტირებული სარეკლამო ტექსტების დასაწერად.'
+              : 'Utilize advanced PROTON Enterprise systems to render custom graphics, perform synchronous speech translation, or generate highly engaging marketing content.'}
           </p>
         </div>
       </div>
@@ -595,7 +595,7 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
           <div>
             <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
               <FileText className="text-purple-400" size={24} />
-              {isKa ? 'სარეკლამო კოპირაიტინგი' : 'Ad Copywriting Studio'}
+              {isKa ? 'კოპირაიტინგის სტუდია' : 'Copywriting Studio'}
             </h2>
             <p className="text-proton-muted text-sm mt-1">
               {isKa ? 'შექმენით გაყიდვებზე ორიენტირებული ტექსტები და სარეკლამო მასალები' : 'Generate persuasive, high-converting copy in seconds'}
@@ -621,7 +621,7 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
               type="text"
               value={brandName}
               onChange={(e) => setBrandName(e.target.value)}
-              placeholder={isKa ? 'მაგ: ფლიპა / Proton AI' : 'e.g. Proton AI'}
+              placeholder={isKa ? 'მაგ: PROTON Enterprise' : 'e.g. PROTON Enterprise'}
               className="w-full bg-proton-bg border border-proton-border rounded-xl px-4 py-3 focus:outline-none focus:border-purple-400 transition-all text-sm shadow-inner"
             />
           </div>
@@ -838,7 +838,7 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
               <div className="bg-[#0f1423] p-5 sm:p-6 rounded-3xl border border-white/5 space-y-4 shadow-xl min-h-[380px] sm:min-h-[420px] flex flex-col justify-between w-full overflow-hidden transition-all">
                 <div className="flex justify-between items-center border-b border-white/5 pb-3 shrink-0">
                   <span className="text-[10px] font-bold text-white/40 uppercase tracking-widest">
-                    {platform === 'facebook' ? 'Facebook Mockup' : platform === 'instagram' ? 'Instagram Mockup' : platform === 'linkedin' ? 'LinkedIn Mockup' : platform === 'google' ? 'Google Search Mockup' : 'TikTok Mockup'}
+                    {platform === 'facebook' ? (isKa ? 'Facebook მაკეტი' : 'Facebook Mockup') : platform === 'instagram' ? (isKa ? 'Instagram მაკეტი' : 'Instagram Mockup') : platform === 'linkedin' ? (isKa ? 'LinkedIn მაკეტი' : 'LinkedIn Mockup') : platform === 'google' ? (isKa ? 'Google ძიების მაკეტი' : 'Google Search Mockup') : (isKa ? 'TikTok მაკეტი' : 'TikTok Mockup')}
                   </span>
                   <div className="flex gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-red-500/80" />
@@ -850,7 +850,7 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
                 {platform === 'google' ? (
                   <div className="space-y-2 p-4 bg-white/5 rounded-2xl border border-white/5 font-sans break-words [word-break:break-word] max-h-64 overflow-y-auto">
                     <div className="text-[11px] text-[#8ab4f8] flex items-center gap-1">
-                      <span>Sponsored • www.{brandName.toLowerCase().replace(/\s+/g, '')}.com</span>
+                      <span>{isKa ? 'რეკლამა' : 'Sponsored'} • www.{brandName.toLowerCase().replace(/\s+/g, '') || 'proton'}.com</span>
                     </div>
                     <h4 className="text-lg font-medium text-[#c58af9] hover:underline cursor-pointer leading-tight break-words">
                       {result.hook}
@@ -867,8 +867,8 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
                         {brandName.substring(0, 2).toUpperCase() || 'AD'}
                       </div>
                       <div className="min-w-0">
-                        <h4 className="text-xs font-bold text-white tracking-wide truncate">{brandName || 'Brand Name'}</h4>
-                        <p className="text-[9px] text-white/40">Sponsored • Just now</p>
+                        <h4 className="text-xs font-bold text-white tracking-wide truncate">{brandName || (isKa ? 'ბრენდის სახელი' : 'Brand Name')}</h4>
+                        <p className="text-[9px] text-white/40">{isKa ? 'რეკლამა • ახლახან' : 'Sponsored • Just now'}</p>
                       </div>
                     </div>
 
@@ -931,11 +931,11 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
                       <div className="flex items-center gap-3">
                         <button className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer">
                           <Bookmark size={14} />
-                          <span>Save Ad</span>
+                          <span>{isKa ? 'შენახვა' : 'Save Ad'}</span>
                         </button>
                         <button className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer">
                           <Share2 size={14} />
-                          <span>Share</span>
+                          <span>{isKa ? 'გაზიარება' : 'Share'}</span>
                         </button>
                       </div>
                       <div className="flex items-center gap-3">
@@ -952,7 +952,7 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
                           className="flex items-center gap-1.5 text-purple-400 font-bold hover:text-purple-300 transition-colors cursor-pointer"
                         >
                           <Copy size={14} />
-                          <span>Copy Entire Ad</span>
+                          <span>{isKa ? 'სრული ტექსტის კოპირება' : 'Copy Entire Ad'}</span>
                         </button>
                       </div>
                     </div>

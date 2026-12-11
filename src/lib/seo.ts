@@ -162,9 +162,12 @@ export function resolveRouteSeoMetadata(params: {
       robots: 'index, follow',
       canonicalUrl: url,
       ogUrl: url,
-      title: 'Proton — ციფრული სახლი და AI სისტემების ჰაბი / Digital House & AI Hub',
-      description:
-        'Proton არის ადამიანებისა და კომპანიებისთვის შექმნილი მრავალფუნქციური ციფრული სივრცე — Digital House, სადაც გაერთიანებულია AI დამხმარეები, ორგანიზატორები და ავტომატიზაციის ინსტრუმენტები.',
+      title: isKa
+        ? 'PROTON Digital Hub — ციფრული ჰაბი და AI სისტემები'
+        : 'PROTON Digital Hub — Unified Digital Hub & AI Systems',
+      description: isKa
+        ? 'PROTON Digital Hub არის ადამიანებისა და კომპანიებისთვის შექმნილი მრავალფუნქციური ციფრული ჰაბი, სადაც გაერთიანებულია AI ასისტენტები, სამუშაო პროცესები და მარკეტი.'
+        : 'PROTON Digital Hub is a unified workspace combining AI assistants, workflow automation, and a local marketplace for individuals and teams.',
       preserveListingMeta: false,
       isPublicRoute: true,
     };
@@ -204,10 +207,10 @@ export function resolveRouteSeoMetadata(params: {
       ogUrl: url,
       title: isKa
         ? 'PROTON Clips — მოკლე ვიდეოები და პროდუქტის დემოები'
-        : 'PROTON Clips — Short Creator Videos & Shoppable Reels',
+        : 'PROTON Clips — Short Creator Videos & Shoppable Clips',
       description: isKa
         ? 'აღმოაჩინეთ შემქმნელების მოკლე ვიდეოები, პროდუქტის დემოები და სერვისები PROTON Clips-ზე და შეუკვეთეთ პირდაპირ ეკოსისტემაში.'
-        : 'Watch short vertical creator videos, product demos, and shoppable service reels on PROTON Clips.',
+        : 'Watch short vertical creator videos, product demos, and shoppable service clips on PROTON Clips.',
       preserveListingMeta: false,
       isPublicRoute: true,
     };
@@ -284,9 +287,12 @@ export function resolveRouteSeoMetadata(params: {
     robots: 'noindex, nofollow',
     canonicalUrl: null,
     ogUrl: null,
-    title: isKnownPrivate ? 'Proton Workspace' : 'Proton Workspace',
-    description:
-      'Proton არის ადამიანებისა და კომპანიებისთვის შექმნილი მრავალფუნქციური ციფრული სივრცე.',
+    title: isKa
+      ? (isKnownPrivate ? 'PROTON სამუშაო სივრცე' : 'PROTON Digital Hub')
+      : (isKnownPrivate ? 'PROTON Workspace' : 'PROTON Digital Hub'),
+    description: isKa
+      ? 'PROTON არის ადამიანებისა და კომპანიებისთვის შექმნილი მრავალფუნქციური ციფრული ჰაბი.'
+      : 'PROTON is an integrated digital hub for individuals and companies.',
     preserveListingMeta: false,
     isPublicRoute: false,
   };

@@ -52,7 +52,7 @@ export default function BusinessHubView({
   const modules = [
     {
       id: 'blueprints',
-      title: isKa ? 'სამუშაო პროცესები' : 'Workflows & Blueprints',
+      title: isKa ? 'სამუშაო პროცესები' : 'Workflows',
       desc: isKa 
         ? 'ავტომატური სამუშაო სცენარების, პროცესებისა და ამოცანების სქემების მართვა და ვიზუალური რედაქტირება.'
         : 'Design, manage, and visually audit automated multi-step scheduling workflows and blueprints.',
@@ -78,10 +78,10 @@ export default function BusinessHubView({
     },
     {
       id: 'magnifier',
-      title: isKa ? 'სმარტ ლუპა' : 'Smart Magnifier',
+      title: isKa ? 'ვადის კონტროლი' : 'Expiry Control',
       desc: isKa
-        ? 'მობილური კამერით წვრილი წარწერების გადიდება, კადრის გაყინვა და დეტალური დათვალიერება.'
-        : 'Inspect tiny print with live rear camera zoom, pinch gestures, and freeze-frame inspection.',
+        ? 'მობილური კამერით წვრილი წარწერებისა და ვადების გადიდება, კადრის გაყინვა და დეტალური დათვალიერება.'
+        : 'Inspect tiny print and expiry dates with live rear camera zoom, pinch gestures, and freeze-frame inspection.',
       badge: isKa ? 'კამერის ხელსაწყო' : 'Camera Tool',
       icon: ZoomIn,
       color: 'cyan',
@@ -100,10 +100,10 @@ export default function BusinessHubView({
         <div className="space-y-3 z-10">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-zinc-900 border border-zinc-800 text-proton-accent">
             <Briefcase size={12} />
-            {isKa ? 'ბიზნეს პორტალი' : 'Business Portal'}
+            {isKa ? 'PROTON Enterprise' : 'PROTON Enterprise'}
           </div>
           <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-proton-text uppercase">
-            {isKa ? 'მართვის ცენტრი' : 'Control Center'}
+            {isKa ? 'ბიზნეს ჰაბი' : 'Business Hub'}
           </h1>
           <p className="text-proton-muted text-sm sm:text-base max-w-xl">
             {isKa 

@@ -97,7 +97,7 @@ export const MarketFilterPanel = React.memo(function MarketFilterPanel({
             type="button"
             onClick={onCloseMobile} 
             className="md:hidden p-2 bg-proton-bg border border-proton-border rounded-lg hover:bg-proton-accent/10 hover:text-proton-text transition-all text-proton-muted cursor-pointer"
-            aria-label="Close filters"
+            aria-label={language === 'ka' ? 'ფილტრების დახურვა' : 'Close filters'}
           >
             <X size={16} />
           </button>
@@ -530,7 +530,7 @@ export const MobileFilterBottomSheet = React.memo(function MobileFilterBottomShe
                   type="button"
                   onClick={onClose}
                   className="p-1.5 rounded-xl bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-text transition-colors cursor-pointer"
-                  aria-label="Close filters"
+                  aria-label={language === 'ka' ? 'ფილტრების დახურვა' : 'Close filters'}
                 >
                   <X size={16} />
                 </button>

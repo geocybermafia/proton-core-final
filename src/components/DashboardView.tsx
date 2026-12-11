@@ -272,7 +272,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
             <span className="font-bold text-white tracking-widest">PROTON</span>
             <span className="text-zinc-600">/</span>
-            <span className="text-zinc-300">{isKa ? 'ციფრული სახლი' : 'Digital Home'}</span>
+            <span className="text-zinc-300">{isKa ? 'ციფრული ჰაბი' : 'PROTON Digital Hub'}</span>
           </div>
 
           <div className="flex items-center gap-3 text-xs font-mono text-zinc-400">
@@ -310,7 +310,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                 </>
               ) : (
                 <>
-                  Welcome home,{' '}
+                  Welcome,{' '}
                   <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-zinc-100 to-zinc-400">
                     {userName}
                   </span>.
@@ -320,8 +320,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
 
             <p className="text-sm sm:text-base text-zinc-400 font-light max-w-2xl leading-relaxed">
               {isKa 
-                ? 'შენი იდეები, შენი ინტელექტი, შენი დამოუკიდებელი ციფრული გარემო.' 
-                : 'Your ideas, your creative sanctuary, your sovereign digital home.'}
+                ? 'შენი იდეები, შენი ინტელექტი, შენი დამოუკიდებელი ციფრული ჰაბი.' 
+                : 'Your ideas, your creative sanctuary, your independent digital hub.'}
             </p>
           </div>
 
@@ -586,7 +586,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
       <footer className="max-w-[1280px] w-full mx-auto pt-6 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono text-zinc-400">
         <div className="flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full bg-amber-400/80" />
-          <span className="text-zinc-400 font-medium">{isKa ? 'PROTON' : 'PROTON Workspace'}</span>
+          <span className="text-zinc-400 font-medium">PROTON Enterprise</span>
           <span className="text-zinc-600">·</span>
           <span>{isKa ? 'თქვენი დამოუკიდებელი სამუშაო სივრცე' : 'Private & Independent'}</span>
         </div>

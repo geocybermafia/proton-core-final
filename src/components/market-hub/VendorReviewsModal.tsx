@@ -275,7 +275,7 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
                               <span className={cn("text-[8px] font-mono opacity-60", currentTheme.muted)}>
                                 {rev.createdAt?.seconds 
                                   ? new Date(rev.createdAt.seconds * 1000).toLocaleDateString()
-                                  : 'Just now'}
+                                  : (language === 'ka' ? 'ახლახან' : 'Just now')}
                               </span>
                               {isOwnReview && (
                                 <button 
@@ -433,7 +433,7 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
                           key={star}
                           onClick={() => onChangeReviewRating(star)}
                           className="p-2 rounded-lg transition-transform hover:scale-110 active:scale-95 focus:outline-none focus:ring-1 focus:ring-proton-accent"
-                          aria-label={`${star} ${star === 1 ? 'star' : 'stars'}`}
+                          aria-label={language === 'ka' ? `${star} ვარსკვლავი` : `${star} ${star === 1 ? 'star' : 'stars'}`}
                         >
                           <Star 
                             size={18} 

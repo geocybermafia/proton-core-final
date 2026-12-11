@@ -259,7 +259,7 @@ export default function AvatarEditorModal({
                   {t.update_avatar}
                 </h3>
                 <p className="text-[10px] text-proton-muted font-bold uppercase tracking-widest mt-0.5 opacity-60">
-                  Profile Identity Node
+                  {lang === 'ka' ? 'პროფილის ავატარი' : 'Profile Avatar'}
                 </p>
               </div>
             </div>
@@ -313,7 +313,7 @@ export default function AvatarEditorModal({
                     <div className="absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center">
                       <RefreshCw size={24} className="text-proton-accent animate-spin mb-2" />
                       <span className="text-[9px] font-black uppercase tracking-widest text-proton-text">
-                        SYNCING IDENTITY...
+                        {lang === 'ka' ? 'მიმდინარეობს შენახვა...' : 'Saving avatar...'}
                       </span>
                     </div>
                   )}
@@ -386,7 +386,7 @@ export default function AvatarEditorModal({
                   </div>
                   <div>
                     <h4 className="text-xs font-black uppercase text-proton-text tracking-widest">
-                      {lang === 'ka' ? "გამოსახულება მიღებულია" : "Image Node Ready"}
+                      {lang === 'ka' ? "გამოსახულება მზადაა" : "Image Ready"}
                     </h4>
                     <p className="text-[10px] text-proton-muted font-bold uppercase tracking-widest mt-1">
                       {lang === 'ka' ? "დააჭირეთ შენახვას პროფილის გასაახლებლად" : "Apply avatar to sync changes"}
@@ -457,7 +457,7 @@ export default function AvatarEditorModal({
                             onClick={startCamera}
                             className="px-4 py-2 bg-white/5 hover:bg-white/10 border border-proton-border text-[10px] font-black uppercase tracking-widest rounded-xl transition-all"
                           >
-                            {lang === 'ka' ? "ხელახლა ცდა" : "Retry Connection"}
+                            {lang === 'ka' ? "ხელახლა ცდა" : "Try Again"}
                           </button>
                         </div>
                       ) : (
@@ -474,7 +474,7 @@ export default function AvatarEditorModal({
                               <div className="absolute inset-0 flex flex-col items-center justify-center">
                                 <RefreshCw size={20} className="text-proton-accent animate-spin mb-2" />
                                 <span className="text-[9px] font-black text-proton-muted uppercase tracking-widest">
-                                  Initializing hardware...
+                                  {lang === 'ka' ? 'კამერა ირთვება...' : 'Starting camera...'}
                                 </span>
                               </div>
                             )}
@@ -522,7 +522,7 @@ export default function AvatarEditorModal({
                           {dragOver ? (lang === 'ka' ? "ჩააგდეთ ფაილი" : "Drop File Here") : t.upload_file}
                         </p>
                         <p className="text-[9px] text-proton-muted font-bold uppercase tracking-widest mt-1 opacity-70">
-                          Supports PNG, JPG, WEBP (Max 2MB)
+                          {lang === 'ka' ? 'მხარდაჭერილი ფორმატები: PNG, JPG, WEBP (მაქს. 2MB)' : 'Supports PNG, JPG, WEBP (Max 2MB)'}
                         </p>
 
                         <input

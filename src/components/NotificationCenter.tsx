@@ -403,7 +403,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   // Format relative timestamp
   const formatTimeAgo = (timestamp: number) => {
     const diffSec = Math.floor((Date.now() - timestamp) / 1000);
-    if (diffSec < 60) return language === 'ka' ? 'ახლახანს' : 'Just now';
+    if (diffSec < 60) return language === 'ka' ? 'ახლახან' : 'Just now';
     const diffMin = Math.floor(diffSec / 60);
     if (diffMin < 60) return language === 'ka' ? `${diffMin} წთ-ის წინ` : `${diffMin}m ago`;
     const diffHours = Math.floor(diffMin / 60);
@@ -445,7 +445,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         )}
         title={!isEnabled ? (language === 'ka' ? 'შეტყობინებები გათიშულია (პარამეტრებიდან)' : 'Notifications Muted (Disabled in Settings)') : (language === 'ka' ? 'შეტყობინებების ცენტრი' : 'Notification Hub')}
         aria-expanded={isOpen}
-        aria-label="Notification Center"
+        aria-label={language === 'ka' ? 'შეტყობინებების ცენტრი' : 'Notification Hub'}
       >
         {isEnabled ? (
           <Bell size={16} className={cn("sm:w-[18px] sm:h-[18px] transition-transform duration-300", isOpen && "scale-110")} />
@@ -494,7 +494,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                       ) : null}
                     </div>
                     <p className="text-[9px] font-mono text-proton-muted uppercase tracking-widest mt-0.5 truncate">
-                      {isEnabled ? 'PROTON OS // LIVE REALTIME ALERTS' : 'ALERTS MUTED // SAVING BANDWIDTH'}
+                      {isEnabled
+                        ? (language === 'ka' ? 'პირდაპირი შეტყობინებები' : 'LIVE ALERTS ACTIVE')
+                        : (language === 'ka' ? 'შეტყობინებები დადუმებულია' : 'ALERTS MUTED')}
                     </p>
                   </div>
                 </div>
@@ -511,7 +513,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                         : "bg-proton-bg border-proton-border text-proton-muted hover:text-proton-text"
                     )}
                     title={soundEnabled ? (language === 'ka' ? 'ხმის გამორთვა' : 'Disable Sound') : (language === 'ka' ? 'ხმის ჩართვა' : 'Enable Sound')}
-                    aria-label={soundEnabled ? 'Disable Sound' : 'Enable Sound'}
+                    aria-label={soundEnabled ? (language === 'ka' ? 'ხმის გამორთვა' : 'Disable Sound') : (language === 'ka' ? 'ხმის ჩართვა' : 'Enable Sound')}
                   >
                     {soundEnabled && isEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
                   </button>

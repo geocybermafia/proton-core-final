@@ -224,7 +224,7 @@ export function ReelProgressBar({ videoElement, clip, onScrubStateChange }: Reel
       ref={progressBarRef}
       role="slider"
       tabIndex={0}
-      aria-label="Video playback scrub bar"
+      aria-label={typeof document !== 'undefined' && document.documentElement.lang === 'ka' ? 'ვიდეოს დროის ზოლი' : 'Video playback scrub bar'}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(displayProgress)}
@@ -1153,7 +1153,7 @@ export function ClipPlayer({
                   e.stopPropagation();
                   onLikeToggle(clip);
                 }}
-                aria-label={isLikedByMe ? (language === 'ka' ? 'მოწონების გაუქმება' : 'Unlike reel') : (language === 'ka' ? 'კლიპის მოწონება' : 'Like reel')}
+                aria-label={isLikedByMe ? (language === 'ka' ? 'მოწონების გაუქმება' : 'Unlike clip') : (language === 'ka' ? 'კლიპის მოწონება' : 'Like clip')}
                 className={cn(
                   'min-w-[44px] min-h-[44px] rounded-full bg-black/55 backdrop-blur-md border transition-colors shadow-lg cursor-pointer flex items-center justify-center',
                   isLikedByMe
@@ -1194,7 +1194,7 @@ export function ClipPlayer({
                 e.stopPropagation();
                 onShareClip(clip);
               }}
-              aria-label={language === 'ka' ? 'კლიპის გაზიარება' : 'Share reel'}
+              aria-label={language === 'ka' ? 'კლიპის გაზიარება' : 'Share clip'}
               className="pointer-events-auto min-w-[44px] min-h-[44px] rounded-full bg-black/55 backdrop-blur-md border border-white/[0.15] text-white hover:bg-black/75 transition-colors shadow-lg cursor-pointer flex items-center justify-center"
             >
               <Share2 className="h-5 w-5" />
@@ -1609,7 +1609,7 @@ export function ClipPlayer({
               type="button"
               whileTap={{ scale: 0.85 }}
               onClick={() => onLikeToggle(clip)}
-              aria-label={isLikedByMe ? (language === 'ka' ? 'მოწონების გაუქმება' : 'Unlike reel') : (language === 'ka' ? 'კლიპის მოწონება' : 'Like reel')}
+              aria-label={isLikedByMe ? (language === 'ka' ? 'მოწონების გაუქმება' : 'Unlike clip') : (language === 'ka' ? 'კლიპის მოწონება' : 'Like clip')}
               className={cn(
                 'w-11 h-11 min-w-[44px] min-h-[44px] rounded-full border backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center',
                 isLikedByMe
@@ -1643,7 +1643,7 @@ export function ClipPlayer({
           <button
             type="button"
             onClick={() => onShareClip(clip)}
-            aria-label={language === 'ka' ? 'კლიპის გაზიარება' : 'Share reel'}
+            aria-label={language === 'ka' ? 'კლიპის გაზიარება' : 'Share clip'}
             title={language === 'ka' ? 'გაზიარება' : 'Share'}
             className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-white/[0.1] text-white backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center"
           >

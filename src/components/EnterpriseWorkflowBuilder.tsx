@@ -133,13 +133,13 @@ export const EnterpriseWorkflowBuilder = ({
         await onPersist(updatedWorkflow);
       }
       showToast(
-        language === 'ka' ? 'ვორქფლოუ წარმატებით შეინახა და გაიშვა!' : 'Workflow successfully saved and deployed!',
+        language === 'ka' ? 'სამუშაო პროცესი წარმატებით შეინახა და გაიშვა!' : 'Workflow successfully saved and deployed!',
         'success'
       );
     } catch (error) {
       console.error('Failed to save workflow:', error);
       showToast(
-        language === 'ka' ? 'ვორქფლოუს შენახვა ვერ მოხერხდა' : 'Failed to save workflow',
+        language === 'ka' ? 'სამუშაო პროცესის შენახვა ვერ მოხერხდა' : 'Failed to save workflow',
         'error'
       );
     } finally {
@@ -184,15 +184,15 @@ export const EnterpriseWorkflowBuilder = ({
                 className="w-full py-2.5 md:py-3 bg-proton-accent/5 border border-proton-accent/20 text-proton-accent rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-proton-accent hover:text-white transition-all flex items-center justify-center gap-2"
             >
                 <Zap size={12} />
-                Load Scalable Logic
+                {language === 'ka' ? 'მასშტაბირებადი შაბლონის ჩატვირთვა' : 'Load Scalable Logic'}
             </button>
             
             <div className="hidden md:block p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-3">
                 <div className="flex items-center gap-2 text-[#1E293B]">
                     <CheckCircle2 size={14} className="text-green-500" />
-                    <span className="text-[9px] font-black uppercase tracking-widest">Enterprise Ready</span>
+                    <span className="text-[9px] font-black uppercase tracking-widest">{language === 'ka' ? 'მზადაა ბიზნესისთვის' : 'Enterprise Ready'}</span>
                 </div>
-                <p className="text-[10px] text-slate-500 leading-relaxed font-medium">Standardized naming and multi-step logic implemented for high-throughput scaling.</p>
+                <p className="text-[10px] text-slate-500 leading-relaxed font-medium">{language === 'ka' ? 'სტანდარტიზებული სახელწოდებები და მრავალსაფეხურიანი ლოგიკა მაღალი დატვირთვისთვის.' : 'Standardized naming and multi-step logic implemented for high-throughput scaling.'}</p>
             </div>
         </div>
       </div>
@@ -296,7 +296,7 @@ export const EnterpriseWorkflowBuilder = ({
 
                           <div className="flex items-center gap-4">
                              <div className="hidden lg:block px-3 py-1.5 rounded-full bg-slate-50 border border-slate-100 text-[9px] font-bold text-slate-400 uppercase tracking-tighter">
-                                {node.subtype === 'condition' ? 'Decision Point' : 'Standard'}
+                                {node.subtype === 'condition' ? (language === 'ka' ? 'განშტოება' : 'Decision Point') : (language === 'ka' ? 'სტანდარტული' : 'Standard')}
                              </div>
                              <button
                                onClick={() => removeNode(node.id)}

@@ -295,16 +295,16 @@ const SystemsView = ({
 const DocumentationView = ({ language }: { language: 'en' | 'ka' }) => {
   const t = language === 'ka' 
     ? {
-        title: "ინფორმაცია",
-        subtitle: "პლატფორმის შესახებ",
+        title: "PROTON-ის შესახებ",
+        subtitle: "პლატფორმის მიმოხილვა",
         governance: "სტრუქტურა",
         owner_name: "ნინო გოშთელიანი",
-        dev_name: "პროტონი",
+        dev_name: "PROTON",
         owner_label: "დამფუძნებელი",
         dev_label: "ტექ. პარტნიორი",
         owner_role: "ხედვა & სტრატეგია",
         dev_role: "არქიტექტურა & AI",
-        desc: "პროტონი არის ინოვაციური პლატფორმა, რომელიც შექმნილია ნინო გოშთელიანის ხედვისა და პროტონის ტექნოლოგიური შესაძლებლობების სინთეზით. ჩვენი მიზანია შევქმნათ მარტივი და ეფექტური ციფრული გარემო.",
+        desc: "PROTON არის ინოვაციური პლატფორმა, რომელიც შექმნილია ნინო გოშთელიანის ხედვისა და PROTON-ის ტექნოლოგიური შესაძლებლობების სინთეზით. ჩვენი მიზანია შევქმნათ მარტივი და ეფექტური ციფრული ჰაბი.",
         principles: [
           { title: "უსაფრთხოება", desc: "თქვენი მონაცემები დაცულია." },
           { title: "სიმარტივე", desc: "ყველაფერი არის გასაგები და ინტუიციური." },
@@ -314,16 +314,16 @@ const DocumentationView = ({ language }: { language: 'en' | 'ka' }) => {
         mission: "ჩვენი მისიაა ტექნოლოგია გავხადოთ ადამიანისთვის სასარგებლო."
       }
     : {
-        title: "Information",
-        subtitle: "About the Platform",
+        title: "About PROTON",
+        subtitle: "Platform Overview",
         governance: "Structure",
         owner_name: "Nino Goshteliani",
-        dev_name: "Proton",
+        dev_name: "PROTON",
         owner_label: "Founder",
         dev_label: "Tech Partner",
         owner_role: "Vision & Strategy",
         dev_role: "Architecture & AI",
-        desc: "Proton is an innovative platform created by the synthesis of Nino Goshteliani's vision and Proton's technological capabilities. Our goal is to create a simple and effective digital environment.",
+        desc: "PROTON is an innovative platform created by the synthesis of Nino Goshteliani's vision and PROTON's technological capabilities. Our goal is to create a simple and effective digital hub.",
         principles: [
           { title: "Security", desc: "Your data is protected." },
           { title: "Simplicity", desc: "Everything is clear and intuitive." },
@@ -781,7 +781,7 @@ Return ONLY the enhanced prompt string. Do NOT include markdown blocks, quotes, 
             <button
               onClick={onBack}
               className="p-2.5 rounded-xl border border-proton-border bg-proton-card/30 hover:bg-proton-card text-proton-muted hover:text-proton-text transition-all active:scale-95 cursor-pointer"
-              title={isKa ? 'უკან დაბრუნება' : 'Go Back'}
+              title={isKa ? 'უკან' : 'Back'}
             >
               <ArrowLeft size={16} />
             </button>
@@ -3186,7 +3186,9 @@ export default function App() {
             <Suspense fallback={
               <div className="h-[100dvh] w-screen flex flex-col items-center justify-center bg-proton-bg text-proton-muted/50 font-mono text-xs gap-3">
                 <Loader2 className="animate-spin text-proton-accent" size={24} />
-                <span className="uppercase tracking-widest font-bold">Loading Market Space...</span>
+                <span className="uppercase tracking-widest font-bold">
+                  {userProfile.language === 'ka' ? 'მარკეტი იტვირთება...' : 'Loading Marketplace...'}
+                </span>
               </div>
             }>
               <MarketHub 
@@ -3224,7 +3226,9 @@ export default function App() {
             <Suspense fallback={
               <div className="h-[100dvh] w-screen flex flex-col items-center justify-center bg-proton-bg text-proton-muted/50 font-mono text-xs gap-3">
                 <Loader2 className="animate-spin text-proton-accent" size={24} />
-                <span className="uppercase tracking-widest">Loading Live Translator...</span>
+                <span className="uppercase tracking-widest">
+                  {userProfile.language === 'ka' ? 'AI მთარგმნელი იტვირთება...' : 'Loading AI Translator...'}
+                </span>
               </div>
             }>
               <TranslatorView onBack={() => {
@@ -3282,7 +3286,7 @@ export default function App() {
                 <div 
                   onClick={() => handleViewChange('dashboard')}
                   className="w-8 h-8 rounded-xl bg-proton-accent flex items-center justify-center text-proton-bg shrink-0 shadow-2xl shadow-proton-accent/30 border border-white/20 transition-transform duration-500 hover:scale-110 cursor-pointer"
-                  title="Proton OS"
+                  title="PROTON Enterprise"
                 >
                   <Layout size={18} fill="currentColor" />
                 </div>
@@ -3414,7 +3418,7 @@ export default function App() {
                     />
                     <SidebarItem 
                       icon={Video} 
-                      label={language === 'ka' ? 'მოკლე კლიპები' : 'Proton Clips'} 
+                      label={language === 'ka' ? 'PROTON კლიპები' : 'PROTON Clips'} 
                       active={activeView === 'clips'} 
                       onClick={() => handleViewChange('clips')} 
                       expanded={isSidebarExpanded}
@@ -3481,7 +3485,7 @@ export default function App() {
                                 language === 'ka' ? "bg-proton-accent text-proton-bg shadow-md" : "text-proton-muted hover:text-proton-text-light"
                               )}
                             >
-                              KA/ქარ
+                              KA
                             </button>
                           </div>
                         </div>
@@ -3526,7 +3530,7 @@ export default function App() {
                           >
                             <div className="flex items-center gap-2.5">
                               <UserIcon size={14} className={activeView === 'profile' ? "text-proton-accent font-bold" : "text-proton-muted"} />
-                              <span>{language === 'ka' ? 'კაბინეტი' : 'Personal Cabinet'}</span>
+                              <span>{language === 'ka' ? 'პირადი კაბინეტი' : 'Personal Cabinet'}</span>
                             </div>
                             <span className="text-[8px] px-1 py-0.5 rounded bg-proton-accent/10 text-proton-accent">HUB</span>
                           </button>
@@ -3541,7 +3545,7 @@ export default function App() {
                           >
                             <div className="flex items-center gap-2.5">
                               <Settings size={14} className={activeView === 'settings' ? "text-proton-accent font-bold" : "text-proton-muted"} />
-                              <span>{language === 'ka' ? 'სისტემა და AI' : 'System & AI'}</span>
+                              <span>{language === 'ka' ? 'სისტემის პარამეტრები' : 'System Settings'}</span>
                             </div>
                             <span className="text-[8px] px-1 py-0.5 rounded bg-proton-accent/10 text-proton-accent">CFG</span>
                           </button>
@@ -3859,7 +3863,9 @@ export default function App() {
                     <h3 className="text-xs font-black uppercase tracking-wider text-proton-text">
                       {language === 'ka' ? 'ნავიგაცია' : 'Navigation Menu'}
                     </h3>
-                    <p className="text-[9px] font-mono text-proton-muted">PROTON OS // MODULES</p>
+                    <p className="text-[9px] font-mono text-proton-muted">
+                      {language === 'ka' ? 'PROTON მოდულები' : 'PROTON MODULES'}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -3890,10 +3896,12 @@ export default function App() {
                         onClick={() => {
                           if (language !== 'en') {
                             handleLanguageChange('en');
-                            showToast('Language set to English', 'success');
+                            setTimeout(() => {
+                              showToast('Language changed to English successfully!', 'success');
+                            }, 50);
                           }
                         }}
-                        aria-label="Switch language to English"
+                        aria-label={language === 'ka' ? 'ინტერფეისის ენის შეცვლა ინგლისურზე' : 'Switch language to English'}
                         className={cn(
                           "min-h-[44px] min-w-[44px] px-3 py-2 text-xs font-black rounded-lg transition-all uppercase tracking-wider flex items-center justify-center cursor-pointer",
                           language === 'en'
@@ -3908,10 +3916,12 @@ export default function App() {
                         onClick={() => {
                           if (language !== 'ka') {
                             handleLanguageChange('ka');
-                            showToast('აქტიური ენა: ქართული', 'success');
+                            setTimeout(() => {
+                              showToast('ინტერფეისის ენა შეიცვალა ქართულად!', 'success');
+                            }, 50);
                           }
                         }}
-                        aria-label="ენის გადართვა ქართულზე"
+                        aria-label={language === 'ka' ? 'ინტერფეისის ენის შეცვლა ქართულზე' : 'Switch language to Georgian'}
                         className={cn(
                           "min-h-[44px] min-w-[44px] px-3 py-2 text-xs font-black rounded-lg transition-all uppercase tracking-wider flex items-center justify-center cursor-pointer",
                           language === 'ka'
@@ -3947,7 +3957,7 @@ export default function App() {
                   </p>
                   <div className="space-y-1">
                     {[
-                      { id: 'dashboard', label: language === 'ka' ? 'მთავარი დაფა' : 'Home Dashboard', icon: LayoutDashboard },
+                      { id: 'dashboard', label: language === 'ka' ? 'მთავარი' : 'Home', icon: LayoutDashboard },
                       { id: 'business-hub', label: language === 'ka' ? 'ბიზნეს ჰაბი' : 'Business Hub', icon: Briefcase },
                       { id: 'creative-studio', label: language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio', icon: Palette },
                       { id: 'market-hub', label: language === 'ka' ? 'მარკეტი' : 'Marketplace', icon: ShoppingBag },
@@ -3982,11 +3992,11 @@ export default function App() {
                   </p>
                   <div className="space-y-1">
                     {[
-                      { id: 'clips', label: language === 'ka' ? 'მოკლე კლიპები' : 'Proton Clips', icon: Video, badge: 'LIVE' },
+                      { id: 'clips', label: language === 'ka' ? 'PROTON კლიპები' : 'PROTON Clips', icon: Video, badge: language === 'ka' ? 'პირდაპირი' : 'LIVE' },
                       { id: 'blueprints', label: t.sidebar.blueprints, icon: WorkflowIcon },
                       { id: 'image', label: t.sidebar.image, icon: ImageIcon },
                       { id: 'translator', label: t.sidebar.translator, icon: Languages },
-                      { id: 'copywriting', label: language === 'ka' ? 'კოპირაიტინგი' : 'Copywriting', icon: FileText },
+                      { id: 'copywriting', label: language === 'ka' ? 'კოპირაიტინგის სტუდია' : 'Copywriting Studio', icon: FileText },
                       { id: 'organizer', label: t.sidebar.organizer, icon: CalendarIcon },
                       { id: 'magnifier', label: t.sidebar.magnifier, icon: ZoomIn },
                       ...(userProfile.showCommercialHub ? [{ id: 'commercial', label: t.sidebar.commercial, icon: TrendingUp }] : []),
@@ -4095,8 +4105,8 @@ export default function App() {
 
               {/* Drawer Footer */}
               <div className="pt-4 border-t border-proton-border/50 flex items-center justify-between text-[10px] font-mono text-proton-muted">
-                <span>PROTON OS v2.5</span>
-                <span className="text-proton-accent">ONLINE</span>
+                <span>PROTON Enterprise v2.5</span>
+                <span className="text-proton-accent">{language === 'ka' ? 'აქტიური' : 'ONLINE'}</span>
               </div>
             </motion.div>
           </>
@@ -4138,7 +4148,7 @@ export default function App() {
                 onClick={() => setIsMobileSearchOpen(false)}
                 className="w-11 h-11 min-w-[44px] md:w-9 md:h-9 md:min-w-[36px] rounded-xl bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-text flex items-center justify-center shrink-0 cursor-pointer transition-all"
                 title={language === 'ka' ? 'დახურვა' : 'Close Search'}
-                aria-label="Close search"
+                aria-label={language === 'ka' ? 'ძიების დახურვა' : 'Close search'}
               >
                 <X size={16} />
               </button>
@@ -4162,7 +4172,7 @@ export default function App() {
                   }}
                   className="hidden md:flex w-9 sm:w-10 h-9 sm:h-10 min-w-[36px] sm:min-w-[40px] md:w-9 md:h-9 md:min-w-[36px] lg:w-10 lg:h-10 lg:min-w-[40px] rounded-xl bg-proton-bg border border-proton-border items-center justify-center text-proton-muted hover:text-proton-accent hover:border-proton-accent/30 transition-all duration-300 shrink-0 relative group shadow-sm hover:shadow-[0_0_12px_rgba(0,242,255,0.15)] cursor-pointer"
                   title={isEffectiveExpanded ? (language === 'ka' ? 'აკეცვა (ხატულები)' : 'Collapse to Icons') : (language === 'ka' ? 'გაშლა (სრული)' : 'Expand to Full')}
-                  aria-label="Toggle sidebar"
+                  aria-label={language === 'ka' ? 'გვერდითი მენიუს გადართვა' : 'Toggle sidebar'}
                 >
                   <Grid size={16} className={cn("transition-transform duration-500 sm:w-[18px] sm:h-[18px]", isEffectiveExpanded ? "rotate-90 text-proton-accent" : "rotate-0 text-proton-muted group-hover:text-proton-accent")} />
                 </button>
@@ -4238,30 +4248,40 @@ export default function App() {
                   <span className="w-1.5 h-1.5 rounded-full bg-proton-accent shrink-0 animate-pulse" />
                   <span className="text-[11px] sm:text-xs font-black tracking-wider text-proton-text uppercase font-mono truncate whitespace-nowrap">
                     {activeView === 'dashboard'
-                      ? (language === 'ka' ? 'მთავარი' : 'DASHBOARD')
+                      ? (language === 'ka' ? 'მთავარი' : 'HOME')
                       : activeView === 'market-hub'
                         ? (language === 'ka' ? 'მარკეტი' : 'MARKETPLACE')
                         : activeView === 'clips'
-                          ? (language === 'ka' ? 'კლიპები' : 'PROTON CLIPS')
+                          ? (language === 'ka' ? 'PROTON კლიპები' : 'PROTON CLIPS')
                           : activeView === 'personas'
-                            ? (language === 'ka' ? 'ასისტენტები' : 'PERSONAS')
+                            ? (language === 'ka' ? 'AI ასისტენტები' : 'AI ASSISTANTS')
                             : activeView === 'organizer'
-                              ? (language === 'ka' ? 'სამუშაო სივრცის ორგანიზატორი' : 'WORKSPACE ORGANIZER')
+                              ? (language === 'ka' ? 'ორგანიზატორი' : 'ORGANIZER')
                               : activeView === 'creative-studio'
-                                ? (language === 'ka' ? 'კრეატივი' : 'CREATIVE STUDIO')
+                                ? (language === 'ka' ? 'კრეატიული სტუდია' : 'CREATIVE STUDIO')
                                 : activeView === 'business-hub'
                                   ? (language === 'ka' ? 'ბიზნეს ჰაბი' : 'BUSINESS HUB')
-                                  : activeView === 'blueprints'
-                                    ? (language === 'ka' ? 'ბლუპრინტები' : 'BLUEPRINTS')
+                                  : activeView === 'blueprints' || activeView === 'workflows'
+                                    ? (language === 'ka' ? 'სამუშაო პროცესები' : 'WORKFLOWS')
                                     : activeView === 'image'
-                                      ? (language === 'ka' ? 'სტუდია' : 'AI STUDIO')
+                                      ? (language === 'ka' ? 'ვიზუალური სტუდია' : 'IMAGE STUDIO')
                                       : activeView === 'translator'
-                                        ? (language === 'ka' ? 'თარჯიმანი' : 'TRANSLATOR')
+                                        ? (language === 'ka' ? 'AI მთარგმნელი' : 'AI TRANSLATOR')
                                         : activeView === 'copywriting'
                                           ? (language === 'ka' ? 'კოპირაიტინგი' : 'COPYWRITING')
                                           : activeView === 'magnifier'
-                                            ? (language === 'ka' ? 'სმარტ ლუპა' : 'Smart Magnifier')
-                                            : String(activeView).toUpperCase()}
+                                            ? (language === 'ka' ? 'ვადის კონტროლი' : 'EXPIRY CONTROL')
+                                            : activeView === 'profile'
+                                              ? (language === 'ka' ? 'პირადი კაბინეტი' : 'PERSONAL CABINET')
+                                              : activeView === 'settings'
+                                                ? (language === 'ka' ? 'სისტემის პარამეტრები' : 'SYSTEM SETTINGS')
+                                                : activeView === 'commercial'
+                                                  ? (language === 'ka' ? 'კომერციული ჰაბი' : 'COMMERCIAL HUB')
+                                                  : activeView === 'documentation'
+                                                    ? (language === 'ka' ? 'დოკუმენტაცია' : 'DOCUMENTATION')
+                                                    : activeView === 'compute'
+                                                      ? (language === 'ka' ? 'სისტემები' : 'SYSTEMS')
+                                                      : String(activeView).toUpperCase()}
                   </span>
                 </div>
 
@@ -4277,7 +4297,7 @@ export default function App() {
                 {/* Desktop sub-navigation shortcuts */}
                 <nav className="hidden xl:flex items-center justify-center gap-2 lg:gap-3 shrink-0 ml-3">
                   {(uiMode === 'business' ? [
-                    { id: 'business-hub', label: language === 'ka' ? 'მართვის დაფა' : 'Business Hub', icon: Briefcase },
+                    { id: 'business-hub', label: language === 'ka' ? 'ბიზნეს ჰაბი' : 'Business Hub', icon: Briefcase },
                     { id: 'blueprints', label: t.sidebar.blueprints, icon: WorkflowIcon },
                     { id: 'magnifier', label: t.sidebar.magnifier, icon: ZoomIn },
                     ...(userProfile.showCommercialHub ? [{ id: 'commercial', icon: TrendingUp, label: t.sidebar.commercial }] : []),
@@ -4285,10 +4305,10 @@ export default function App() {
                     { id: 'creative-studio', label: language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio', icon: Palette },
                     { id: 'image', label: t.sidebar.image, icon: ImageIcon },
                     { id: 'translator', label: t.sidebar.translator, icon: Languages },
-                    { id: 'copywriting', label: language === 'ka' ? 'კოპირაიტინგი' : 'Copywriting', icon: FileText },
+                    { id: 'copywriting', label: language === 'ka' ? 'კოპირაიტინგის სტუდია' : 'Copywriting Studio', icon: FileText },
                   ] : [
                     { id: 'market-hub', label: t.sidebar.market, icon: ShoppingBag },
-                    { id: 'clips', label: language === 'ka' ? 'მოკლე კლიპები' : 'Proton Clips', icon: Video },
+                    { id: 'clips', label: language === 'ka' ? 'PROTON კლიპები' : 'PROTON Clips', icon: Video },
                   ]).map((link) => (
                     <button
                       key={link.id}
@@ -4353,7 +4373,7 @@ export default function App() {
                         if (language !== 'en') {
                           handleLanguageChange('en');
                           setTimeout(() => {
-                            showToast('Language set to English', 'success');
+                            showToast('Language changed to English successfully!', 'success');
                           }, 50);
                         }
                       }}
@@ -4363,7 +4383,7 @@ export default function App() {
                           ? "bg-proton-accent text-proton-bg font-black shadow-sm" 
                           : "text-proton-muted hover:text-proton-text-light"
                       )}
-                      title="Switch to English"
+                      title={language === 'ka' ? 'გადართვა ინგლისურზე' : 'Switch to English'}
                     >
                       EN
                     </button>
@@ -4373,7 +4393,7 @@ export default function App() {
                         if (language !== 'ka') {
                           handleLanguageChange('ka');
                           setTimeout(() => {
-                            showToast('აქტიური ენა: ქართული', 'success');
+                            showToast('ინტერფეისის ენა შეიცვალა ქართულად!', 'success');
                           }, 50);
                         }
                       }}
@@ -4383,7 +4403,7 @@ export default function App() {
                           ? "bg-proton-accent text-proton-bg font-black shadow-sm" 
                           : "text-proton-muted hover:text-proton-text-light"
                       )}
-                      title="გადართვა ქართულზე"
+                      title={language === 'ka' ? 'გადართვა ქართულზე' : 'Switch to Georgian'}
                     >
                       KA
                     </button>
@@ -4393,7 +4413,7 @@ export default function App() {
                     <button 
                       onClick={handleSignOut}
                       className="w-8 sm:w-10 h-8 sm:h-10 rounded-lg bg-proton-bg border border-proton-border flex items-center justify-center text-proton-muted hover:text-red-500 hover:border-red-500 transition-all shrink-0 cursor-pointer"
-                      title="Firebase Sign Out"
+                      title={language === 'ka' ? 'ანგარიშიდან გასვლა' : 'Sign Out'}
                     >
                       <LogOut size={16} className="sm:w-[18px] sm:h-[18px]" />
                     </button>
@@ -4471,7 +4491,9 @@ export default function App() {
                     <Suspense fallback={
                       <div className="h-[400px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                         <Loader2 className="animate-spin text-proton-accent" size={24} />
-                        <span className="uppercase tracking-widest">Loading Business Hub...</span>
+                        <span className="uppercase tracking-widest">
+                          {userProfile.language === 'ka' ? 'ბიზნეს ჰაბი იტვირთება...' : 'Loading Business Hub...'}
+                        </span>
                       </div>
                     }>
                       <BusinessHubView 
@@ -4488,7 +4510,9 @@ export default function App() {
                     <Suspense fallback={
                       <div className="h-[400px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                         <Loader2 className="animate-spin text-proton-accent" size={24} />
-                        <span className="uppercase tracking-widest">Loading Personas...</span>
+                        <span className="uppercase tracking-widest">
+                          {userProfile.language === 'ka' ? 'AI ასისტენტები იტვირთება...' : 'Loading AI Assistants...'}
+                        </span>
                       </div>
                     }>
                       <PersonasView 
@@ -4519,7 +4543,9 @@ export default function App() {
                     <Suspense fallback={
                       <div className="h-[400px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                         <Loader2 className="animate-spin text-proton-accent" size={24} />
-                        <span className="uppercase tracking-widest">Loading Creative Studio Hub...</span>
+                        <span className="uppercase tracking-widest">
+                          {userProfile.language === 'ka' ? 'კრეატიული სტუდია იტვირთება...' : 'Loading Creative Studio...'}
+                        </span>
                       </div>
                     }>
                       <CreativeStudioHub 
@@ -4533,7 +4559,9 @@ export default function App() {
                     <Suspense fallback={
                       <div className="h-[400px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                         <Loader2 className="animate-spin text-proton-accent" size={24} />
-                        <span className="uppercase tracking-widest">Loading Copywriting Studio...</span>
+                        <span className="uppercase tracking-widest">
+                          {userProfile.language === 'ka' ? 'კოპირაიტინგის სტუდია იტვირთება...' : 'Loading Copywriting Studio...'}
+                        </span>
                       </div>
                     }>
                       <CopywritingView 
@@ -4597,7 +4625,7 @@ export default function App() {
                       <div className="h-full min-h-[320px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                         <Loader2 className="animate-spin text-proton-accent" size={24} />
                         <span className="uppercase tracking-widest">
-                          {userProfile.language === 'ka' ? 'სმარტ ლუპა იტვირთება...' : 'Loading Smart Magnifier...'}
+                          {userProfile.language === 'ka' ? 'ვადის კონტროლი იტვირთება...' : 'Loading Expiry Control...'}
                         </span>
                       </div>
                     }>
@@ -4629,7 +4657,9 @@ export default function App() {
                     <Suspense fallback={
                       <div className="min-h-[400px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                         <Loader2 className="animate-spin text-proton-accent" size={24} />
-                        <span className="uppercase tracking-widest font-bold">Loading Profile...</span>
+                        <span className="uppercase tracking-widest font-bold">
+                          {userProfile.language === 'ka' ? 'პირადი კაბინეტი იტვირთება...' : 'Loading Personal Cabinet...'}
+                        </span>
                       </div>
                     }>
                       <CabinetView 
@@ -4642,7 +4672,9 @@ export default function App() {
                     <Suspense fallback={
                       <div className="min-h-[400px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                         <Loader2 className="animate-spin text-proton-accent" size={24} />
-                        <span className="uppercase tracking-widest font-bold">Loading Settings...</span>
+                        <span className="uppercase tracking-widest font-bold">
+                          {userProfile.language === 'ka' ? 'სისტემის პარამეტრები იტვირთება...' : 'Loading System Settings...'}
+                        </span>
                       </div>
                     }>
                       <SettingsView 
@@ -4669,7 +4701,9 @@ export default function App() {
                     <Suspense fallback={
                       <div className="min-h-[450px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                         <Loader2 className="animate-spin text-proton-accent" size={24} />
-                        <span className="uppercase tracking-widest font-bold">Loading Commercial Hub...</span>
+                        <span className="uppercase tracking-widest font-bold">
+                          {userProfile.language === 'ka' ? 'კომერციული ჰაბი იტვირთება...' : 'Loading Commercial Hub...'}
+                        </span>
                       </div>
                     }>
                       <CommercialHub language={userProfile.language} />
@@ -4679,7 +4713,9 @@ export default function App() {
                     <Suspense fallback={
                       <div className="min-h-[450px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
                         <Loader2 className="animate-spin text-proton-accent" size={24} />
-                        <span className="uppercase tracking-widest font-bold">Streaming Proton Feed...</span>
+                        <span className="uppercase tracking-widest font-bold">
+                          {userProfile.language === 'ka' ? 'PROTON კლიპები იტვირთება...' : 'Loading PROTON Clips...'}
+                        </span>
                       </div>
                     }>
                       <ClipsView 
@@ -4718,8 +4754,12 @@ export default function App() {
                     <Terminal size={20} />
                   </div>
                   <div>
-                    <h3 className="font-black text-lg tracking-tight uppercase">System Runtime Logs</h3>
-                    <p className="text-[10px] font-bold text-proton-muted uppercase tracking-widest leading-none">Diagnostic Monitoring Output</p>
+                    <h3 className="font-black text-lg tracking-tight uppercase">
+                      {language === 'ka' ? 'სისტემური მოვლენების ჟურნალი' : 'System Activity Log'}
+                    </h3>
+                    <p className="text-[10px] font-bold text-proton-muted uppercase tracking-widest leading-none">
+                      {language === 'ka' ? 'მდგომარეობის მონიტორინგი' : 'Activity Monitoring'}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -4727,10 +4767,11 @@ export default function App() {
                     onClick={() => setLogs([])}
                     className="px-4 py-2 rounded-xl border border-proton-border text-[10px] font-black uppercase tracking-widest hover:bg-red-500/10 hover:text-red-500 transition-all"
                   >
-                    Clear Logs
+                    {language === 'ka' ? 'გასუფთავება' : 'Clear Log'}
                   </button>
                   <button 
                     onClick={() => setShowLogs(false)}
+                    aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
                     className="p-3 rounded-xl hover:bg-proton-accent/10 text-proton-muted hover:text-proton-text transition-all"
                   >
                     <X size={20} />
@@ -4742,7 +4783,7 @@ export default function App() {
                 {logs.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-proton-muted opacity-40 italic">
                     <Database size={40} className="mb-4" />
-                    No runtime events recorded yet.
+                    {language === 'ka' ? 'მოვლენები ჯერ არ დაფიქსირებულა.' : 'No events recorded yet.'}
                   </div>
                 ) : (
                   logs.map((log) => (
@@ -4762,7 +4803,9 @@ export default function App() {
                       <p className="font-bold leading-relaxed">{log.message}</p>
                       {log.data && (
                         <details className="mt-2 text-proton-text">
-                          <summary className="cursor-pointer hover:underline opacity-60 text-[9px] uppercase font-black tracking-widest">View trace snapshot</summary>
+                          <summary className="cursor-pointer hover:underline opacity-60 text-[9px] uppercase font-black tracking-widest">
+                            {language === 'ka' ? 'დეტალების ნახვა' : 'View details'}
+                          </summary>
                           <pre className="mt-2 p-3 bg-black/40 rounded-xl overflow-x-auto text-[10px] opacity-80 border border-white/5 whitespace-pre-wrap">
                             {JSON.stringify(log.data, null, 2)}
                           </pre>
@@ -4774,10 +4817,14 @@ export default function App() {
               </div>
 
               <div className="p-6 bg-black/20 border-t border-proton-border flex items-center justify-between">
-                <span className="text-[10px] font-black text-proton-muted uppercase tracking-[0.2em]">Active Streams: {logs.length}</span>
+                <span className="text-[10px] font-black text-proton-muted uppercase tracking-[0.2em]">
+                  {language === 'ka' ? `ჩანაწერები: ${logs.length}` : `Entries: ${logs.length}`}
+                </span>
                 <div className="flex items-center gap-2">
                   <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                  <span className="text-[10px] font-black text-proton-muted uppercase tracking-[0.2em]">Relay Connected</span>
+                  <span className="text-[10px] font-black text-proton-muted uppercase tracking-[0.2em]">
+                    {language === 'ka' ? 'კავშირი აქტიურია' : 'Connected'}
+                  </span>
                 </div>
               </div>
             </motion.div>
@@ -4820,11 +4867,11 @@ export default function App() {
               <div className="p-8 space-y-6">
                 <div className="grid grid-cols-2 gap-4">
                   {[
-                    { label: t.sidebar.dashboard, status: 'Online', color: 'text-green-400', icon: LayoutDashboard },
-                    { label: t.sidebar.organizer, status: 'Online', color: 'text-green-400', icon: CalendarIcon },
-                    { label: t.sidebar.blueprints, status: 'Restoring', color: 'text-amber-400', icon: WorkflowIcon },
-                    { label: t.sidebar.translator, status: 'Online', color: 'text-green-400', icon: Languages },
-                  ].map((sys, i) => (
+                    { label: t.sidebar.dashboard, status: language === 'ka' ? 'აქტიური' : 'Online', color: 'text-green-400', icon: LayoutDashboard },
+                    { label: t.sidebar.organizer, status: language === 'ka' ? 'აქტიური' : 'Online', color: 'text-green-400', icon: CalendarIcon },
+                    { label: t.sidebar.blueprints, status: language === 'ka' ? 'განახლება' : 'Updating', color: 'text-amber-400', icon: WorkflowIcon },
+                    { label: t.sidebar.translator, status: language === 'ka' ? 'აქტიური' : 'Online', color: 'text-green-400', icon: Languages },
+                  ].map((sys) => (
                     <div key={sys.label} className="p-4 rounded-3xl bg-proton-bg border border-proton-border flex items-center gap-3">
                       <div className="w-10 h-10 rounded-xl bg-proton-card border border-proton-border flex items-center justify-center text-proton-muted">
                         <sys.icon size={18} />
@@ -4876,7 +4923,7 @@ export default function App() {
                     }}
                     className="flex-1 py-5 bg-transparent border-2 border-proton-border text-proton-muted rounded-[32px] font-bold text-xs hover:border-proton-accent hover:text-proton-accent transition-all uppercase tracking-[0.2em]"
                   >
-                    Safe Mode Bypass
+                    {language === 'ka' ? 'უსაფრთხო რეჟიმი' : 'Safe Mode'}
                   </button>
                 </div>
               </div>
@@ -4921,33 +4968,29 @@ export default function App() {
 
                 <div className="space-y-1">
                   <div className="text-[10px] font-black uppercase tracking-[0.3em] text-red-500/80 font-mono">
-                    System Shield Security
+                    {language === 'ka' ? 'წვდომის შეზღუდვა' : 'System Security'}
                   </div>
                   <h3 className="text-xl sm:text-2xl font-black tracking-widest text-proton-text uppercase font-sans">
-                    PROTON SYSTEM // CLOSED BETA
+                    {language === 'ka' ? 'PROTON Enterprise — ბეტა წვდომა' : 'PROTON Enterprise — Closed Beta'}
                   </h3>
                 </div>
               </div>
 
-              {/* Message Block with Divider */}
+              {/* Message Block */}
               <div className="space-y-4 py-4 border-y border-proton-border/40 text-left sm:text-center">
-                {/* Georgian */}
                 <p className="text-sm font-bold text-proton-text leading-relaxed tracking-wide font-sans">
-                  ეს მოდული დროებით შეზღუდულია და იმყოფება დახურულ ტესტირებაში. ფუნქციონალი ხელმისაწვდომი გახდება შემდეგ ფაზაში.
-                </p>
-                {/* English */}
-                <div className="w-8 h-[2px] bg-red-500/20 mx-auto" />
-                <p className="text-xs font-semibold text-proton-muted leading-relaxed tracking-wider font-sans">
-                  This module is temporarily restricted and is undergoing closed beta testing. Full functionality will become available in the next phase.
+                  {language === 'ka'
+                    ? 'ეს მოდული დროებით შეზღუდულია და იმყოფება დახურულ ტესტირებაში. ფუნქციონალი ხელმისაწვდომი გახდება შემდეგ ფაზაში.'
+                    : 'This module is temporarily restricted and is undergoing closed beta testing. Full functionality will become available in the next phase.'}
                 </p>
               </div>
 
-              {/* Primary Premium Interaction Button */}
+              {/* Primary Interaction Button */}
               <button 
                 onClick={() => setShowBetaModal(false)}
                 className="w-full py-4 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white rounded-3xl font-black text-xs uppercase tracking-[0.25em] shadow-[0_4px_20px_rgba(239,68,68,0.3)] hover:shadow-[0_4px_25px_rgba(239,68,68,0.45)] transition-all active:scale-98 tracking-widest cursor-pointer"
               >
-                Acknowledge & Sync
+                {language === 'ka' ? 'გასაგებია' : 'Got it'}
               </button>
             </motion.div>
           </div>

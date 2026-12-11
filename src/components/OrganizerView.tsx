@@ -2937,7 +2937,7 @@ export const OrganizerView = ({
                 <input 
                   type="text"
                   value={editingCategory}
-                  placeholder="e.g. Marketing"
+                  placeholder={language === 'ka' ? 'მაგ: მარკეტინგი' : 'e.g. Marketing'}
                   onChange={e => setEditingCategory(e.target.value)}
                   className={cn("w-full px-4 py-2 text-xs font-semibold rounded-lg focus:outline-none focus:border-proton-accent transition-all scroll-m-24 md:scroll-m-0", currentTheme.input)}
                 />
