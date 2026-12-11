@@ -110,7 +110,7 @@ export interface GeminiMetadata {
   latency?: number;
 }
 
-export type View = 'landing' | 'translator' | 'dashboard' | 'compute' | 'personas' | 'blueprints' | 'workflows' | 'profile' | 'settings' | 'image' | 'organizer' | 'documentation' | 'market' | 'commercial' | 'market-hub' | 'finance' | 'business-hub' | 'creative-studio' | 'copywriting' | 'clips' | 'public-profile';
+export type View = 'landing' | 'translator' | 'dashboard' | 'compute' | 'personas' | 'blueprints' | 'workflows' | 'profile' | 'settings' | 'image' | 'organizer' | 'documentation' | 'market' | 'commercial' | 'market-hub' | 'finance' | 'business-hub' | 'creative-studio' | 'copywriting' | 'clips' | 'public-profile' | 'magnifier';
 
 export type Task = {
   id: string;

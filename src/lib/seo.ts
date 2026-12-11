@@ -133,6 +133,7 @@ const PRIVATE_OR_TOOL_PATHS = new Set<string>([
   '/image',
   '/copywriting',
   '/translator',
+  '/magnifier',
 ]);
 
 export function resolveRouteSeoMetadata(params: {

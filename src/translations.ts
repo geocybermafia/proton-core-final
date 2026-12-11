@@ -25,6 +25,7 @@ export const translations = {
       market: "Marketplace",
       commercial: "SaaS Exit Hub",
       finance: "Finance",
+      magnifier: "Smart Magnifier",
       bottom_nav: {
         dashboard: "Home",
         personas: "AI Assistants"
@@ -566,6 +567,7 @@ export const translations = {
       market: "მარკეტი",
       commercial: "კომერცია",
       finance: "ფინანსები",
+      magnifier: "სმარტ ლუპა",
       bottom_nav: {
         dashboard: "მთავარი",
         personas: "AI ასისტენტები"

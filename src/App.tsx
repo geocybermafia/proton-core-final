@@ -40,6 +40,7 @@ const CommercialHub = lazyWithRetry(() => import('./components/CommercialHub').t
 const BusinessHubView = lazyWithRetry(() => import('./components/BusinessHubView').then(module => ({ default: module.default })), 'BusinessHubView');
 const WorkflowsView = lazyWithRetry(() => import('./components/WorkflowsView').then(module => ({ default: module.default })), 'WorkflowsView');
 const PersonasView = lazyWithRetry(() => import('./components/PersonasView').then(module => ({ default: module.default })), 'PersonasView');
+const SmartMagnifierView = lazyWithRetry(() => import('./components/SmartMagnifierView').then(module => ({ default: module.SmartMagnifierView || module.default })), 'SmartMagnifierView');
 import { 
   handleFirestoreError, 
   OperationType 
@@ -106,7 +107,8 @@ import {
   Menu,
   PanelLeft,
   LayoutGrid,
-  MousePointer
+  MousePointer,
+  ZoomIn
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from './lib/utils';
@@ -1156,8 +1158,8 @@ const MobileBottomNav = React.memo(({
       ['/creative-studio', '/studio', '/copywriting', '/translator', '/personas', '/blueprints', '/clips', '/reels'].some(path => currentPath.startsWith(path)),
     'market-hub': ['market-hub', 'market', 'commercial'].includes(activeView) ||
       ['/market-hub', '/market', '/commercial'].some(path => currentPath.startsWith(path)),
-    'control-hub': isMobileControlOpen || ['profile', 'settings', 'organizer', 'business-hub', 'compute', 'documentation'].includes(activeView) ||
-      ['/profile', '/settings', '/organizer', '/business-hub', '/business', '/compute', '/documentation'].some(path => currentPath.startsWith(path)),
+    'control-hub': isMobileControlOpen || ['profile', 'settings', 'organizer', 'business-hub', 'compute', 'documentation', 'magnifier'].includes(activeView) ||
+      ['/profile', '/settings', '/organizer', '/business-hub', '/business', '/compute', '/documentation', '/magnifier'].some(path => currentPath.startsWith(path)),
   }), [activeView, currentPath, isMobileControlOpen]);
 
   const handleItemClick = useCallback((id: string) => {
@@ -1283,6 +1285,7 @@ export default function App() {
         case 'settings': return '/settings';
         case 'documentation': return '/documentation';
         case 'commercial': return '/commercial';
+        case 'magnifier': return '/magnifier';
         case 'dashboard':
         default:
           return '/dashboard';
@@ -1344,6 +1347,7 @@ export default function App() {
     if (pathname.startsWith('/settings')) return 'settings';
     if (pathname.startsWith('/documentation')) return 'documentation';
     if (pathname.startsWith('/commercial')) return 'commercial';
+    if (pathname.startsWith('/magnifier')) return 'magnifier';
     return 'dashboard';
   }, []);
 
@@ -1370,6 +1374,7 @@ export default function App() {
       case 'settings': return '/settings';
       case 'documentation': return '/documentation';
       case 'commercial': return '/commercial';
+      case 'magnifier': return '/magnifier';
       case 'dashboard':
       default:
         return '/dashboard';
@@ -1469,8 +1474,8 @@ export default function App() {
   const isPullTrackingRef = useRef<boolean>(false);
 
   useEffect(() => {
-    // Skip pull-to-refresh if active view is clips or personas (they manage their own gestures / scroll modes)
-    if (activeView === 'clips' || activeView === 'personas') {
+    // Skip pull-to-refresh if active view is clips, personas, or magnifier (they manage their own gestures / scroll modes)
+    if (activeView === 'clips' || activeView === 'personas' || activeView === 'magnifier') {
       setPullDistance(0);
       return;
     }
@@ -1839,7 +1844,8 @@ export default function App() {
       view === 'blueprints' || 
       view === 'commercial' || 
       view === 'compute' || 
-      view === 'business-hub'
+      view === 'business-hub' ||
+      view === 'magnifier'
     ) {
       setUiMode('business');
     }
@@ -3359,6 +3365,14 @@ export default function App() {
                       expanded={isSidebarExpanded}
                       uiMode={uiMode}
                     />
+                    <SidebarItem 
+                      icon={ZoomIn} 
+                      label={t.sidebar.magnifier} 
+                      active={activeView === 'magnifier'} 
+                      onClick={() => handleViewChange('magnifier')} 
+                      expanded={isSidebarExpanded}
+                      uiMode={uiMode}
+                    />
                     {userProfile.showCommercialHub && (
                       <SidebarItem 
                         icon={TrendingUp} 
@@ -3970,6 +3984,7 @@ export default function App() {
                       { id: 'translator', label: t.sidebar.translator, icon: Languages },
                       { id: 'copywriting', label: language === 'ka' ? 'კოპირაიტინგი' : 'Copywriting', icon: FileText },
                       { id: 'organizer', label: t.sidebar.organizer, icon: CalendarIcon },
+                      { id: 'magnifier', label: t.sidebar.magnifier, icon: ZoomIn },
                       ...(userProfile.showCommercialHub ? [{ id: 'commercial', label: t.sidebar.commercial, icon: TrendingUp }] : []),
                     ].map((item) => (
                       <button
@@ -4240,7 +4255,9 @@ export default function App() {
                                         ? (language === 'ka' ? 'თარჯიმანი' : 'TRANSLATOR')
                                         : activeView === 'copywriting'
                                           ? (language === 'ka' ? 'კოპირაიტინგი' : 'COPYWRITING')
-                                          : String(activeView).toUpperCase()}
+                                          : activeView === 'magnifier'
+                                            ? (language === 'ka' ? 'სმარტ ლუპა' : 'SMART MAGNIFIER')
+                                            : String(activeView).toUpperCase()}
                   </span>
                 </div>
 
@@ -4258,6 +4275,7 @@ export default function App() {
                   {(uiMode === 'business' ? [
                     { id: 'business-hub', label: language === 'ka' ? 'მართვის დაფა' : 'Business Hub', icon: Briefcase },
                     { id: 'blueprints', label: t.sidebar.blueprints, icon: WorkflowIcon },
+                    { id: 'magnifier', label: t.sidebar.magnifier, icon: ZoomIn },
                     ...(userProfile.showCommercialHub ? [{ id: 'commercial', icon: TrendingUp, label: t.sidebar.commercial }] : []),
                   ] : uiMode === 'creative' ? [
                     { id: 'creative-studio', label: language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio', icon: Palette },
@@ -4396,7 +4414,7 @@ export default function App() {
           id="main-scroll-container"
           className={cn(
             "flex-1 min-h-0 w-full relative z-10 flex flex-col",
-            (activeView === 'personas' || activeView === 'clips') ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain custom-scrollbar-minimal"
+            (activeView === 'personas' || activeView === 'clips' || activeView === 'magnifier') ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain custom-scrollbar-minimal"
           )}
         >
           {/* Custom Mobile Pull-to-Refresh Indicator */}
@@ -4410,7 +4428,7 @@ export default function App() {
           <div 
             className={cn(
               "w-full flex-1 min-h-0 flex flex-col",
-              (activeView === 'personas' || activeView === 'clips')
+              (activeView === 'personas' || activeView === 'clips' || activeView === 'magnifier')
                 ? "h-full w-full flex-1 flex flex-col min-h-0 overflow-hidden max-w-none p-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0" 
                 : "max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-10 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-12"
             )}
@@ -4418,13 +4436,13 @@ export default function App() {
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeView}
-                initial={(activeView === 'personas' || activeView === 'clips') ? { opacity: 0 } : { opacity: 0, y: 15 }}
-                animate={(activeView === 'personas' || activeView === 'clips') ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                exit={(activeView === 'personas' || activeView === 'clips') ? { opacity: 0 } : { opacity: 0, y: -15 }}
+                initial={(activeView === 'personas' || activeView === 'clips' || activeView === 'magnifier') ? { opacity: 0 } : { opacity: 0, y: 15 }}
+                animate={(activeView === 'personas' || activeView === 'clips' || activeView === 'magnifier') ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                exit={(activeView === 'personas' || activeView === 'clips' || activeView === 'magnifier') ? { opacity: 0 } : { opacity: 0, y: -15 }}
                 transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
                 className={cn(
                   "w-full flex-1 min-h-0 flex flex-col",
-                  (activeView === 'personas' || activeView === 'clips') ? "h-full overflow-hidden" : ""
+                  (activeView === 'personas' || activeView === 'clips' || activeView === 'magnifier') ? "h-full overflow-hidden" : ""
                 )}
               >
 
@@ -4566,6 +4584,18 @@ export default function App() {
                         onConsumeInitialViewMode={() => setOrganizerInitialViewMode(undefined)}
                         focusTimer={focusTimer}
                       />
+                    </Suspense>
+                  )}
+                  {activeView === 'magnifier' && (
+                    <Suspense fallback={
+                      <div className="h-full min-h-[320px] flex flex-col items-center justify-center text-proton-muted/50 font-mono text-xs gap-3">
+                        <Loader2 className="animate-spin text-proton-accent" size={24} />
+                        <span className="uppercase tracking-widest">
+                          {userProfile.language === 'ka' ? 'სმარტ ლუპა იტვირთება...' : 'Loading Smart Magnifier...'}
+                        </span>
+                      </div>
+                    }>
+                      <SmartMagnifierView language={userProfile.language} />
                     </Suspense>
                   )}
                   {activeView === 'compute' && (

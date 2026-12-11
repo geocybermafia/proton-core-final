@@ -123,6 +123,17 @@ export const COMMAND_ROUTES: CommandRoute[] = [
     category: 'business'
   },
   {
+    id: 'magnifier',
+    keywords: ['magnifier', 'smart magnifier', 'zoom', 'camera', 'lens', 'loupe', 'ლუპა', 'გადიდება', 'კამერა', 'სმარტ ლუპა'],
+    view: 'magnifier',
+    uiMode: 'business',
+    titleEn: 'Smart Magnifier',
+    titleKa: 'სმარტ ლუპა',
+    descriptionEn: 'Mobile-first camera magnifier with zoom and freeze frame',
+    descriptionKa: 'მობილური კამერის ლუპა ზუმით და კადრის გაყინვით',
+    category: 'business'
+  },
+  {
     id: 'settings',
     keywords: ['settings', 'config', 'preference', 'theme', 'language', 'setup', 'options', 'პარამეტრები', 'კონფიგურაცია', 'თემა'],
     view: 'settings',

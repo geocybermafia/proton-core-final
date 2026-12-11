@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
   Users, Workflow, Calendar, ArrowRight, 
-  Clock, Activity, CheckSquare, Layers, Shield, Briefcase, Target
+  Clock, Activity, CheckSquare, Layers, Shield, Briefcase, Target, ZoomIn
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { motion } from 'framer-motion';
@@ -75,6 +75,19 @@ export default function BusinessHubView({
       glowClass: 'border-purple-500/20 hover:border-purple-500/80 shadow-purple-500/5 hover:shadow-purple-500/20',
       badgeClass: 'bg-purple-500/10 text-purple-400 border-purple-500/20',
       iconClass: 'bg-purple-500/10 text-purple-400 group-hover:bg-purple-500 group-hover:text-black',
+    },
+    {
+      id: 'magnifier',
+      title: isKa ? 'სმარტ ლუპა' : 'Smart Magnifier',
+      desc: isKa
+        ? 'მობილური კამერით წვრილი წარწერების გადიდება, კადრის გაყინვა და დეტალური დათვალიერება.'
+        : 'Inspect tiny print with live rear camera zoom, pinch gestures, and freeze-frame inspection.',
+      badge: isKa ? 'კამერის ხელსაწყო' : 'Camera Tool',
+      icon: ZoomIn,
+      color: 'cyan',
+      glowClass: 'border-cyan-500/20 hover:border-cyan-500/80 shadow-cyan-500/5 hover:shadow-cyan-500/20',
+      badgeClass: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20',
+      iconClass: 'bg-cyan-500/10 text-cyan-400 group-hover:bg-cyan-500 group-hover:text-black',
     }
   ];
 
