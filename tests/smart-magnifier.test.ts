@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   MAGNIFIER_MAX_ZOOM,
   MAGNIFIER_MIN_ZOOM,
@@ -7,8 +9,10 @@ import {
   clampPanOffset,
   clampZoom,
   classifyCameraError,
+  computeFrozenScale,
   computePinchZoom,
   computeZoomDistribution,
+  getCameraErrorByCode,
   getHardwareZoomRange,
   getTouchDistance,
   stepZoom,
@@ -54,7 +58,17 @@ describe('PROTON Smart Magnifier Utilities & Routing', () => {
     });
   });
 
-  it('4. Calculates touch distance and pinch-to-zoom magnification accurately', () => {
+  it('4. Keeps frozen scale >= 1.0 even when hardware zoom was baked in before freezing', () => {
+    assert.equal(computeFrozenScale(1, 2.5), 1);
+    assert.equal(computeFrozenScale(2, 2.5), 1);
+    assert.equal(computeFrozenScale(2.5, 2.5), 1);
+    assert.equal(computeFrozenScale(5, 2.5), 2);
+    assert.equal(computeFrozenScale(3, 1), 3);
+    assert.equal(computeFrozenScale(1, 0), 1);
+    assert.equal(computeFrozenScale(Number.NaN, 2), 1);
+  });
+
+  it('5. Calculates touch distance and pinch-to-zoom magnification accurately', () => {
     const dist = getTouchDistance({ clientX: 0, clientY: 0 }, { clientX: 30, clientY: 40 });
     assert.equal(dist, 50);
 
@@ -64,7 +78,7 @@ describe('PROTON Smart Magnifier Utilities & Routing', () => {
     assert.equal(computePinchZoom(2.5, 0, 100), 2.5);
   });
 
-  it('5. Clamps frozen-frame pan offsets inside scaled viewport bounds', () => {
+  it('6. Clamps frozen-frame pan offsets inside scaled viewport bounds', () => {
     assert.deepEqual(
       clampPanOffset({ x: 120, y: -80 }, 1, { width: 400, height: 600 }),
       { x: 0, y: 0 }
@@ -79,7 +93,7 @@ describe('PROTON Smart Magnifier Utilities & Routing', () => {
     );
   });
 
-  it('6. Prefers rear environment camera first with progressive fallbacks', () => {
+  it('7. Prefers rear environment camera first with progressive fallbacks', () => {
     const attempts = buildCameraConstraintAttempts();
     assert.equal(attempts.length, 3);
     assert.deepEqual((attempts[0].video as MediaTrackConstraints).facingMode, { ideal: 'environment' });
@@ -88,19 +102,28 @@ describe('PROTON Smart Magnifier Utilities & Routing', () => {
     assert.equal(attempts.every((c) => c.audio === false), true);
   });
 
-  it('7. Maps camera permission/device/HTTPS errors clearly in ka and en', () => {
+  it('8. Maps and re-translates camera errors cleanly without developer localhost jargon', () => {
     const deniedKa = classifyCameraError({ name: 'NotAllowedError' }, 'ka', true);
     assert.equal(deniedKa.code, 'permission_denied');
     assert.ok(deniedKa.title.length > 0 && deniedKa.message.length > 0);
 
     const insecureEn = classifyCameraError(null, 'en', false);
+    const insecureKa = classifyCameraError(null, 'ka', false);
     assert.equal(insecureEn.code, 'insecure_context');
+    assert.equal(insecureEn.message.toLowerCase().includes('localhost'), false);
+    assert.equal(insecureKa.message.toLowerCase().includes('localhost'), false);
 
     const busyEn = classifyCameraError({ name: 'NotReadableError' }, 'en', true);
     assert.equal(busyEn.code, 'in_use');
+
+    const streamEndedKa = getCameraErrorByCode('stream_ended', 'ka');
+    const streamEndedEn = getCameraErrorByCode('stream_ended', 'en');
+    assert.equal(streamEndedKa.code, 'stream_ended');
+    assert.equal(streamEndedKa.title, 'კამერის კავშირი შეწყდა');
+    assert.equal(streamEndedEn.title, 'Camera Connection Ended');
   });
 
-  it('8. Registers /magnifier as private noindex workspace route and searchable command route', () => {
+  it('9. Registers /magnifier as private noindex workspace route and searchable command route', () => {
     const seo = resolveRouteSeoMetadata({ pathname: '/magnifier', language: 'ka' });
     assert.equal(seo.indexable, false);
     assert.equal(seo.robots, 'noindex, nofollow');
@@ -111,5 +134,60 @@ describe('PROTON Smart Magnifier Utilities & Routing', () => {
 
     const matchesEn = matchCommandRoute('magnifier');
     assert.ok(matchesEn.some((r) => r.view === 'magnifier'));
+  });
+
+  it('10. Separates camera lifecycle from language state and enforces standardized terminology', () => {
+    const viewSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/SmartMagnifierView.tsx'),
+      'utf8'
+    );
+    const appSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/App.tsx'),
+      'utf8'
+    );
+
+    // Camera lifecycle independence from language prop
+    assert.equal(viewSource.includes('const languageRef = useRef'), true);
+    assert.equal(viewSource.includes('}, [stopCameraStream]);'), true);
+    assert.equal(viewSource.includes('[isKa, language, stopCameraStream]'), false);
+    assert.equal(
+      viewSource.includes('setCameraError((prev) => (prev ? getCameraErrorByCode(prev.code, language) : null));'),
+      true
+    );
+
+    // Standardized terminology and UI cleanup invariants
+    for (const requiredTerm of [
+      'სმარტ ლუპა',
+      'გადიდება',
+      'შემცირება',
+      'კადრის გაყინვა',
+      'კამერაზე დაბრუნება',
+      'საწყისი გადიდება',
+      'პირდაპირი ხედი',
+      'კამერის გამოსახულება',
+      'Smart Magnifier',
+      'Zoom In',
+      'Zoom Out',
+      'Freeze Frame',
+      'Resume Camera',
+      'Reset Zoom',
+      'Live Camera',
+      'Camera Preview',
+    ]) {
+      assert.equal(viewSource.includes(requiredTerm), true, `Missing required term: ${requiredTerm}`);
+    }
+
+    for (const forbiddenString of [
+      'კამერის განახლება',
+      'ზუმის გაზრდა',
+      'ზუმის შემცირება',
+      'გამოიყენეთ ზუმი',
+      '1x-ზე დაბრუნება',
+      'frozenDimensions',
+    ]) {
+      assert.equal(viewSource.includes(forbiddenString), false, `Forbidden inconsistent string present: ${forbiddenString}`);
+    }
+
+    assert.equal(appSource.includes("'SMART MAGNIFIER'"), false);
   });
 });

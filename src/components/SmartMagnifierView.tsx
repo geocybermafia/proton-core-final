@@ -18,8 +18,10 @@ import {
   buildCameraConstraintAttempts,
   clampPanOffset,
   classifyCameraError,
+  computeFrozenScale,
   computePinchZoom,
   computeZoomDistribution,
+  getCameraErrorByCode,
   getHardwareZoomRange,
   getTouchDistance,
   stepZoom,
@@ -36,6 +38,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   language = 'ka',
 }) => {
   const isKa = language === 'ka';
+  const languageRef = useRef<'en' | 'ka'>(language);
+  languageRef.current = language;
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const frozenCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -69,7 +73,6 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
   const [isFrozen, setIsFrozen] = useState<boolean>(false);
   const [frozenBaseHwZoom, setFrozenBaseHwZoom] = useState<number>(1);
-  const [frozenDimensions, setFrozenDimensions] = useState<{ width: number; height: number } | null>(null);
   const [panOffset, setPanOffset] = useState<Point2D>({ x: 0, y: 0 });
 
   const zoomRef = useRef<number>(zoom);
@@ -149,13 +152,13 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
     if (typeof window !== 'undefined' && !window.isSecureContext) {
       setCameraStatus('error');
-      setCameraError(classifyCameraError(null, language, false));
+      setCameraError(classifyCameraError(null, languageRef.current, false));
       return;
     }
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setCameraStatus('error');
-      setCameraError(classifyCameraError({ name: 'UnsupportedMediaDevices' }, language, true));
+      setCameraError(classifyCameraError({ name: 'UnsupportedMediaDevices' }, languageRef.current, true));
       return;
     }
 
@@ -190,7 +193,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
     if (!acquiredStream) {
       setCameraStatus('error');
-      setCameraError(classifyCameraError(lastError, language, true));
+      setCameraError(classifyCameraError(lastError, languageRef.current, true));
       return;
     }
 
@@ -205,13 +208,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         setIsFrozen((currentlyFrozen) => {
           if (!currentlyFrozen) {
             setCameraStatus('error');
-            setCameraError({
-              code: 'in_use',
-              title: isKa ? 'კამერის კავშირი შეწყდა' : 'Camera Connection Ended',
-              message: isKa
-                ? 'კამერა დროებით გაითიშა. გასაგრძელებლად დააჭირეთ ხელახლა ჩართვას.'
-                : 'The camera feed was interrupted. Tap Retry to resume.',
-            });
+            setCameraError(getCameraErrorByCode('stream_ended', languageRef.current));
           }
           return currentlyFrozen;
         });
@@ -245,7 +242,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     if (isMountedRef.current) {
       setCameraStatus('ready');
     }
-  }, [isKa, language, stopCameraStream]);
+  }, [stopCameraStream]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -270,33 +267,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     }
   }, [applyHardwareZoom, cameraStatus, isFrozen, zoomDist.hardwareZoom]);
 
-  // Keep error messages synchronized if language toggles
+  // Keep error messages synchronized if language toggles without restarting the camera
   useEffect(() => {
-    if (cameraStatus === 'error' && cameraError) {
-      setCameraError((prev) =>
-        prev
-          ? {
-              ...prev,
-              ...classifyCameraError(
-                prev.code === 'permission_denied'
-                  ? { name: 'NotAllowedError' }
-                  : prev.code === 'not_found'
-                    ? { name: 'NotFoundError' }
-                    : prev.code === 'in_use'
-                      ? { name: 'NotReadableError' }
-                      : prev.code === 'overconstrained'
-                        ? { name: 'OverconstrainedError' }
-                        : prev.code === 'unsupported'
-                          ? { name: 'UnsupportedMediaDevices' }
-                          : null,
-                language,
-                prev.code !== 'insecure_context'
-              ),
-            }
-          : null
-      );
-    }
-  }, [language, cameraStatus]);
+    setCameraError((prev) => (prev ? getCameraErrorByCode(prev.code, language) : null));
+  }, [language]);
 
   const effectiveLiveScale = useMemo(() => {
     if (hwZoomRange && appliedHwZoom && appliedHwZoom > 0) {
@@ -305,12 +279,15 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     return zoomDist.digitalScale;
   }, [appliedHwZoom, hwZoomRange, zoom, zoomDist.digitalScale]);
 
-  const effectiveFrozenScale = useMemo(() => {
-    const base = frozenBaseHwZoom > 0 ? frozenBaseHwZoom : 1;
-    return Math.max(0.4, Math.round((zoom / base) * 1000) / 1000);
-  }, [frozenBaseHwZoom, zoom]);
+  const effectiveFrozenScale = useMemo(
+    () => computeFrozenScale(zoom, frozenBaseHwZoom),
+    [frozenBaseHwZoom, zoom]
+  );
 
   const activeScale = isFrozen ? effectiveFrozenScale : effectiveLiveScale;
+  const activeMinZoom = isFrozen
+    ? Math.max(MAGNIFIER_MIN_ZOOM, frozenBaseHwZoom)
+    : MAGNIFIER_MIN_ZOOM;
 
   // Keep pan offset within bounds whenever zoom or mode changes
   useEffect(() => {
@@ -349,7 +326,6 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
       // Record the magnification already baked into the frozen video frame
       const bakedZoom = hwZoomRange && appliedHwZoom ? appliedHwZoom : 1;
-      setFrozenDimensions({ width: canvas.width, height: canvas.height });
       setFrozenBaseHwZoom(bakedZoom);
       setPanOffset({ x: 0, y: 0 });
       setIsFrozen(true);
@@ -376,17 +352,17 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   }, [appliedHwZoom, cameraStatus, hwZoomRange, isFrozen, startCamera]);
 
   const handleZoomIn = useCallback(() => {
-    setZoom((prev) => stepZoom(prev, MAGNIFIER_ZOOM_STEP));
-  }, []);
+    setZoom((prev) => stepZoom(prev, MAGNIFIER_ZOOM_STEP, activeMinZoom));
+  }, [activeMinZoom]);
 
   const handleZoomOut = useCallback(() => {
-    setZoom((prev) => stepZoom(prev, -MAGNIFIER_ZOOM_STEP));
-  }, []);
+    setZoom((prev) => stepZoom(prev, -MAGNIFIER_ZOOM_STEP, activeMinZoom));
+  }, [activeMinZoom]);
 
   const handleResetZoom = useCallback(() => {
-    setZoom(MAGNIFIER_MIN_ZOOM);
+    setZoom(activeMinZoom);
     setPanOffset({ x: 0, y: 0 });
-  }, []);
+  }, [activeMinZoom]);
 
   // Touch handlers: two-finger pinch-to-zoom + 1-finger pan when frozen & zoomed
   const handleTouchStart = useCallback(
@@ -419,7 +395,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         const nextZoom = computePinchZoom(
           pinchStateRef.current.startZoom,
           pinchStateRef.current.startDistance,
-          dist
+          dist,
+          activeMinZoom
         );
         setZoom(nextZoom);
         return;
@@ -441,7 +418,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         setPanOffset(clamped);
       }
     },
-    [effectiveFrozenScale, isFrozen]
+    [activeMinZoom, effectiveFrozenScale, isFrozen]
   );
 
   const handleTouchEndOrCancel = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
@@ -496,6 +473,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
   const zoomDisplay = `${zoom.toFixed(1)}×`;
   const controlsDisabled = cameraStatus !== 'ready' && !isFrozen;
+  const canZoomOut = isFrozen ? effectiveFrozenScale > 1 : zoom > MAGNIFIER_MIN_ZOOM;
+  const canResetZoom = isFrozen
+    ? effectiveFrozenScale > 1 || panOffset.x !== 0 || panOffset.y !== 0
+    : zoom > MAGNIFIER_MIN_ZOOM || panOffset.x !== 0 || panOffset.y !== 0;
 
   return (
     <section
@@ -511,7 +492,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
           </h1>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0 text-xs font-mono">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0 text-xs font-mono">
           {cameraStatus === 'ready' || isFrozen ? (
             <div className="flex items-center gap-2">
               <span
@@ -523,20 +504,20 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               <span className={isFrozen ? 'text-amber-300 font-semibold' : 'text-proton-muted'}>
                 {isFrozen
                   ? (isKa ? 'გაყინულია' : 'Frozen')
-                  : (isKa ? 'პირდაპირი კამერა' : 'Live Camera')}
+                  : (isKa ? 'პირდაპირი ხედი' : 'Live Camera')}
               </span>
             </div>
           ) : null}
 
-          {(zoom > MAGNIFIER_MIN_ZOOM || panOffset.x !== 0 || panOffset.y !== 0) && (
+          {canResetZoom && (
             <button
               type="button"
               onClick={handleResetZoom}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-xl bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-text hover:border-proton-accent/40 transition-colors cursor-pointer"
-              aria-label={isKa ? '1x-ზე დაბრუნება' : 'Reset zoom to 1x'}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[44px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/40 text-xs font-sans font-semibold transition-colors cursor-pointer"
+              aria-label={isKa ? 'საწყისი გადიდება' : 'Reset Zoom'}
             >
-              <RotateCcw size={13} />
-              <span>1×</span>
+              <RotateCcw size={13} className="shrink-0" />
+              <span className="whitespace-nowrap">{isKa ? 'საწყისი გადიდება' : 'Reset Zoom'}</span>
             </button>
           )}
         </div>
@@ -545,6 +526,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       {/* Main Camera Preview Stage */}
       <div
         ref={stageRef}
+        aria-label={isKa ? 'კამერის გამოსახულება' : 'Camera Preview'}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEndOrCancel}
@@ -561,6 +543,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         {/* Live Camera Video */}
         <video
           ref={videoRef}
+          aria-label={isKa ? 'კამერის გამოსახულება' : 'Camera Preview'}
           playsInline
           muted
           autoPlay
@@ -577,7 +560,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         {/* Frozen High-Resolution Frame Canvas */}
         <canvas
           ref={frozenCanvasRef}
-          aria-label={isKa ? 'გაყინული კადრი' : 'Frozen camera frame'}
+          aria-label={isKa ? 'კადრის გაყინვა' : 'Freeze Frame'}
           className={cn(
             'w-full h-full object-cover origin-center pointer-events-none',
             isFrozen ? 'block' : 'hidden'
@@ -610,12 +593,11 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             <div className="px-3.5 py-1.5 rounded-xl bg-black/75 border border-amber-400/40 text-amber-200 text-xs font-medium backdrop-blur-sm text-center">
               {effectiveFrozenScale > 1
                 ? (isKa
-                    ? 'კადრი გაყინულია · გადაადგილეთ თითით ან გამოიყენეთ ზუმი'
+                    ? 'კადრი გაყინულია · გადაადგილეთ თითით ან შეცვალეთ გადიდება'
                     : 'Frame frozen · Drag to pan or adjust zoom')
                 : (isKa
-                    ? 'კადრი გაყინულია · შეგიძლიათ გაადიდოთ (+ / ორი თითით)'
-                    : 'Frame frozen · Zoom in with + or pinch')}
-              {frozenDimensions ? ` · ${frozenDimensions.width}×${frozenDimensions.height}` : ''}
+                    ? 'კადრი გაყინულია · გასადიდებლად დააჭირეთ + ან გამოიყენეთ ორი თითი'
+                    : 'Frame frozen · Tap + or pinch to zoom in')}
             </div>
           </div>
         )}
@@ -671,23 +653,39 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
           <button
             type="button"
             onClick={handleZoomOut}
-            disabled={controlsDisabled || zoom <= MAGNIFIER_MIN_ZOOM}
-            aria-label={isKa ? 'ზუმის შემცირება' : 'Zoom out'}
+            disabled={controlsDisabled || !canZoomOut}
+            aria-label={isKa ? 'შემცირება' : 'Zoom Out'}
+            title={isKa ? 'შემცირება' : 'Zoom Out'}
             className="w-14 h-14 min-w-[56px] min-h-[56px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 hover:text-proton-accent disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
           >
             <ZoomOut size={22} />
           </button>
 
-          {/* Zoom Level Indicator / Quick 1x Reset */}
+          {/* Zoom Level Indicator & Visible Reset Zoom Control */}
           <button
             type="button"
             onClick={handleResetZoom}
-            disabled={controlsDisabled || zoom === MAGNIFIER_MIN_ZOOM}
-            title={isKa ? '1×-ზე დაბრუნება' : 'Tap to reset to 1×'}
-            aria-label={isKa ? `მიმდინარე გადიდება ${zoomDisplay}` : `Current magnification ${zoomDisplay}`}
-            className="min-w-[72px] h-14 min-h-[56px] px-3 rounded-xl bg-proton-bg border border-proton-border text-proton-text font-mono tabular-nums text-base font-bold flex items-center justify-center transition-colors disabled:opacity-80 cursor-pointer shrink-0"
+            disabled={controlsDisabled || !canResetZoom}
+            aria-label={isKa ? 'საწყისი გადიდება' : 'Reset Zoom'}
+            className={cn(
+              'min-w-[78px] sm:min-w-[92px] h-14 min-h-[56px] px-2.5 rounded-xl bg-proton-bg border text-proton-text flex flex-col items-center justify-center gap-0.5 transition-colors disabled:opacity-80 disabled:cursor-default cursor-pointer shrink-0',
+              canResetZoom
+                ? 'border-proton-accent/45 hover:border-proton-accent'
+                : 'border-proton-border'
+            )}
           >
-            {zoomDisplay}
+            <span className="font-mono tabular-nums text-sm font-bold leading-none">
+              {zoomDisplay}
+            </span>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 text-[10px] font-medium leading-none',
+                canResetZoom ? 'text-proton-accent' : 'text-proton-muted'
+              )}
+            >
+              {canResetZoom && <RotateCcw size={10} className="shrink-0" />}
+              <span>{canResetZoom ? (isKa ? 'საწყისი' : 'Reset') : (isKa ? 'გადიდება' : 'Zoom')}</span>
+            </span>
           </button>
 
           {/* Zoom In */}
@@ -695,7 +693,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             type="button"
             onClick={handleZoomIn}
             disabled={controlsDisabled || zoom >= MAGNIFIER_MAX_ZOOM}
-            aria-label={isKa ? 'ზუმის გაზრდა' : 'Zoom in'}
+            aria-label={isKa ? 'გადიდება' : 'Zoom In'}
+            title={isKa ? 'გადიდება' : 'Zoom In'}
             className="w-14 h-14 min-w-[56px] min-h-[56px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 hover:text-proton-accent disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
           >
             <ZoomIn size={22} />
@@ -717,12 +716,12 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             {isFrozen ? (
               <>
                 <Play size={20} className="shrink-0 fill-current" />
-                <span className="truncate">{isKa ? 'კამერის განახლება' : 'Resume Camera'}</span>
+                <span className="truncate">{isKa ? 'კამერაზე დაბრუნება' : 'Resume Camera'}</span>
               </>
             ) : (
               <>
                 <Pause size={20} className="shrink-0 fill-current" />
-                <span className="truncate">{isKa ? 'გაყინვა' : 'Freeze Frame'}</span>
+                <span className="truncate">{isKa ? 'კადრის გაყინვა' : 'Freeze Frame'}</span>
               </>
             )}
           </button>

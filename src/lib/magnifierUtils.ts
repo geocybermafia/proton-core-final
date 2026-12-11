@@ -30,6 +30,7 @@ export type CameraErrorCode =
   | 'not_found'
   | 'in_use'
   | 'overconstrained'
+  | 'stream_ended'
   | 'unknown';
 
 export interface CameraErrorInfo {
@@ -122,6 +123,20 @@ export function computeZoomDistribution(
   };
 }
 
+/**
+ * Computes digital scale applied to the frozen canvas.
+ * Never shrinks below 1.0x (the initial fitted size of the captured frame),
+ * even when hardware zoom was baked into the video before freezing.
+ */
+export function computeFrozenScale(
+  desiredZoom: number,
+  frozenBaseHwZoom: number
+): number {
+  const safeDesired = clampZoom(desiredZoom);
+  const base = Number.isFinite(frozenBaseHwZoom) && frozenBaseHwZoom > 0 ? frozenBaseHwZoom : 1;
+  return Math.max(1, Math.round((safeDesired / base) * 1000) / 1000);
+}
+
 export function getTouchDistance(
   t1: { clientX: number; clientY: number },
   t2: { clientX: number; clientY: number }
@@ -189,21 +204,87 @@ export function buildCameraConstraintAttempts(): MediaStreamConstraints[] {
   ];
 }
 
+export function getCameraErrorByCode(
+  code: CameraErrorCode,
+  language: 'en' | 'ka' = 'ka'
+): CameraErrorInfo {
+  const isKa = language === 'ka';
+
+  switch (code) {
+    case 'insecure_context':
+      return {
+        code: 'insecure_context',
+        title: isKa ? 'უსაფრთხო კავშირი (HTTPS) საჭიროა' : 'Secure Connection (HTTPS) Required',
+        message: isKa
+          ? 'მობილური ბრაუზერი კამერას მხოლოდ დაცულ გვერდზე (HTTPS) რთავს.'
+          : 'Mobile browsers only allow camera access over a secure HTTPS connection.',
+      };
+    case 'permission_denied':
+      return {
+        code: 'permission_denied',
+        title: isKa ? 'კამერაზე წვდომა აკრძალულია' : 'Camera Permission Denied',
+        message: isKa
+          ? 'გახსენით ბრაუზერის პარამეტრები (მისამართის ველში ბოქლომის აიკონი), დართეთ კამერის ნება და დააჭირეთ კამერის ხელახლა ჩართვას.'
+          : 'Allow camera permission in your browser settings (lock icon in the address bar) and tap Retry Camera.',
+      };
+    case 'not_found':
+      return {
+        code: 'not_found',
+        title: isKa ? 'კამერა ვერ მოიძებნა' : 'No Camera Found',
+        message: isKa
+          ? 'ამ მოწყობილობაზე გამოსაყენებელი კამერა ვერ აღმოჩნდა.'
+          : 'No usable camera device was detected on this device.',
+      };
+    case 'in_use':
+      return {
+        code: 'in_use',
+        title: isKa ? 'კამერა დაკავებულია' : 'Camera Is Busy',
+        message: isKa
+          ? 'კამერას სხვა აპლიკაცია იყენებს. დახურეთ სხვა აპები და სცადეთ ხელახლა.'
+          : 'Another application is currently using the camera. Close it and try again.',
+      };
+    case 'overconstrained':
+      return {
+        code: 'overconstrained',
+        title: isKa ? 'კამერის პარამეტრი მიუწვდომელია' : 'Unsupported Camera Mode',
+        message: isKa
+          ? 'მოწყობილობის კამერამ ვერ მიიღო მოთხოვნილი რეჟიმი. სცადეთ ხელახლა ჩართვა.'
+          : 'Your device camera could not satisfy the requested settings. Please retry.',
+      };
+    case 'unsupported':
+      return {
+        code: 'unsupported',
+        title: isKa ? 'ბრაუზერს კამერის მხარდაჭერა არ აქვს' : 'Camera API Unsupported',
+        message: isKa
+          ? 'გამოიყენეთ თანამედროვე Android Chrome ან Safari ბრაუზერი.'
+          : 'Please open this page in a modern Android Chrome or Safari browser.',
+      };
+    case 'stream_ended':
+      return {
+        code: 'stream_ended',
+        title: isKa ? 'კამერის კავშირი შეწყდა' : 'Camera Connection Ended',
+        message: isKa
+          ? 'კამერა დროებით გაითიშა. გასაგრძელებლად დააჭირეთ კამერის ხელახლა ჩართვას.'
+          : 'The camera feed was interrupted. Tap Retry Camera to continue.',
+      };
+    default:
+      return {
+        code: 'unknown',
+        title: isKa ? 'კამერის ჩართვა ვერ მოხერხდა' : 'Unable to Start Camera',
+        message: isKa
+          ? 'შეამოწმეთ კამერის ნებართვები და სცადეთ ხელახლა.'
+          : 'Please check your camera permissions and try again.',
+      };
+  }
+}
+
 export function classifyCameraError(
   err: unknown,
   language: 'en' | 'ka' = 'ka',
   isSecureContext: boolean = true
 ): CameraErrorInfo {
-  const isKa = language === 'ka';
-
   if (!isSecureContext) {
-    return {
-      code: 'insecure_context',
-      title: isKa ? 'უსაფრთხო კავშირი (HTTPS) საჭიროა' : 'Secure Connection (HTTPS) Required',
-      message: isKa
-        ? 'მობილური ბრაუზერი კამერას მხოლოდ HTTPS-ზე ან localhost-ზე რთავს.'
-        : 'Mobile browsers only allow camera access over HTTPS or localhost.',
-    };
+    return getCameraErrorByCode('insecure_context', language);
   }
 
   const errObj = err as { name?: string; message?: string } | null;
@@ -211,60 +292,28 @@ export function classifyCameraError(
   const msg = (errObj?.message || '').toLowerCase();
 
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || msg.includes('permission') || msg.includes('denied')) {
-    return {
-      code: 'permission_denied',
-      title: isKa ? 'კამერაზე წვდომა აკრძალულია' : 'Camera Permission Denied',
-      message: isKa
-        ? 'გახსენით ბრაუზერის პარამეტრები (მისამართის ველში ბოქლომის აიკონი), დართეთ კამერის ნება და დააჭირეთ ხელახლა ცდას.'
-        : 'Allow camera permission in your browser settings (lock icon in the address bar) and tap Retry.',
-    };
+    return getCameraErrorByCode('permission_denied', language);
   }
 
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || msg.includes('not found') || msg.includes('no camera')) {
-    return {
-      code: 'not_found',
-      title: isKa ? 'კამერა ვერ მოიძებნა' : 'No Camera Found',
-      message: isKa
-        ? 'ამ მოწყობილობაზე გამოსაყენებელი კამერა ვერ აღმოჩნდა.'
-        : 'No usable camera device was detected on this device.',
-    };
+    return getCameraErrorByCode('not_found', language);
   }
 
   if (name === 'NotReadableError' || name === 'TrackStartError' || msg.includes('in use') || msg.includes('could not start')) {
-    return {
-      code: 'in_use',
-      title: isKa ? 'კამერა დაკავებულია' : 'Camera Is Busy',
-      message: isKa
-        ? 'კამერას სხვა აპლიკაცია იყენებს. დახურეთ სხვა აპები და სცადეთ ხელახლა.'
-        : 'Another application is currently using the camera. Close it and try again.',
-    };
+    return getCameraErrorByCode('in_use', language);
   }
 
   if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
-    return {
-      code: 'overconstrained',
-      title: isKa ? 'კამერის პარამეტრი მიუწვდომელია' : 'Unsupported Camera Mode',
-      message: isKa
-        ? 'მოწყობილობის კამერამ ვერ მიიღო მოთხოვნილი რეჟიმი. სცადეთ ხელახლა ჩართვა.'
-        : 'Your device camera could not satisfy the requested settings. Please retry.',
-    };
+    return getCameraErrorByCode('overconstrained', language);
   }
 
   if (name === 'UnsupportedMediaDevices' || msg.includes('mediadevices') || msg.includes('getusermedia')) {
-    return {
-      code: 'unsupported',
-      title: isKa ? 'ბრაუზერს კამერის მხარდაჭერა არ აქვს' : 'Camera API Unsupported',
-      message: isKa
-        ? 'გამოიყენეთ თანამედროვე Android Chrome ან Safari ბრაუზერი.'
-        : 'Please open this page in a modern Android Chrome or Safari browser.',
-    };
+    return getCameraErrorByCode('unsupported', language);
   }
 
-  return {
-    code: 'unknown',
-    title: isKa ? 'კამერის ჩართვა ვერ მოხერხდა' : 'Unable to Start Camera',
-    message: isKa
-      ? 'შეამოწმეთ კამერის ნებართვები და სცადეთ ხელახლა.'
-      : 'Please check your camera permissions and try again.',
-  };
+  if (name === 'StreamEndedError') {
+    return getCameraErrorByCode('stream_ended', language);
+  }
+
+  return getCameraErrorByCode('unknown', language);
 }

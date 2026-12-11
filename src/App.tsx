@@ -4256,7 +4256,7 @@ export default function App() {
                                         : activeView === 'copywriting'
                                           ? (language === 'ka' ? 'კოპირაიტინგი' : 'COPYWRITING')
                                           : activeView === 'magnifier'
-                                            ? (language === 'ka' ? 'სმარტ ლუპა' : 'SMART MAGNIFIER')
+                                            ? (language === 'ka' ? 'სმარტ ლუპა' : 'Smart Magnifier')
                                             : String(activeView).toUpperCase()}
                   </span>
                 </div>
