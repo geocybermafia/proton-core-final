@@ -577,7 +577,8 @@ export const translations = {
       readingArea: "Reading Area",
       readingAreaPreview: "Focused Reading Area",
       sharpLiveNotice: "Full sharpening applies when frame is frozen",
-      blurCaution: "Visual aid only — out-of-focus blur cannot be restored"
+      blurCaution: "Visual aid only — out-of-focus blur cannot be restored",
+      closeAdjustments: "Close adjustments"
     }
   },
   ka: {
@@ -1158,7 +1159,8 @@ export const translations = {
       readingArea: "წაკითხვის ზონა",
       readingAreaPreview: "გადიდებული წაკითხვის ზონა",
       sharpLiveNotice: "სრული სიმკვეთრე გაყინულ კადრზე მოქმედებს",
-      blurCaution: "მხოლოდ ვიზუალური დამხმარეა — ბუნდოვან ფოკუსს ვერ აღადგენს"
+      blurCaution: "მხოლოდ ვიზუალური დამხმარეა — ბუნდოვან ფოკუსს ვერ აღადგენს",
+      closeAdjustments: "პარამეტრების დახურვა"
     }
   }
 };

@@ -1859,6 +1859,10 @@ export default function App() {
     
     setActiveView(view);
 
+    if (view === 'magnifier') {
+      setIsMobileControlOpen(false);
+    }
+
     if (viewportWidth < 768) {
       setIsSidebarOpen(false);
     } else if (sidebarDisplayMode === 'hover') {
@@ -4108,7 +4112,7 @@ export default function App() {
         language={language}
         setIsMobileControlOpen={setIsMobileControlOpen}
         handleViewChange={handleViewChange}
-        isSuppressedByOverlay={((activeView as string) === 'market-hub' || (activeView as string) === 'market') && isMarketOverlayOpen}
+        isSuppressedByOverlay={activeView === 'magnifier' || (((activeView as string) === 'market-hub' || (activeView as string) === 'market') && isMarketOverlayOpen)}
       />
 
       <main className="flex-1 min-w-0 min-h-0 h-full flex flex-col relative bg-proton-bg w-full overflow-hidden">
@@ -4428,9 +4432,11 @@ export default function App() {
           <div 
             className={cn(
               "w-full flex-1 min-h-0 flex flex-col",
-              (activeView === 'personas' || activeView === 'clips' || activeView === 'magnifier')
-                ? "h-full w-full flex-1 flex flex-col min-h-0 overflow-hidden max-w-none p-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0" 
-                : "max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-10 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-12"
+              activeView === 'magnifier'
+                ? "h-full w-full flex-1 flex flex-col min-h-0 overflow-hidden max-w-none p-0 pb-[env(safe-area-inset-bottom,0px)] md:pb-0"
+                : (activeView === 'personas' || activeView === 'clips')
+                  ? "h-full w-full flex-1 flex flex-col min-h-0 overflow-hidden max-w-none p-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0" 
+                  : "max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-10 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-12"
             )}
           >
             <AnimatePresence mode="wait">

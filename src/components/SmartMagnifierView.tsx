@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Camera,
   CameraOff,
   Contrast,
   Crop,
@@ -677,140 +676,114 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       aria-label={t.title}
       className="flex flex-col h-full w-full min-h-0 bg-proton-bg text-proton-text overflow-hidden select-none"
     >
-      {/* Compact Header Strip */}
-      <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 sm:px-6 bg-proton-card border-b border-proton-border">
-        <div className="flex items-center gap-2 min-w-0">
-          <Camera size={17} className="text-proton-accent shrink-0" />
-          <h1 className="text-sm sm:text-base font-bold tracking-tight text-proton-text truncate">
-            {t.title}
-          </h1>
-        </div>
+      <h1 className="sr-only">{t.title}</h1>
 
-        <div className="flex items-center gap-2 shrink-0 text-xs font-mono">
-          {cameraStatus === 'ready' || isFrozen ? (
-            <div className="flex items-center gap-1.5">
-              <span
-                className={cn(
-                  'w-2 h-2 rounded-full',
-                  isFrozen ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
-                )}
-              />
-              <span className={isFrozen ? 'text-amber-300 font-semibold' : 'text-proton-muted'}>
-                {isFrozen ? t.frozen : t.liveCamera}
-              </span>
-            </div>
-          ) : null}
-
-          {canResetZoom && (
-            <button
-              type="button"
-              onClick={handleResetZoom}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[44px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/40 text-xs font-sans font-semibold transition-colors cursor-pointer"
-              aria-label={t.resetZoom}
-              title={t.resetZoom}
-            >
-              <RotateCcw size={13} className="shrink-0" />
-              <span className="whitespace-nowrap">{t.resetZoom}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Main Camera Preview Stage */}
-      <div
-        ref={stageRef}
-        aria-label={t.cameraPreview}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEndOrCancel}
-        onTouchCancel={handleTouchEndOrCancel}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUpOrCancel}
-        onPointerCancel={handlePointerUpOrCancel}
-        className={cn(
-          'relative flex-1 min-h-0 w-full bg-black overflow-hidden touch-none flex items-center justify-center',
-          isFrozen && effectiveFrozenScale > 1 ? 'cursor-grab active:cursor-grabbing' : ''
-        )}
-      >
-        {/* Live Camera Video */}
-        <video
-          ref={videoRef}
+      {/* Main Camera Preview Stage + Floating Bottom Sheet Wrapper */}
+      <div className="relative flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+        <div
+          ref={stageRef}
           aria-label={t.cameraPreview}
-          playsInline
-          muted
-          autoPlay
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEndOrCancel}
+          onTouchCancel={handleTouchEndOrCancel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUpOrCancel}
+          onPointerCancel={handlePointerUpOrCancel}
           className={cn(
-            'w-full h-full object-cover transition-transform duration-100 ease-out origin-center pointer-events-none',
-            isFrozen ? 'hidden' : 'block',
-            cameraStatus !== 'ready' ? 'opacity-0' : 'opacity-100'
+            'relative flex-1 min-h-0 w-full bg-black overflow-hidden touch-none flex items-center justify-center',
+            isFrozen && effectiveFrozenScale > 1 ? 'cursor-grab active:cursor-grabbing' : ''
           )}
-          style={{
-            transform: !isFrozen ? `scale(${effectiveLiveScale})` : undefined,
-            filter: !isFrozen ? liveVideoCssFilter : undefined,
-          }}
-        />
+        >
+          {/* Live Camera Video */}
+          <video
+            ref={videoRef}
+            aria-label={t.cameraPreview}
+            playsInline
+            muted
+            autoPlay
+            className={cn(
+              'w-full h-full object-cover transition-transform duration-100 ease-out origin-center pointer-events-none',
+              isFrozen ? 'hidden' : 'block',
+              cameraStatus !== 'ready' ? 'opacity-0' : 'opacity-100'
+            )}
+            style={{
+              transform: !isFrozen ? `scale(${effectiveLiveScale})` : undefined,
+              filter: !isFrozen ? liveVideoCssFilter : undefined,
+            }}
+          />
 
-        {/* Frozen High-Resolution Frame Canvas */}
-        <canvas
-          ref={frozenCanvasRef}
-          aria-label={t.freezeFrame}
-          className={cn(
-            'w-full h-full object-cover origin-center pointer-events-none',
-            isFrozen ? 'block' : 'hidden'
-          )}
-          style={{
-            transform: isFrozen
-              ? `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${effectiveFrozenScale})`
-              : undefined,
-          }}
-        />
+          {/* Frozen High-Resolution Frame Canvas */}
+          <canvas
+            ref={frozenCanvasRef}
+            aria-label={t.freezeFrame}
+            className={cn(
+              'w-full h-full object-cover origin-center pointer-events-none',
+              isFrozen ? 'block' : 'hidden'
+            )}
+            style={{
+              transform: isFrozen
+                ? `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${effectiveFrozenScale})`
+                : undefined,
+            }}
+          />
 
-        {/* Subtle Aiming Guide or Focused Reading Area Mask */}
-        {(cameraStatus === 'ready' || isFrozen) && readingAreaActive ? (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
-          >
-            <div className="w-[76%] max-w-[300px] h-[96px] sm:h-[112px] relative rounded-xl border-2 border-proton-accent shadow-[0_0_0_9999px_rgba(0,0,0,0.58)]">
-              <span className="absolute -top-0.5 -left-0.5 w-4 h-4 border-t-2 border-l-2 border-white rounded-tl-md" />
-              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 border-t-2 border-r-2 border-white rounded-tr-md" />
-              <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 border-b-2 border-l-2 border-white rounded-bl-md" />
-              <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 border-b-2 border-r-2 border-white rounded-br-md" />
-            </div>
-          </div>
-        ) : (
-          cameraStatus === 'ready' && !isFrozen && (
+          {/* Subtle Aiming Guide or Focused Reading Area Mask */}
+          {(cameraStatus === 'ready' || isFrozen) && readingAreaActive ? (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center justify-center p-8"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
             >
-              <div className="w-full max-w-[260px] aspect-[16/10] relative">
-                <span className="absolute top-0 left-0 w-5 h-5 border-t-2 border-l-2 border-white/55 rounded-tl-md" />
-                <span className="absolute top-0 right-0 w-5 h-5 border-t-2 border-r-2 border-white/55 rounded-tr-md" />
-                <span className="absolute bottom-0 left-0 w-5 h-5 border-b-2 border-l-2 border-white/55 rounded-bl-md" />
-                <span className="absolute bottom-0 right-0 w-5 h-5 border-b-2 border-r-2 border-white/55 rounded-br-md" />
+              <div className="w-[76%] max-w-[320px] h-[92px] sm:h-[112px] relative rounded-xl border-2 border-proton-accent shadow-[0_0_0_9999px_rgba(0,0,0,0.58)]">
+                <span className="absolute -top-0.5 -left-0.5 w-4 h-4 border-t-2 border-l-2 border-white rounded-tl-md" />
+                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 border-t-2 border-r-2 border-white rounded-tr-md" />
+                <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 border-b-2 border-l-2 border-white rounded-bl-md" />
+                <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 border-b-2 border-r-2 border-white rounded-br-md" />
               </div>
             </div>
-          )
-        )}
+          ) : (
+            cameraStatus === 'ready' && !isFrozen && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center p-8"
+              >
+                <div className="w-full max-w-[260px] aspect-[16/10] relative">
+                  <span className="absolute top-0 left-0 w-5 h-5 border-t-2 border-l-2 border-white/55 rounded-tl-md" />
+                  <span className="absolute top-0 right-0 w-5 h-5 border-t-2 border-r-2 border-white/55 rounded-tr-md" />
+                  <span className="absolute bottom-0 left-0 w-5 h-5 border-b-2 border-l-2 border-white/55 rounded-bl-md" />
+                  <span className="absolute bottom-0 right-0 w-5 h-5 border-b-2 border-r-2 border-white/55 rounded-br-md" />
+                </div>
+              </div>
+            )
+          )}
 
-        {/* Top Floating Bar: Frozen Guidance, Before/After Toggle & Reading Area Zoom Crop */}
-        {(isFrozen || (readabilityMode === 'sharp_text' && cameraStatus === 'ready')) && (
-          <div className="pointer-events-none absolute top-2.5 inset-x-3 flex flex-col items-center gap-2 z-10">
-            {isFrozen ? (
-              <div className="flex flex-wrap items-center justify-center gap-2 max-w-full">
-                <div className="px-3 py-1 rounded-xl bg-black/75 border border-amber-400/40 text-amber-200 text-[11px] sm:text-xs font-medium backdrop-blur-sm text-center">
-                  {showOriginalFrozen
-                    ? t.compareViewingOriginal
-                    : effectiveFrozenScale > 1
-                      ? t.frozenBannerPan
-                      : t.frozenBannerZoom}
+          {/* Top Stage Overlay: Live/Frozen Status, Compact Original/Enhanced Switch & Contextual Hint */}
+          {(cameraStatus === 'ready' || isFrozen) && (
+            <div className="pointer-events-none absolute top-2.5 inset-x-3 z-10 flex flex-col items-center gap-1.5">
+              <div className="w-full max-w-4xl mx-auto flex items-center justify-between gap-2">
+                {/* Stream / Frozen State Pill (dark scrim for reliable contrast across all themes) */}
+                <div
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] sm:text-xs font-mono backdrop-blur-md shadow-sm',
+                    isFrozen
+                      ? 'bg-amber-950/90 border-amber-400/50 text-amber-100 font-semibold'
+                      : 'bg-slate-950/80 border-white/15 text-slate-100 font-medium'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'w-2 h-2 rounded-full shrink-0',
+                      isFrozen ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+                    )}
+                  />
+                  <span>{isFrozen ? t.frozen : t.liveCamera}</span>
                 </div>
 
-                {enhancementsActive && (
+                {/* Compact Before/After Control in Frozen Enhanced Mode */}
+                {isFrozen && enhancementsActive && (
                   <div
-                    className="pointer-events-auto inline-flex items-center rounded-xl bg-black/85 border border-proton-border p-0.5 backdrop-blur-sm shadow-md"
+                    className="pointer-events-auto inline-flex items-center rounded-xl bg-slate-950/88 border border-white/20 p-1 backdrop-blur-md shadow-lg"
                     role="group"
                     aria-label={t.compareOriginal}
                   >
@@ -819,10 +792,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                       onClick={() => setShowOriginalFrozen(true)}
                       aria-pressed={showOriginalFrozen}
                       className={cn(
-                        'px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold transition-colors cursor-pointer',
+                        'px-2.5 sm:px-3 py-1.5 min-h-[36px] sm:min-h-[40px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap',
                         showOriginalFrozen
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'text-proton-muted hover:text-white'
+                          ? 'bg-white text-slate-950 shadow-sm'
+                          : 'text-slate-200 hover:text-white'
                       )}
                     >
                       {t.compareOriginal}
@@ -832,10 +805,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                       onClick={() => setShowOriginalFrozen(false)}
                       aria-pressed={!showOriginalFrozen}
                       className={cn(
-                        'px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold transition-colors cursor-pointer',
+                        'px-2.5 sm:px-3 py-1.5 min-h-[36px] sm:min-h-[40px] rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap',
                         !showOriginalFrozen
-                          ? 'bg-proton-accent text-proton-on-accent'
-                          : 'text-proton-muted hover:text-white'
+                          ? 'bg-proton-accent text-proton-on-accent shadow-sm'
+                          : 'text-slate-200 hover:text-white'
                       )}
                     >
                       {t.compareEnhanced}
@@ -843,19 +816,33 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                   </div>
                 )}
               </div>
-            ) : (
-              readabilityMode === 'sharp_text' &&
-              cameraStatus === 'ready' && (
-                <div className="px-3 py-1 rounded-xl bg-black/70 border border-proton-border text-proton-muted text-[11px] backdrop-blur-sm text-center">
+
+              {/* Single-Line Contextual Guidance (Visible on Touchscreens, No Overlap with Center Frame) */}
+              {isFrozen ? (
+                <div className="px-3 py-1 rounded-xl bg-slate-950/80 border border-amber-400/35 text-amber-100 text-[11px] sm:text-xs font-medium backdrop-blur-md text-center max-w-full">
+                  {showOriginalFrozen
+                    ? t.compareViewingOriginal
+                    : effectiveFrozenScale > 1
+                      ? t.frozenBannerPan
+                      : t.frozenBannerZoom}
+                </div>
+              ) : readabilityMode === 'sharp_text' ? (
+                <div className="px-3 py-1 rounded-xl bg-slate-950/80 border border-white/15 text-slate-100 text-[11px] sm:text-xs backdrop-blur-md text-center max-w-full">
                   {t.sharpLiveNotice}
                 </div>
-              )
-            )}
+              ) : readabilityMode === 'smart_readability' ? (
+                <div className="px-3 py-1 rounded-xl bg-slate-950/80 border border-white/15 text-slate-100 text-[11px] sm:text-xs backdrop-blur-md text-center max-w-full">
+                  {t.smartReadabilityDesc}
+                </div>
+              ) : null}
+            </div>
+          )}
 
-            {/* Focused Reading Area Zoomed Strip (Frozen Mode) */}
-            {isFrozen && readingAreaActive && (
-              <div className="pointer-events-auto flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl bg-black/85 border border-proton-accent/60 shadow-xl backdrop-blur-sm">
-                <span className="text-[10px] font-semibold text-proton-accent leading-none">
+          {/* Focused Reading Area Zoomed Strip — Docked at Bottom of Stage Near Controls */}
+          {isFrozen && readingAreaActive && (
+            <div className="pointer-events-none absolute bottom-2.5 inset-x-3 z-20 flex justify-center">
+              <div className="pointer-events-auto flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-proton-accent/70 shadow-2xl backdrop-blur-md">
+                <span className="text-[11px] font-semibold text-white leading-none">
                   {t.readingAreaPreview}
                 </span>
                 <canvas
@@ -863,330 +850,347 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                   width={280}
                   height={92}
                   aria-label={t.readingAreaPreview}
-                  className="w-[240px] sm:w-[280px] h-[78px] sm:h-[92px] rounded-lg border border-white/15 bg-black object-contain"
+                  className="w-[228px] sm:w-[280px] h-[66px] sm:h-[88px] rounded-lg border border-white/20 bg-black object-contain"
                 />
               </div>
-            )}
-          </div>
-        )}
-
-        {/* Initializing Overlay */}
-        {cameraStatus === 'initializing' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-proton-bg/90 px-6 text-center">
-            <Loader2 size={32} className="animate-spin text-proton-accent" />
-            <p className="text-sm font-medium text-proton-text">{t.startingCamera}</p>
-            <p className="text-xs text-proton-muted max-w-xs">{t.allowPermission}</p>
-          </div>
-        )}
-
-        {/* Clear Error State */}
-        {cameraStatus === 'error' && !isFrozen && cameraError && (
-          <div
-            role="alert"
-            className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-proton-bg/95 px-6 text-center"
-          >
-            <div className="w-16 h-16 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400">
-              <CameraOff size={28} />
             </div>
-            <div className="space-y-1.5 max-w-sm">
-              <h2 className="text-base font-bold text-proton-text">
-                {cameraError.title}
-              </h2>
-              <p className="text-sm text-proton-muted leading-relaxed">
-                {cameraError.message}
+          )}
+
+          {/* Initializing Overlay */}
+          {cameraStatus === 'initializing' && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-proton-bg/90 px-6 text-center z-20">
+              <Loader2 size={32} className="animate-spin text-proton-accent" />
+              <p className="text-sm font-medium text-proton-text">{t.startingCamera}</p>
+              <p className="text-xs text-proton-muted max-w-xs">{t.allowPermission}</p>
+            </div>
+          )}
+
+          {/* Clear Error State */}
+          {cameraStatus === 'error' && !isFrozen && cameraError && (
+            <div
+              role="alert"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-proton-bg/95 px-6 text-center z-20"
+            >
+              <div className="w-16 h-16 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-500">
+                <CameraOff size={28} />
+              </div>
+              <div className="space-y-1.5 max-w-sm">
+                <h2 className="text-base font-bold text-proton-text">
+                  {cameraError.title}
+                </h2>
+                <p className="text-sm text-proton-muted leading-relaxed">
+                  {cameraError.message}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={startCamera}
+                className="inline-flex items-center justify-center gap-2 min-h-[52px] px-6 py-3 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-bold text-sm transition-all active:scale-95 cursor-pointer shadow-lg"
+              >
+                <RefreshCw size={18} />
+                <span>{t.retryCamera}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Floating Bottom Sheet: Manual Adjustments (Overlays bottom of stage without shrinking camera height) */}
+        {showAdjustments && (
+          <div
+            role="dialog"
+            aria-label={t.adjustments}
+            className="absolute bottom-2 inset-x-2 sm:inset-x-4 lg:left-auto lg:right-4 lg:w-[460px] z-30 bg-proton-card/90 backdrop-blur-md border border-proton-border rounded-2xl shadow-2xl px-3.5 py-2.5 sm:px-5 sm:py-3.5 max-h-[68%] overflow-y-auto"
+          >
+            <div className="max-w-3xl mx-auto space-y-2.5">
+              {/* Visual Sheet Handle */}
+              <div aria-hidden="true" className="w-10 h-1 rounded-full bg-proton-border mx-auto" />
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-bold text-proton-text flex items-center gap-1.5">
+                  <SlidersHorizontal size={15} className="text-proton-accent shrink-0" />
+                  <span>{t.adjustments}</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleResetAllAdjustments}
+                    disabled={manualOverrideCount === 0}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] rounded-xl bg-proton-bg border border-proton-border text-xs font-semibold text-proton-text hover:border-proton-accent/50 disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-colors"
+                  >
+                    <RotateCcw size={13} className="shrink-0" />
+                    <span>{t.resetAdjustments}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAdjustments(false)}
+                    aria-label={t.closeAdjustments}
+                    title={t.closeAdjustments}
+                    className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2">
+                {/* Brightness */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-xs min-h-[28px]">
+                    <label htmlFor="mag-brightness" className="font-medium text-proton-text">
+                      {t.brightness}
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <span className="font-mono tabular-nums text-proton-text font-semibold">
+                        {resolvedParams.brightness > 0 ? `+${resolvedParams.brightness}` : resolvedParams.brightness}
+                      </span>
+                      {manualOverrides.brightness !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetSingleAdjustment('brightness')}
+                          aria-label={`${t.resetParameter}: ${t.brightness}`}
+                          title={t.resetParameter}
+                          className="min-w-[44px] min-h-[44px] -my-2 -mr-2 rounded-xl text-proton-muted hover:text-proton-text flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="py-1.5">
+                    <input
+                      id="mag-brightness"
+                      type="range"
+                      min={ADJUSTMENT_LIMITS.brightness.min}
+                      max={ADJUSTMENT_LIMITS.brightness.max}
+                      step={ADJUSTMENT_LIMITS.brightness.step}
+                      value={resolvedParams.brightness}
+                      onChange={(e) => handleAdjustmentChange('brightness', Number(e.target.value))}
+                      className="w-full h-3 rounded-lg accent-proton-accent cursor-pointer [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:h-5"
+                    />
+                  </div>
+                </div>
+
+                {/* Contrast */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-xs min-h-[28px]">
+                    <label htmlFor="mag-contrast" className="font-medium text-proton-text">
+                      {t.contrast}
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <span className="font-mono tabular-nums text-proton-text font-semibold">
+                        {resolvedParams.contrast > 0 ? `+${resolvedParams.contrast}` : resolvedParams.contrast}
+                      </span>
+                      {manualOverrides.contrast !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetSingleAdjustment('contrast')}
+                          aria-label={`${t.resetParameter}: ${t.contrast}`}
+                          title={t.resetParameter}
+                          className="min-w-[44px] min-h-[44px] -my-2 -mr-2 rounded-xl text-proton-muted hover:text-proton-text flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="py-1.5">
+                    <input
+                      id="mag-contrast"
+                      type="range"
+                      min={ADJUSTMENT_LIMITS.contrast.min}
+                      max={ADJUSTMENT_LIMITS.contrast.max}
+                      step={ADJUSTMENT_LIMITS.contrast.step}
+                      value={resolvedParams.contrast}
+                      onChange={(e) => handleAdjustmentChange('contrast', Number(e.target.value))}
+                      className="w-full h-3 rounded-lg accent-proton-accent cursor-pointer [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:h-5"
+                    />
+                  </div>
+                </div>
+
+                {/* Sharpness */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-xs min-h-[28px]">
+                    <label htmlFor="mag-sharpness" className="font-medium text-proton-text">
+                      {t.sharpness}
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <span className="font-mono tabular-nums text-proton-text font-semibold">
+                        {resolvedParams.sharpness}%
+                      </span>
+                      {manualOverrides.sharpness !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetSingleAdjustment('sharpness')}
+                          aria-label={`${t.resetParameter}: ${t.sharpness}`}
+                          title={t.resetParameter}
+                          className="min-w-[44px] min-h-[44px] -my-2 -mr-2 rounded-xl text-proton-muted hover:text-proton-text flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="py-1.5">
+                    <input
+                      id="mag-sharpness"
+                      type="range"
+                      min={ADJUSTMENT_LIMITS.sharpness.min}
+                      max={ADJUSTMENT_LIMITS.sharpness.max}
+                      step={ADJUSTMENT_LIMITS.sharpness.step}
+                      value={resolvedParams.sharpness}
+                      onChange={(e) => handleAdjustmentChange('sharpness', Number(e.target.value))}
+                      className="w-full h-3 rounded-lg accent-proton-accent cursor-pointer [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:h-5"
+                    />
+                  </div>
+                </div>
+
+                {/* Gamma */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-xs min-h-[28px]">
+                    <label htmlFor="mag-gamma" className="font-medium text-proton-text">
+                      {t.gamma}
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <span className="font-mono tabular-nums text-proton-text font-semibold">
+                        {resolvedParams.gamma.toFixed(2)}
+                      </span>
+                      {manualOverrides.gamma !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetSingleAdjustment('gamma')}
+                          aria-label={`${t.resetParameter}: ${t.gamma}`}
+                          title={t.resetParameter}
+                          className="min-w-[44px] min-h-[44px] -my-2 -mr-2 rounded-xl text-proton-muted hover:text-proton-text flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="py-1.5">
+                    <input
+                      id="mag-gamma"
+                      type="range"
+                      min={ADJUSTMENT_LIMITS.gamma.min}
+                      max={ADJUSTMENT_LIMITS.gamma.max}
+                      step={ADJUSTMENT_LIMITS.gamma.step}
+                      value={resolvedParams.gamma}
+                      onChange={(e) => handleAdjustmentChange('gamma', Number(e.target.value))}
+                      className="w-full h-3 rounded-lg accent-proton-accent cursor-pointer [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:h-5"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-proton-muted leading-snug">
+                {t.blurCaution}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={startCamera}
-              className="inline-flex items-center justify-center gap-2 min-h-[52px] px-6 py-3 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-bold text-sm transition-all active:scale-95 cursor-pointer shadow-lg"
-            >
-              <RefreshCw size={18} />
-              <span>{t.retryCamera}</span>
-            </button>
           </div>
         )}
       </div>
 
-      {/* Collapsible Manual Adjustments Panel */}
-      {showAdjustments && (
-        <div
-          aria-label={t.adjustments}
-          className="shrink-0 bg-proton-card border-t border-proton-border px-3 py-2.5 sm:px-6 max-h-[38vh] overflow-y-auto"
-        >
-          <div className="max-w-xl mx-auto space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-proton-text flex items-center gap-1.5">
-                <SlidersHorizontal size={14} className="text-proton-accent" />
-                {t.adjustments}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleResetAllAdjustments}
-                  disabled={manualOverrideCount === 0}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[34px] rounded-lg bg-proton-bg border border-proton-border text-[11px] font-semibold text-proton-text hover:border-proton-accent/50 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                >
-                  <RotateCcw size={12} />
-                  <span>{t.resetAdjustments}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAdjustments(false)}
-                  aria-label={t.adjustments}
-                  className="w-8 h-8 rounded-lg bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-text flex items-center justify-center cursor-pointer"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-            </div>
+      {/* Non-Scrolling Accessible Tools & Readability Modes Dock */}
+      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 pt-2 pb-1.5 sm:px-6">
+        <div className="max-w-4xl mx-auto space-y-1.5">
+          {/* Quick Preset & Inspection Tools — Always Visible Without Horizontal Scroll */}
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center gap-1.5 sm:gap-2">
+            {/* Smart Readability Quick Preset (High-contrast inverted ink style — distinct from Resume CTA) */}
+            <button
+              type="button"
+              onClick={() => handleSelectMode('smart_readability')}
+              disabled={controlsDisabled}
+              aria-pressed={readabilityMode === 'smart_readability'}
+              title={t.smartReadabilityDesc}
+              className={cn(
+                'inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3.5 py-1 rounded-xl text-[11px] sm:text-xs font-bold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
+                readabilityMode === 'smart_readability'
+                  ? 'bg-proton-text text-proton-bg border-proton-text shadow-sm'
+                  : 'bg-proton-bg text-proton-text border-proton-accent/55 hover:border-proton-accent'
+              )}
+            >
+              <Eye size={14} className={cn('shrink-0', readabilityMode === 'smart_readability' ? '' : 'text-proton-accent')} />
+              <span className="truncate max-w-full">{t.smartReadability}</span>
+            </button>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
-              {/* Brightness */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="mag-brightness" className="font-medium text-proton-text">
-                    {t.brightness}
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono tabular-nums text-proton-accent font-semibold">
-                      {resolvedParams.brightness > 0 ? `+${resolvedParams.brightness}` : resolvedParams.brightness}
-                    </span>
-                    {manualOverrides.brightness !== undefined && (
-                      <button
-                        type="button"
-                        onClick={() => handleResetSingleAdjustment('brightness')}
-                        aria-label={`${t.resetParameter}: ${t.brightness}`}
-                        title={t.resetParameter}
-                        className="p-0.5 text-proton-muted hover:text-proton-text cursor-pointer"
-                      >
-                        <RotateCcw size={11} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <input
-                  id="mag-brightness"
-                  type="range"
-                  min={ADJUSTMENT_LIMITS.brightness.min}
-                  max={ADJUSTMENT_LIMITS.brightness.max}
-                  step={ADJUSTMENT_LIMITS.brightness.step}
-                  value={resolvedParams.brightness}
-                  onChange={(e) => handleAdjustmentChange('brightness', Number(e.target.value))}
-                  className="w-full accent-proton-accent h-2 cursor-pointer"
-                />
-              </div>
+            {/* Reading Area Toggle */}
+            <button
+              type="button"
+              onClick={() => setReadingAreaActive((prev) => !prev)}
+              disabled={controlsDisabled}
+              aria-pressed={readingAreaActive}
+              title={t.readingArea}
+              className={cn(
+                'inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
+                readingAreaActive
+                  ? 'bg-proton-accent/15 text-proton-text border-proton-accent ring-1 ring-proton-accent/35 font-bold'
+                  : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text hover:border-proton-accent/40'
+              )}
+            >
+              <Crop size={14} className={cn('shrink-0', readingAreaActive ? 'text-proton-accent' : '')} />
+              <span className="truncate max-w-full">{t.readingArea}</span>
+            </button>
 
-              {/* Contrast */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="mag-contrast" className="font-medium text-proton-text">
-                    {t.contrast}
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono tabular-nums text-proton-accent font-semibold">
-                      {resolvedParams.contrast > 0 ? `+${resolvedParams.contrast}` : resolvedParams.contrast}
-                    </span>
-                    {manualOverrides.contrast !== undefined && (
-                      <button
-                        type="button"
-                        onClick={() => handleResetSingleAdjustment('contrast')}
-                        aria-label={`${t.resetParameter}: ${t.contrast}`}
-                        title={t.resetParameter}
-                        className="p-0.5 text-proton-muted hover:text-proton-text cursor-pointer"
-                      >
-                        <RotateCcw size={11} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <input
-                  id="mag-contrast"
-                  type="range"
-                  min={ADJUSTMENT_LIMITS.contrast.min}
-                  max={ADJUSTMENT_LIMITS.contrast.max}
-                  step={ADJUSTMENT_LIMITS.contrast.step}
-                  value={resolvedParams.contrast}
-                  onChange={(e) => handleAdjustmentChange('contrast', Number(e.target.value))}
-                  className="w-full accent-proton-accent h-2 cursor-pointer"
-                />
-              </div>
-
-              {/* Sharpness */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="mag-sharpness" className="font-medium text-proton-text">
-                    {t.sharpness}
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono tabular-nums text-proton-accent font-semibold">
-                      {resolvedParams.sharpness}%
-                    </span>
-                    {manualOverrides.sharpness !== undefined && (
-                      <button
-                        type="button"
-                        onClick={() => handleResetSingleAdjustment('sharpness')}
-                        aria-label={`${t.resetParameter}: ${t.sharpness}`}
-                        title={t.resetParameter}
-                        className="p-0.5 text-proton-muted hover:text-proton-text cursor-pointer"
-                      >
-                        <RotateCcw size={11} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <input
-                  id="mag-sharpness"
-                  type="range"
-                  min={ADJUSTMENT_LIMITS.sharpness.min}
-                  max={ADJUSTMENT_LIMITS.sharpness.max}
-                  step={ADJUSTMENT_LIMITS.sharpness.step}
-                  value={resolvedParams.sharpness}
-                  onChange={(e) => handleAdjustmentChange('sharpness', Number(e.target.value))}
-                  className="w-full accent-proton-accent h-2 cursor-pointer"
-                />
-              </div>
-
-              {/* Gamma */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="mag-gamma" className="font-medium text-proton-text">
-                    {t.gamma}
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono tabular-nums text-proton-accent font-semibold">
-                      {resolvedParams.gamma.toFixed(2)}
-                    </span>
-                    {manualOverrides.gamma !== undefined && (
-                      <button
-                        type="button"
-                        onClick={() => handleResetSingleAdjustment('gamma')}
-                        aria-label={`${t.resetParameter}: ${t.gamma}`}
-                        title={t.resetParameter}
-                        className="p-0.5 text-proton-muted hover:text-proton-text cursor-pointer"
-                      >
-                        <RotateCcw size={11} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <input
-                  id="mag-gamma"
-                  type="range"
-                  min={ADJUSTMENT_LIMITS.gamma.min}
-                  max={ADJUSTMENT_LIMITS.gamma.max}
-                  step={ADJUSTMENT_LIMITS.gamma.step}
-                  value={resolvedParams.gamma}
-                  onChange={(e) => handleAdjustmentChange('gamma', Number(e.target.value))}
-                  className="w-full accent-proton-accent h-2 cursor-pointer"
-                />
-              </div>
-            </div>
-
-            <p className="text-[10px] text-proton-muted leading-snug">
-              {t.blurCaution}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Compact One-Handed Readability Modes & Tools Strip */}
-      <div className="shrink-0 bg-proton-card/95 border-t border-proton-border px-2.5 py-2 sm:px-6 space-y-1.5">
-        <div className="max-w-xl mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {/* Smart Readability Quick Preset */}
-          <button
-            type="button"
-            onClick={() => handleSelectMode('smart_readability')}
-            disabled={controlsDisabled}
-            aria-pressed={readabilityMode === 'smart_readability'}
-            title={t.smartReadabilityDesc}
-            className={cn(
-              'inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl text-xs font-bold whitespace-nowrap border transition-all shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
-              readabilityMode === 'smart_readability'
-                ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-sm'
-                : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/20'
-            )}
-          >
-            <Eye size={14} className="shrink-0" />
-            <span>{t.smartReadability}</span>
-          </button>
-
-          {/* Reading Area Toggle */}
-          <button
-            type="button"
-            onClick={() => setReadingAreaActive((prev) => !prev)}
-            disabled={controlsDisabled}
-            aria-pressed={readingAreaActive}
-            title={t.readingArea}
-            className={cn(
-              'inline-flex items-center gap-1.5 min-h-[38px] px-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
-              readingAreaActive
-                ? 'bg-proton-accent/20 text-proton-accent border-proton-accent/60'
-                : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text'
-            )}
-          >
-            <Crop size={14} className="shrink-0" />
-            <span>{t.readingArea}</span>
-          </button>
-
-          {/* Collapsible Adjustments Toggle */}
-          <button
-            type="button"
-            onClick={() => setShowAdjustments((prev) => !prev)}
-            disabled={controlsDisabled}
-            aria-expanded={showAdjustments}
-            title={t.adjustments}
-            className={cn(
-              'inline-flex items-center gap-1.5 min-h-[38px] px-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
-              showAdjustments || manualOverrideCount > 0
-                ? 'bg-proton-accent/20 text-proton-accent border-proton-accent/60'
-                : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text'
-            )}
-          >
-            <SlidersHorizontal size={14} className="shrink-0" />
-            <span>{t.adjustments}</span>
-            {manualOverrideCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-proton-accent text-proton-on-accent text-[10px] font-bold leading-none">
-                {manualOverrideCount}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {/* Core 5 Readability Modes Row */}
-        <div
-          className="max-w-xl mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-          role="group"
-          aria-label={t.smartReadability}
-        >
-          {quickModes.map((m) => {
-            const active = readabilityMode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => handleSelectMode(m.id)}
-                disabled={controlsDisabled}
-                aria-pressed={active}
-                title={m.label}
-                className={cn(
-                  'inline-flex items-center justify-center gap-1 min-h-[38px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
-                  active
-                    ? 'bg-proton-accent text-proton-on-accent border-proton-accent font-bold shadow-sm'
-                    : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text hover:border-proton-accent/40'
+            {/* Floating Bottom-Sheet Adjustments Toggle */}
+            <button
+              type="button"
+              onClick={() => setShowAdjustments((prev) => !prev)}
+              disabled={controlsDisabled}
+              aria-expanded={showAdjustments}
+              title={t.adjustments}
+              className={cn(
+                'inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none relative',
+                showAdjustments || manualOverrideCount > 0
+                  ? 'bg-proton-accent/15 text-proton-text border-proton-accent ring-1 ring-proton-accent/35 font-bold'
+                  : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text hover:border-proton-accent/40'
+              )}
+            >
+              <span className="inline-flex items-center gap-1">
+                <SlidersHorizontal size={14} className={cn('shrink-0', showAdjustments || manualOverrideCount > 0 ? 'text-proton-accent' : '')} />
+                {manualOverrideCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-proton-accent text-proton-on-accent text-[10px] font-bold leading-none">
+                    {manualOverrideCount}
+                  </span>
                 )}
-              >
-                {m.id === 'high_contrast' && <Contrast size={13} className="shrink-0" />}
-                <span>{m.label}</span>
-              </button>
-            );
-          })}
+              </span>
+              <span className="truncate max-w-full">{t.adjustments}</span>
+            </button>
+          </div>
+
+          {/* Core 5 Readability Modes — Wrapped Cleanly on Mobile, Zero Hidden Horizontal Scroll */}
+          <div
+            className="flex flex-wrap items-center gap-1.5 sm:gap-2"
+            role="group"
+            aria-label={t.smartReadability}
+          >
+            {quickModes.map((m) => {
+              const active = readabilityMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => handleSelectMode(m.id)}
+                  disabled={controlsDisabled}
+                  aria-pressed={active}
+                  className={cn(
+                    'inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-[42px] px-2.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
+                    active
+                      ? 'bg-proton-accent text-proton-on-accent border-proton-accent font-bold shadow-sm'
+                      : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text hover:border-proton-accent/40'
+                  )}
+                >
+                  {m.id === 'high_contrast' && <Contrast size={13} className="shrink-0" />}
+                  <span>{m.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {/* Large Ergonomic Mobile Control Bar */}
-      <div className="shrink-0 bg-proton-card border-t border-proton-border px-3 py-2.5 sm:px-6 sm:py-3.5">
-        <div className="max-w-xl mx-auto flex items-center gap-2.5 sm:gap-3">
+      {/* Large Ergonomic Mobile Control Bar (Primary Zoom & Freeze/Resume) */}
+      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-2 sm:px-6 sm:py-3">
+        <div className="max-w-4xl mx-auto flex items-center gap-2 sm:gap-3">
           {/* Zoom Out */}
           <button
             type="button"
@@ -1199,16 +1203,17 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             <ZoomOut size={22} />
           </button>
 
-          {/* Zoom Level Indicator & Visible Reset Zoom Control */}
+          {/* Zoom Level Indicator & Single Reset Zoom Control */}
           <button
             type="button"
             onClick={handleResetZoom}
             disabled={controlsDisabled || !canResetZoom}
             aria-label={t.resetZoom}
+            title={t.resetZoom}
             className={cn(
-              'min-w-[78px] sm:min-w-[92px] h-14 min-h-[56px] px-2.5 rounded-xl bg-proton-bg border text-proton-text flex flex-col items-center justify-center gap-0.5 transition-colors disabled:opacity-80 disabled:cursor-default cursor-pointer shrink-0',
+              'min-w-[74px] sm:min-w-[96px] h-14 min-h-[56px] px-2.5 rounded-xl bg-proton-bg border text-proton-text flex flex-col items-center justify-center gap-0.5 transition-colors disabled:opacity-75 disabled:cursor-default cursor-pointer shrink-0',
               canResetZoom
-                ? 'border-proton-accent/45 hover:border-proton-accent'
+                ? 'border-proton-accent hover:bg-proton-accent/10'
                 : 'border-proton-border'
             )}
           >
@@ -1217,11 +1222,11 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             </span>
             <span
               className={cn(
-                'inline-flex items-center gap-1 text-[10px] font-medium leading-none',
-                canResetZoom ? 'text-proton-accent' : 'text-proton-muted'
+                'inline-flex items-center gap-1 text-[10px] font-semibold leading-none',
+                canResetZoom ? 'text-proton-text' : 'text-proton-muted'
               )}
             >
-              {canResetZoom && <RotateCcw size={10} className="shrink-0" />}
+              {canResetZoom && <RotateCcw size={10} className="shrink-0 text-proton-accent" />}
               <span>{canResetZoom ? t.resetShort : t.zoomLabel}</span>
             </span>
           </button>
@@ -1245,9 +1250,9 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             disabled={controlsDisabled}
             aria-pressed={isFrozen}
             className={cn(
-              'flex-1 h-14 min-h-[56px] px-4 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer disabled:opacity-40 disabled:pointer-events-none shadow-md',
+              'flex-1 h-14 min-h-[56px] px-3 sm:px-5 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer disabled:opacity-40 disabled:pointer-events-none shadow-md',
               isFrozen
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 border border-emerald-300/60'
                 : 'bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent'
             )}
           >

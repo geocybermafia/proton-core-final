@@ -372,4 +372,49 @@ describe('PROTON Smart Magnifier Phase 1 — Readability & Image Processing', as
     assert.ok(pannedRight !== null);
     assert.ok(pannedRight!.sx < zoomed!.sx);
   });
+
+  it('17. Enforces reorganized UI/UX invariants: no hidden horizontal mode scroll, floating Adjustments sheet, bottom Reading Area dock, and theme-safe contrast', () => {
+    const viewSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/SmartMagnifierView.tsx'),
+      'utf8'
+    );
+    const appSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/App.tsx'),
+      'utf8'
+    );
+    const translationsSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/translations.ts'),
+      'utf8'
+    );
+
+    // No invisible horizontal scrolling strips on modes/tools
+    assert.equal(viewSource.includes('overflow-x-auto no-scrollbar'), false);
+    assert.equal(viewSource.includes('flex-wrap items-center gap-1.5'), true);
+
+    // Floating bottom sheet Adjustments with 44px close & reset targets and non-shrinking overlay positioning
+    assert.equal(viewSource.includes('role="dialog"'), true);
+    assert.equal(viewSource.includes('aria-label={t.closeAdjustments}'), true);
+    assert.equal(viewSource.includes('min-w-[44px] min-h-[44px]'), true);
+
+    // Reading Area preview docked near bottom of camera stage instead of top-center collision
+    assert.equal(viewSource.includes('absolute bottom-2.5 inset-x-3 z-20'), true);
+
+    // Light-theme unreadable low-contrast classes removed from card/header controls
+    assert.equal(viewSource.includes('text-emerald-300'), false);
+    assert.equal(viewSource.includes('text-amber-300'), false);
+
+    // MobileBottomNav suppressed exclusively for /magnifier while preserving personas/clips
+    assert.equal(
+      appSource.includes("isSuppressedByOverlay={activeView === 'magnifier'"),
+      true
+    );
+    assert.equal(
+      appSource.includes("(activeView === 'personas' || activeView === 'clips')"),
+      true
+    );
+
+    // Close adjustments labels exist in both EN and KA
+    assert.equal(translationsSource.includes('closeAdjustments: "Close adjustments"'), true);
+    assert.equal(translationsSource.includes('closeAdjustments: "პარამეტრების დახურვა"'), true);
+  });
 });
