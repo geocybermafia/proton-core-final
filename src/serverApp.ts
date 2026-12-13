@@ -19,7 +19,8 @@ import {
   breakdownTask,
   generateStrategicObjective,
   expandObjectiveAnalysis,
-  detectClipIssues
+  detectClipIssues,
+  analyzeExpiryDate
 } from "./lib/gemini-server.js";
 import { GEMINI_LIMITS, validateGeminiRequest } from "./lib/geminiValidation.js";
 import {
@@ -842,6 +843,20 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
   };
 
   apiRouter.post("/gemini", geminiHandler);
+
+  apiRouter.post("/gemini/analyze-expiry", async (req, res) => {
+    try {
+      const { imageBase64, language, apiKeyOverride } = req.body || {};
+      if (!imageBase64 || typeof imageBase64 !== 'string') {
+        return res.status(400).json({ error: "Missing or invalid imageBase64" });
+      }
+      const lang = language === 'ka' ? 'ka' : 'en';
+      const result = await analyzeExpiryDate(imageBase64, lang, apiKeyOverride);
+      res.json(result);
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || "Internal server error" });
+    }
+  });
 
   // Market Hub Analytics & Healthy Competition Rate Limiters
   const analyticsEventLimiter = rateLimit({

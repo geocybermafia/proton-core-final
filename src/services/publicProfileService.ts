@@ -500,8 +500,52 @@ export async function fetchPublicProfileListings(
   }
 }
 
+export interface PublicProfileReviewStats {
+  count: number;
+  average: number;
+  isTruncated: boolean;
+}
+
+export interface PublicProfileReviewsWithStatsResult {
+  reviews: PublicProfileReviewSummary[];
+  stats: PublicProfileReviewStats;
+}
+
 /**
- * Fetches seller reviews for a public profile.
+ * Computes seller review average strictly across valid numeric ratings in `[1, 5]`
+ * (`sum / validRatings.length`), without inflating count with invalid/missing ratings.
+ */
+export function computePublicProfileReviewStats(
+  reviews: ReadonlyArray<Pick<PublicProfileReviewSummary, 'rating'>>,
+  options?: { isTruncated?: boolean }
+): PublicProfileReviewStats {
+  if (!Array.isArray(reviews) || reviews.length === 0) {
+    return { count: 0, average: 0, isTruncated: Boolean(options?.isTruncated) };
+  }
+  let sum = 0;
+  let validCount = 0;
+  for (const r of reviews) {
+    const valid =
+      typeof r?.rating === 'number' && Number.isFinite(r.rating) && r.rating >= 1 && r.rating <= 5
+        ? r.rating
+        : null;
+    if (valid !== null) {
+      sum += valid;
+      validCount += 1;
+    }
+  }
+  if (validCount === 0) {
+    return { count: 0, average: 0, isTruncated: Boolean(options?.isTruncated) };
+  }
+  return {
+    count: validCount,
+    average: Math.round((sum / validCount) * 10) / 10,
+    isTruncated: Boolean(options?.isTruncated),
+  };
+}
+
+/**
+ * Fetches seller reviews for a public profile up to `maxCount` (capped at 300).
  * Uses composite index `(sellerId ASC, createdAt DESC)` when available,
  * and falls back gracefully on `failed-precondition` until the index exists in Production.
  */
@@ -510,7 +554,7 @@ export async function fetchPublicProfileReviews(
   maxCount = 50
 ): Promise<PublicProfileReviewSummary[]> {
   if (!sellerId) return [];
-  const safeLimit = Math.max(1, Math.min(maxCount, 50));
+  const safeLimit = Math.max(1, Math.min(maxCount, 300));
   const reviewsCol = collection(db, 'seller_reviews');
 
   try {
@@ -543,4 +587,24 @@ export async function fetchPublicProfileReviews(
       }))
       .sort((a, b) => toTimestampMillis(b.createdAt) - toTimestampMillis(a.createdAt));
   }
+}
+
+/**
+ * Loads displayed reviews (capped at `displayLimit`, default 24) together with
+ * accurate aggregate stats computed across up to `aggregateLimit` (default 300) reviews
+ * so UI never reports the display page size `24` as the total review count.
+ */
+export async function fetchPublicProfileReviewsWithStats(
+  sellerId: string,
+  displayLimit = 24,
+  aggregateLimit = 300
+): Promise<PublicProfileReviewsWithStatsResult> {
+  const safeDisplayLimit = Math.max(1, Math.min(displayLimit, 50));
+  const safeAggregateLimit = Math.max(safeDisplayLimit, Math.min(aggregateLimit, 300));
+  const allReviews = await fetchPublicProfileReviews(sellerId, safeAggregateLimit);
+  const isTruncated = allReviews.length >= safeAggregateLimit;
+  return {
+    reviews: allReviews.slice(0, safeDisplayLimit),
+    stats: computePublicProfileReviewStats(allReviews, { isTruncated }),
+  };
 }

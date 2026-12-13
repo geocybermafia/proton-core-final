@@ -39,6 +39,8 @@ export interface GuestToAuthEvaluationResult {
 let memoryVisitorId: string | null = null;
 const memoryImpressions = new Set<string>();
 const memoryViews = new Map<string, number>();
+const inFlightImpressions = new Set<string>();
+const inFlightViews = new Set<string>();
 let pendingAuthLinkContext: PendingGuestLinkContext | null = null;
 
 function getSafeStorage(kind: 'localStorage' | 'sessionStorage'): Storage | null {
@@ -152,6 +154,8 @@ export function resetMarketAnalyticsSession(): void {
   memoryVisitorId = null;
   memoryImpressions.clear();
   memoryViews.clear();
+  inFlightImpressions.clear();
+  inFlightViews.clear();
   pendingAuthLinkContext = null;
 
   const localStore = getSafeStorage('localStorage');
@@ -388,6 +392,8 @@ export function sendListingAnalyticsEvent(params: {
   eventType: 'impression' | 'view';
   currentUserId?: string | null;
 }): void {
+  const inFlightSet = params.eventType === 'impression' ? inFlightImpressions : inFlightViews;
+  let markedInFlight = false;
   try {
     if (typeof window === 'undefined' || !params.listingId) return;
     // Skip owner self-views on client as well as server
@@ -396,11 +402,13 @@ export function sendListingAnalyticsEvent(params: {
     }
 
     if (params.eventType === 'impression') {
-      if (hasSessionImpression(params.listingId)) return;
-      markSessionImpression(params.listingId);
+      if (hasSessionImpression(params.listingId) || inFlightImpressions.has(params.listingId)) return;
+      inFlightImpressions.add(params.listingId);
+      markedInFlight = true;
     } else {
-      if (shouldThrottleClientView(params.listingId)) return;
-      markClientView(params.listingId);
+      if (shouldThrottleClientView(params.listingId) || inFlightViews.has(params.listingId)) return;
+      inFlightViews.add(params.listingId);
+      markedInFlight = true;
     }
 
     const visitorToken = getOrCreateVisitorToken();
@@ -410,11 +418,11 @@ export function sendListingAnalyticsEvent(params: {
       visitorToken,
     });
 
-    // Fire-and-forget async call with keepalive
+    // Fire-and-forget async call with keepalive; only cache throttle state on 2xx success
     void (async () => {
       try {
         const authHeaders = await getOptionalAuthHeader();
-        await fetch('/api/market/listing-event', {
+        const res = await fetch('/api/market/listing-event', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -423,11 +431,23 @@ export function sendListingAnalyticsEvent(params: {
           body: payload,
           keepalive: true,
         });
+        if (res.ok) {
+          if (params.eventType === 'impression') {
+            markSessionImpression(params.listingId);
+          } else {
+            markClientView(params.listingId);
+          }
+        }
       } catch {
-        // Silently ignore telemetry transport issues
+        // Silently ignore telemetry transport issues and allow future retries
+      } finally {
+        inFlightSet.delete(params.listingId);
       }
     })();
   } catch {
+    if (markedInFlight) {
+      inFlightSet.delete(params.listingId);
+    }
     // Never interrupt user experience
   }
 }

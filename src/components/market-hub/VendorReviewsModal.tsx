@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShieldCheck, X, Star, Trash2, Loader2, Info, Clock, CheckCircle, ExternalLink } from 'lucide-react';
+import { ShieldCheck, X, Star, Trash2, Edit3, Loader2, Info, Clock, CheckCircle, ExternalLink } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { MarketTheme } from './MarketConstants';
 import type { PublicProfileLinkSummary } from '../../services/publicProfileService';
@@ -51,6 +51,8 @@ export interface VendorReviewsModalProps {
   eligibilityError?: string | null;
   onRetryEligibility?: () => void;
   onDeleteReview: (reviewId: string) => void;
+  onUpdateReview?: (reviewId: string, rating: number, text: string) => Promise<{ ok: boolean; error?: string }>;
+  isRatingTruncated?: boolean;
   reviewRating: number;
   onChangeReviewRating: (rating: number) => void;
   reviewText: string;
@@ -81,6 +83,8 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
   eligibilityError = null,
   onRetryEligibility,
   onDeleteReview,
+  onUpdateReview,
+  isRatingTruncated = false,
   reviewRating,
   onChangeReviewRating,
   reviewText,
@@ -91,10 +95,65 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
   onOpenPublicProfile
 }: VendorReviewsModalProps) {
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
+  const [editRating, setEditRating] = useState<number>(5);
+  const [editText, setEditText] = useState<string>('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
 
   useEffect(() => {
     setAvatarFailed(false);
+    setEditingReviewId(null);
+    setEditError(null);
+    setIsSavingEdit(false);
   }, [selectedVendor?.id, sellerPublicProfile?.avatarUrl]);
+
+  const startEditingReview = (rev: VendorReviewItem) => {
+    const initialRating =
+      typeof rev.rating === 'number' && Number.isFinite(rev.rating)
+        ? Math.max(1, Math.min(5, Math.round(rev.rating)))
+        : 5;
+    setEditingReviewId(rev.id);
+    setEditRating(initialRating);
+    setEditText(rev.text || '');
+    setEditError(null);
+  };
+
+  const cancelEditingReview = () => {
+    if (isSavingEdit) return;
+    setEditingReviewId(null);
+    setEditError(null);
+  };
+
+  const handleSaveEditedReview = async (e: React.FormEvent, reviewId: string) => {
+    e.preventDefault();
+    if (!onUpdateReview || isSavingEdit) return;
+    const cleanText = editText.trim();
+    if (!cleanText) {
+      setEditError(language === 'ka' ? 'გთხოვთ შეავსოთ შეფასების ტექსტი.' : 'Please enter review text.');
+      return;
+    }
+    if (cleanText.length > 2000) {
+      setEditError(language === 'ka' ? 'ტექსტი არ უნდა აღემატებოდეს 2000 სიმბოლოს.' : 'Review must not exceed 2,000 characters.');
+      return;
+    }
+    if (editRating < 1 || editRating > 5) {
+      setEditError(language === 'ka' ? 'აირჩიეთ რეიტინგი 1-დან 5-მდე.' : 'Please choose a rating between 1 and 5.');
+      return;
+    }
+    setIsSavingEdit(true);
+    setEditError(null);
+    try {
+      const res = await onUpdateReview(reviewId, editRating, cleanText);
+      if (res.ok) {
+        setEditingReviewId(null);
+      } else {
+        setEditError(res.error || (language === 'ka' ? 'შეფასების განახლება ვერ მოხერხდა.' : 'Could not update review.'));
+      }
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
 
   const safeAvatarUrl =
     !avatarFailed && sellerPublicProfile?.avatarUrl
@@ -208,7 +267,7 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
                     })}
                   </div>
                   <span className={cn("text-[9px] font-black uppercase tracking-wider opacity-75", currentTheme.muted)}>
-                    {sellerRatings[selectedVendor.id]?.count || 0} {language === 'ka' ? 'შეფასება' : 'reviews'}
+                    {sellerRatings[selectedVendor.id]?.count || 0}{isRatingTruncated ? '+' : ''} {language === 'ka' ? 'შეფასება' : 'reviews'}
                   </span>
                 </div>
 
@@ -232,9 +291,18 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
 
               {/* Reviews Content Area */}
               <div className="space-y-4">
-                <h4 className="text-xs font-black uppercase tracking-widest text-proton-accent">
-                  {language === 'ka' ? 'მყიდველთა გამოხმაურება' : 'Buyer Feedback'}
-                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-black uppercase tracking-widest text-proton-accent">
+                    {language === 'ka' ? 'მყიდველთა გამოხმაურება' : 'Buyer Feedback'}
+                  </h4>
+                  {(sellerRatings[selectedVendor.id]?.count || 0) > selectedVendorReviews.length && selectedVendorReviews.length > 0 && (
+                    <span className={cn("text-[10px] font-medium", currentTheme.muted)}>
+                      {language === 'ka'
+                        ? `ბოლო ${selectedVendorReviews.length} / სულ ${sellerRatings[selectedVendor.id]?.count}${isRatingTruncated ? '+' : ''}`
+                        : `Latest ${selectedVendorReviews.length} of ${sellerRatings[selectedVendor.id]?.count}${isRatingTruncated ? '+' : ''}`}
+                    </span>
+                  )}
+                </div>
 
                 <div className="space-y-3 max-h-[250px] overflow-y-auto pr-2 scrollbar-none">
                   {selectedVendorReviews.length === 0 ? (
@@ -243,8 +311,9 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
                     </div>
                   ) : (
                     selectedVendorReviews.map((rev) => {
-                      const isOwnReview = user?.uid === rev.buyerId;
+                      const isOwnReview = Boolean(user?.uid && user.uid === rev.buyerId);
                       const hasOrder = Boolean(rev.orderId) || vendorBuyerOrderKeys.has(rev.buyerId);
+                      const isEditing = editingReviewId === rev.id;
                       
                       return (
                         <div key={rev.id} className="bg-proton-bg/60 border border-proton-border rounded-2xl p-4 space-y-2">
@@ -261,36 +330,123 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
                                   </span>
                                 )}
                               </div>
-                              <div className="flex gap-0.5">
-                                {[1, 2, 3, 4, 5].map((s) => (
-                                  <Star 
-                                    key={s} 
-                                    size={10} 
-                                    className={cn(s <= rev.rating ? "fill-amber-400 text-amber-500" : "text-proton-muted/35")} 
-                                  />
-                                ))}
-                              </div>
+                              {!isEditing && (
+                                <div className="flex gap-0.5">
+                                  {[1, 2, 3, 4, 5].map((s) => (
+                                    <Star 
+                                      key={s} 
+                                      size={10} 
+                                      className={cn(s <= rev.rating ? "fill-amber-400 text-amber-500" : "text-proton-muted/35")} 
+                                    />
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                            <div className="flex items-center gap-3">
-                              <span className={cn("text-[8px] font-mono opacity-60", currentTheme.muted)}>
+                            <div className="flex items-center gap-1.5">
+                              <span className={cn("text-[8px] font-mono opacity-60 mr-1", currentTheme.muted)}>
                                 {rev.createdAt?.seconds 
                                   ? new Date(rev.createdAt.seconds * 1000).toLocaleDateString()
                                   : (language === 'ka' ? 'ახლახან' : 'Just now')}
                               </span>
+                              {isOwnReview && onUpdateReview && !isEditing && (
+                                <button
+                                  type="button"
+                                  onClick={() => startEditingReview(rev)}
+                                  className="p-1.5 hover:bg-proton-accent/15 text-proton-muted hover:text-proton-accent rounded-lg transition-all cursor-pointer"
+                                  title={language === 'ka' ? 'შეფასების რედაქტირება' : 'Edit review'}
+                                  aria-label={language === 'ka' ? 'შეფასების რედაქტირება' : 'Edit review'}
+                                >
+                                  <Edit3 size={12} />
+                                </button>
+                              )}
                               {isOwnReview && (
                                 <button 
+                                  type="button"
                                   onClick={() => onDeleteReview(rev.id)}
-                                  className="p-1.5 hover:bg-rose-500/20 text-rose-500 rounded-lg transition-all"
+                                  className="p-1.5 hover:bg-rose-500/20 text-rose-500 rounded-lg transition-all cursor-pointer"
                                   title={language === 'ka' ? 'შეფასების წაშლა' : 'Delete review'}
+                                  aria-label={language === 'ka' ? 'შეფასების წაშლა' : 'Delete review'}
                                 >
                                   <Trash2 size={12} />
                                 </button>
                               )}
                             </div>
                           </div>
-                          <p className="text-xs text-proton-text/85 leading-relaxed font-medium">
-                            {rev.text}
-                          </p>
+                          {isEditing ? (
+                            <form onSubmit={(e) => void handleSaveEditedReview(e, rev.id)} className="space-y-3 pt-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-proton-muted">
+                                  {language === 'ka' ? 'რედაქტირება' : 'Edit review'}
+                                </span>
+                                <div className="flex items-center gap-0.5 bg-proton-card p-1 rounded-xl border border-proton-border">
+                                  {[1, 2, 3, 4, 5].map((star) => (
+                                    <button
+                                      type="button"
+                                      key={star}
+                                      onClick={() => setEditRating(star)}
+                                      className="p-1 rounded-md transition-transform hover:scale-110 focus:outline-none"
+                                      aria-label={language === 'ka' ? `${star} ვარსკვლავი` : `${star} ${star === 1 ? 'star' : 'stars'}`}
+                                    >
+                                      <Star
+                                        size={14}
+                                        className={cn(
+                                          star <= editRating
+                                            ? "fill-amber-400 text-amber-500"
+                                            : "text-proton-muted/40"
+                                        )}
+                                      />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                              <textarea
+                                value={editText}
+                                onChange={(e) => setEditText(e.target.value)}
+                                rows={3}
+                                maxLength={2000}
+                                className={cn(
+                                  "w-full px-3.5 py-2.5 rounded-xl border text-xs font-medium focus:outline-none",
+                                  currentTheme.input
+                                )}
+                                required
+                              />
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[9px] font-mono text-proton-muted">
+                                  {editText.length}/2000
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={cancelEditingReview}
+                                    disabled={isSavingEdit}
+                                    className="px-3 py-1.5 rounded-xl border border-proton-border bg-proton-card text-[10px] font-bold uppercase tracking-wider text-proton-muted hover:text-proton-text transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    {language === 'ka' ? 'გაუქმება' : 'Cancel'}
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    disabled={isSavingEdit || !editText.trim()}
+                                    className={cn(
+                                      "px-3.5 py-1.5 rounded-xl text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50",
+                                      currentTheme.accentBg
+                                    )}
+                                  >
+                                    {isSavingEdit && <Loader2 size={11} className="animate-spin" />}
+                                    <span>{language === 'ka' ? 'შენახვა' : 'Save'}</span>
+                                  </button>
+                                </div>
+                              </div>
+                              {editError && (
+                                <p className="text-[11px] text-rose-500 font-medium" role="alert">
+                                  {editError}
+                                </p>
+                              )}
+                            </form>
+                          ) : (
+                            <p className="text-xs text-proton-text/85 leading-relaxed font-medium">
+                              {rev.text}
+                            </p>
+                          )}
                         </div>
                       );
                     })

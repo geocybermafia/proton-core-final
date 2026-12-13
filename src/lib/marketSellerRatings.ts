@@ -158,6 +158,7 @@ export interface SellerReviewsBatchLoadResult<TRecord extends SellerReviewRecord
   queriesExecuted: number;
   hadErrors: boolean;
   truncatedChunks: number;
+  truncatedSellerIds: string[];
 }
 
 export interface SellerReviewsBatchLoader<TRecord extends SellerReviewRecord = SellerReviewRecord> {
@@ -167,9 +168,60 @@ export interface SellerReviewsBatchLoader<TRecord extends SellerReviewRecord = S
   getResolvedCount: () => number;
 }
 
+function getReviewCreatedAtMillis(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof (value as any)?.toMillis === 'function') {
+    const ms = (value as any).toMillis();
+    return typeof ms === 'number' && Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof (value as any)?.seconds === 'number' && Number.isFinite((value as any).seconds)) {
+    return (value as any).seconds * 1000;
+  }
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Deterministically sorts seller review records newest-first by `createdAt`.
+ */
+export function sortSellerReviewsByCreatedAtDesc<TRecord extends SellerReviewRecord>(
+  reviews: readonly TRecord[]
+): TRecord[] {
+  return [...reviews].sort(
+    (a, b) => getReviewCreatedAtMillis((b as any)?.createdAt) - getReviewCreatedAtMillis((a as any)?.createdAt)
+  );
+}
+
+function bucketChunkDocsForSeller<TRecord extends SellerReviewRecord>(
+  docs: readonly TRecord[],
+  targetSellerIds: ReadonlySet<string>
+): Record<string, TRecord[]> {
+  const chunkBuckets: Record<string, TRecord[]> = {};
+  const seenInChunk = new Set<string>();
+  for (const sellerId of targetSellerIds) {
+    chunkBuckets[sellerId] = [];
+  }
+
+  for (const docItem of docs) {
+    if (!docItem || typeof docItem !== 'object') continue;
+    const sId = normalizeSellerId(docItem.sellerId);
+    if (!sId || !targetSellerIds.has(sId)) continue;
+    if (typeof docItem.id === 'string' && docItem.id.trim()) {
+      const key = `${sId}::${docItem.id.trim()}`;
+      if (seenInChunk.has(key)) continue;
+      seenInChunk.add(key);
+    }
+    chunkBuckets[sId].push(docItem);
+  }
+  return chunkBuckets;
+}
+
 /**
  * Creates a session-scoped, in-flight-deduplicated batch loader for `seller_reviews`.
  * Each call to `fetchMissing` queries ONLY uncached, non-in-flight `sellerId`s in bounded `in` chunks.
+ * If a multi-seller chunk hits `chunkLimit`, it falls back to per-seller queries so one high-volume
+ * seller cannot starve other sellers in the same chunk. Failed sellers are never cached as resolved.
  */
 export function createSellerReviewsBatchLoader<TRecord extends SellerReviewRecord = SellerReviewRecord>(
   fetchChunk: (chunkSellerIds: string[], limitCount: number) => Promise<TRecord[]>,
@@ -202,6 +254,7 @@ export function createSellerReviewsBatchLoader<TRecord extends SellerReviewRecor
         queriesExecuted: 0,
         hadErrors: false,
         truncatedChunks: 0,
+        truncatedSellerIds: [],
       };
     }
 
@@ -212,6 +265,8 @@ export function createSellerReviewsBatchLoader<TRecord extends SellerReviewRecor
 
     const reviewsBySeller: Record<string, TRecord[]> = {};
     const loadedSellerIds: string[] = [];
+    const truncatedSellerIdSet = new Set<string>();
+    let queriesExecuted = chunks.length;
     let hadErrors = false;
     let truncatedChunks = 0;
 
@@ -221,28 +276,39 @@ export function createSellerReviewsBatchLoader<TRecord extends SellerReviewRecor
           const chunkSet = new Set(chunk);
           try {
             const docs = await fetchChunk(chunk, chunkLimit);
+
+            if (docs.length >= chunkLimit && chunk.length > 1) {
+              // Isolate each seller in a truncated multi-seller chunk so a high-volume seller
+              // cannot silently truncate or zero-out sibling sellers.
+              await Promise.all(
+                chunk.map(async (sellerId) => {
+                  queriesExecuted += 1;
+                  try {
+                    const singleDocs = await fetchChunk([sellerId], chunkLimit);
+                    if (singleDocs.length >= chunkLimit) {
+                      truncatedChunks += 1;
+                      truncatedSellerIdSet.add(sellerId);
+                    }
+                    const singleBuckets = bucketChunkDocsForSeller(singleDocs, new Set([sellerId]));
+                    reviewsBySeller[sellerId] = singleBuckets[sellerId] ?? [];
+                    loadedSellerIds.push(sellerId);
+                    resolvedIds.add(sellerId);
+                  } catch {
+                    hadErrors = true;
+                  }
+                })
+              );
+              return;
+            }
+
             if (docs.length >= chunkLimit) {
               truncatedChunks += 1;
-            }
-
-            const chunkBuckets: Record<string, TRecord[]> = {};
-            const seenInChunk = new Set<string>();
-            for (const sellerId of chunk) {
-              chunkBuckets[sellerId] = [];
-            }
-
-            for (const docItem of docs) {
-              if (!docItem || typeof docItem !== 'object') continue;
-              const sId = normalizeSellerId(docItem.sellerId);
-              if (!sId || !chunkSet.has(sId)) continue;
-              if (typeof docItem.id === 'string' && docItem.id.trim()) {
-                const key = `${sId}::${docItem.id.trim()}`;
-                if (seenInChunk.has(key)) continue;
-                seenInChunk.add(key);
+              for (const sellerId of chunk) {
+                truncatedSellerIdSet.add(sellerId);
               }
-              chunkBuckets[sId].push(docItem);
             }
 
+            const chunkBuckets = bucketChunkDocsForSeller(docs, chunkSet);
             for (const sellerId of chunk) {
               reviewsBySeller[sellerId] = chunkBuckets[sellerId];
               loadedSellerIds.push(sellerId);
@@ -266,9 +332,10 @@ export function createSellerReviewsBatchLoader<TRecord extends SellerReviewRecor
     return {
       loadedSellerIds,
       reviewsBySeller,
-      queriesExecuted: chunks.length,
+      queriesExecuted,
       hadErrors,
       truncatedChunks,
+      truncatedSellerIds: Array.from(truncatedSellerIdSet).sort(),
     };
   };
 

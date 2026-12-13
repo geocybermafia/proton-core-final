@@ -421,4 +421,84 @@ describe('PROTON Market Hub — Phase 2A: Session Hygiene & Zero-Breaking Founda
     assert.equal(score.balancedScore, Math.round(expectedRaw * 100) / 100);
     assert.equal(score.engagementRate, 37.5);
   });
+
+  it('9. HTTP 503 or network rejection in sendListingAnalyticsEvent does NOT poison sessionStorage or memory throttles and allows retry', async () => {
+    let callCount = 0;
+    let shouldFailWith503 = true;
+
+    globalThis.fetch = (async () => {
+      callCount += 1;
+      if (shouldFailWith503) {
+        return new Response(JSON.stringify({ error: 'Firestore quota exceeded' }), { status: 503 });
+      }
+      return new Response(JSON.stringify({ recorded: true }), { status: 200 });
+    }) as any;
+
+    // Fire 2 simultaneous impressions while pending -> in-flight lock coalesces to 1 POST
+    sendListingAnalyticsEvent({
+      listingId: 'lst_503',
+      sellerId: 'seller_xyz',
+      eventType: 'impression',
+      currentUserId: null,
+    });
+    sendListingAnalyticsEvent({
+      listingId: 'lst_503',
+      sellerId: 'seller_xyz',
+      eventType: 'impression',
+      currentUserId: null,
+    });
+    sendListingAnalyticsEvent({
+      listingId: 'lst_503',
+      sellerId: 'seller_xyz',
+      eventType: 'view',
+      currentUserId: null,
+    });
+
+    await new Promise((r) => setTimeout(r, 25));
+
+    assert.equal(callCount, 2, 'Simultaneous in-flight impression + view coalesce to 2 requests');
+    assert.equal(hasSessionImpression('lst_503'), false, '503 must NOT mark session impression');
+    assert.equal(shouldThrottleClientView('lst_503'), false, '503 must NOT mark view throttle');
+    assert.equal(mockSessionStorage.getItem('proton_imp_seen_lst_503'), null);
+    assert.equal(mockSessionStorage.getItem('proton_view_seen_lst_503'), null);
+
+    // Network throw case also must not poison cache
+    globalThis.fetch = (async () => {
+      callCount += 1;
+      throw new Error('Network down');
+    }) as any;
+    sendListingAnalyticsEvent({
+      listingId: 'lst_503',
+      sellerId: 'seller_xyz',
+      eventType: 'view',
+      currentUserId: null,
+    });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(callCount, 3);
+    assert.equal(shouldThrottleClientView('lst_503'), false);
+
+    // Subsequent 200 OK retry succeeds AND marks caches
+    shouldFailWith503 = false;
+    globalThis.fetch = (async () => {
+      callCount += 1;
+      return new Response(JSON.stringify({ recorded: true }), { status: 200 });
+    }) as any;
+    sendListingAnalyticsEvent({
+      listingId: 'lst_503',
+      sellerId: 'seller_xyz',
+      eventType: 'impression',
+      currentUserId: null,
+    });
+    sendListingAnalyticsEvent({
+      listingId: 'lst_503',
+      sellerId: 'seller_xyz',
+      eventType: 'view',
+      currentUserId: null,
+    });
+    await new Promise((r) => setTimeout(r, 25));
+
+    assert.equal(callCount, 5);
+    assert.equal(hasSessionImpression('lst_503'), true);
+    assert.equal(shouldThrottleClientView('lst_503'), true);
+  });
 });

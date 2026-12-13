@@ -13,6 +13,8 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  Sparkles,
+  CheckCircle2,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { translations } from '../translations';
@@ -101,6 +103,60 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const [showAdjustments, setShowAdjustments] = useState<boolean>(false);
   const [showOriginalFrozen, setShowOriginalFrozen] = useState<boolean>(false);
   const [readingAreaActive, setReadingAreaActive] = useState<boolean>(false);
+
+  // AI Expiry Recognition State
+  const [isAnalyzingExpiry, setIsAnalyzingExpiry] = useState(false);
+  const [aiExpiryResult, setAiExpiryResult] = useState<{
+    detectedDate: string;
+    dateType: string;
+    confidence: number;
+    originalText: string;
+    explanation: string;
+    needsConfirmation: boolean;
+  } | null>(null);
+  const [editableDate, setEditableDate] = useState('');
+  const [showExpiryModal, setShowExpiryModal] = useState(false);
+
+  const handleRecognizeExpiry = async () => {
+    if (!isFrozen || !frozenCanvasRef.current) return;
+    setIsAnalyzingExpiry(true);
+    try {
+      const canvas = frozenCanvasRef.current;
+      const base64 = canvas.toDataURL('image/jpeg', 0.9);
+
+      const resp = await fetch('/api/gemini/analyze-expiry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: base64,
+          language: language === 'ka' ? 'ka' : 'en',
+        }),
+      });
+
+      if (!resp.ok) {
+        throw new Error(`Server returned HTTP ${resp.status}`);
+      }
+
+      const data = await resp.json();
+      setAiExpiryResult(data);
+      setEditableDate(data.detectedDate || '');
+      setShowExpiryModal(true);
+    } catch (err: any) {
+      setAiExpiryResult({
+        detectedDate: '',
+        dateType: 'AMBIGUOUS',
+        confidence: 0,
+        originalText: '',
+        explanation: language === 'ka'
+          ? `მოხდა შეცდომა AI ანალიზისას: ${err?.message || 'Network error'}`
+          : `AI analysis error: ${err?.message || 'Network error'}`,
+        needsConfirmation: true,
+      });
+      setShowExpiryModal(true);
+    } finally {
+      setIsAnalyzingExpiry(false);
+    }
+  };
 
   const zoomRef = useRef<number>(zoom);
   zoomRef.current = zoom;
@@ -1187,6 +1243,123 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* AI Expiry Recognition Button when Frozen */}
+      {isFrozen && (
+        <div className="shrink-0 bg-slate-950/90 border-t border-proton-border px-3 py-2 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={handleRecognizeExpiry}
+            disabled={isAnalyzingExpiry || controlsDisabled}
+            className="w-full max-w-md h-12 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+          >
+            {isAnalyzingExpiry ? (
+              <>
+                <Loader2 size={18} className="animate-spin shrink-0" />
+                <span>{language === 'ka' ? 'AI აანალიზებს თარიღს...' : 'AI Analyzing Date...'}</span>
+              </>
+            ) : (
+              <>
+                <Sparkles size={18} className="shrink-0 text-cyan-300" />
+                <span>{language === 'ka' ? 'ამოიცანი ვადა (AI)' : 'Recognize Expiry (AI)'}</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* AI Expiry Confirmation Modal */}
+      {showExpiryModal && aiExpiryResult && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-100 flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sparkles className="text-purple-400" size={22} />
+                <h3 className="text-lg font-bold">
+                  {language === 'ka' ? 'ვადის AI ამოცნობის შედეგი' : 'AI Expiry Analysis Result'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowExpiryModal(false)}
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-3 text-sm">
+              <div className="flex items-center justify-between bg-slate-800/80 p-3 rounded-xl border border-slate-700/60">
+                <span className="text-slate-400 text-xs font-medium">
+                  {language === 'ka' ? 'თარიღის ტიპი' : 'Date Type'}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 font-mono text-xs font-bold">
+                  {aiExpiryResult.dateType}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between bg-slate-800/80 p-3 rounded-xl border border-slate-700/60">
+                <span className="text-slate-400 text-xs font-medium">
+                  {language === 'ka' ? 'სანდოობის ინდექსი' : 'Confidence'}
+                </span>
+                <span className="font-mono text-xs font-bold text-emerald-400">
+                  {Math.round(aiExpiryResult.confidence * 100)}%
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-slate-300">
+                  {language === 'ka' ? 'ამოცნობილი / შესწორებადი თარიღი' : 'Detected / Editable Date'}
+                </label>
+                <input
+                  type="text"
+                  value={editableDate}
+                  onChange={(e) => setEditableDate(e.target.value)}
+                  placeholder="YYYY-MM-DD or MM/YY"
+                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-sm focus:outline-none focus:border-purple-500"
+                />
+              </div>
+
+              {aiExpiryResult.originalText && (
+                <div className="flex flex-col gap-1 bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs font-mono">
+                  <span className="text-slate-500">{language === 'ka' ? 'ორიგინალი ტექსტი:' : 'Original Text:'}</span>
+                  <span className="text-slate-300">{aiExpiryResult.originalText}</span>
+                </div>
+              )}
+
+              <div className="text-xs text-slate-300 bg-slate-800/50 p-3 rounded-xl border border-slate-700/40">
+                <span className="font-semibold text-purple-300 block mb-1">
+                  {language === 'ka' ? 'AI ანალიზი:' : 'AI Explanation:'}
+                </span>
+                {aiExpiryResult.explanation}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  handleRecognizeExpiry();
+                }}
+                className="flex-1 h-11 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <RefreshCw size={15} />
+                <span>{language === 'ka' ? 'თავიდან სინჯე' : 'Retry'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExpiryModal(false);
+                }}
+                className="flex-1 h-11 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-lg"
+              >
+                <CheckCircle2 size={16} />
+                <span>{language === 'ka' ? 'დადასტურება' : 'Confirm'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Large Ergonomic Mobile Control Bar (Primary Zoom & Freeze/Resume) */}
       <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-2 sm:px-6 sm:py-3">

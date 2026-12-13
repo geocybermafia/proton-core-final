@@ -417,4 +417,26 @@ describe('PROTON Smart Magnifier Phase 1 — Readability & Image Processing', as
     assert.equal(translationsSource.includes('closeAdjustments: "Close adjustments"'), true);
     assert.equal(translationsSource.includes('closeAdjustments: "პარამეტრების დახურვა"'), true);
   });
+
+  it('18. Verifies Phase 1 AI Expiry Recognition integration (server function, route, UI button and review modal)', () => {
+    const serverFile = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/lib/gemini-server.ts'),
+      'utf8'
+    );
+    const serverAppFile = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/serverApp.ts'),
+      'utf8'
+    );
+    const viewSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/SmartMagnifierView.tsx'),
+      'utf8'
+    );
+
+    assert.equal(serverFile.includes('export async function analyzeExpiryDate'), true);
+    assert.equal(serverAppFile.includes('/gemini/analyze-expiry'), true);
+    assert.equal(viewSource.includes('handleRecognizeExpiry'), true);
+    assert.equal(viewSource.includes('Recognize Expiry'), true);
+    assert.equal(viewSource.includes('AI Expiry Analysis Result'), true);
+  });
 });
+

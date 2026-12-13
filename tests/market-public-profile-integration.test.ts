@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
+  computePublicProfileReviewStats,
   createPublicProfileSummaryLoader,
   getPublicProfileListingCoverImage,
   getPublicProfileReviewText,
@@ -247,9 +248,44 @@ test('MarketHub integration preserves lazy lookup (no per-card fetch, no list qu
   assert.equal(detailsSource.includes('onSelectVendor'), true);
   assert.equal(detailsSource.includes('onOpenPublicProfile'), true);
 
-  // VendorReviewsModal preserves review list, submit form, delete action + adds Open Public Profile
+  // VendorReviewsModal preserves review list, submit form, delete action + adds Open Public Profile & edit support
   assert.equal(reviewsSource.includes('onSubmitReview'), true);
   assert.equal(reviewsSource.includes('onDeleteReview'), true);
+  assert.equal(reviewsSource.includes('onUpdateReview'), true);
   assert.equal(reviewsSource.includes('selectedVendorRatingBreakdown'), true);
   assert.equal(reviewsSource.includes('onOpenPublicProfile'), true);
+});
+
+test('computePublicProfileReviewStats divides strictly across valid [1,5] ratings and tracks truncation separately from 24-item page', () => {
+  const stats = computePublicProfileReviewStats(
+    [
+      { rating: 5 },
+      { rating: 4 },
+      { rating: 0 }, // invalid: must be ignored from both sum & denominator
+      { rating: Number.NaN }, // invalid
+      { rating: 6 }, // invalid
+      { rating: undefined as any }, // invalid
+    ],
+    { isTruncated: false }
+  );
+  assert.deepEqual(stats, { count: 2, average: 4.5, isTruncated: false });
+
+  const manyReviews = Array.from({ length: 42 }, (_, idx) => ({
+    rating: idx % 2 === 0 ? 5 : 4,
+  }));
+  const fullStats = computePublicProfileReviewStats(manyReviews, { isTruncated: false });
+  assert.equal(fullStats.count, 42);
+  assert.equal(fullStats.average, 4.5);
+  assert.equal(fullStats.isTruncated, false);
+
+  const cappedStats = computePublicProfileReviewStats(manyReviews, { isTruncated: true });
+  assert.equal(cappedStats.count, 42);
+  assert.equal(cappedStats.isTruncated, true);
+
+  const viewSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/public-profile/PublicProfileView.tsx'),
+    'utf8'
+  );
+  assert.equal(viewSource.includes('fetchPublicProfileReviewsWithStats'), true);
+  assert.equal(viewSource.includes('computePublicProfileReviewStats'), true);
 });

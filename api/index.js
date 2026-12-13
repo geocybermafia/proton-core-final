@@ -4665,6 +4665,89 @@ async function detectClipIssues(caption, duration, sampledBrightness, appLanguag
     return issues;
   }
 }
+async function analyzeExpiryDate(imageBase64, appLanguage = "ka", apiKeyOverride) {
+  const startTime = performance.now();
+  try {
+    const ai = getAi(apiKeyOverride);
+    if (!ai) throw new Error("AI engine not initialized (GEMINI_API_KEY is missing on server)");
+    const cleanBase64 = imageBase64.replace(/^data:image\/[a-z0-9]+;base64,/, "");
+    const imagePart = {
+      inlineData: {
+        mimeType: "image/jpeg",
+        data: cleanBase64
+      }
+    };
+    const prompt = appLanguage === "ka" ? `\u10E8\u10D4\u10DC \u10EE\u10D0\u10E0 \u10D4\u10E5\u10E1\u10DE\u10D4\u10E0\u10E2\u10D8 \u10D9\u10DD\u10DB\u10DE\u10D8\u10E3\u10E2\u10D4\u10E0\u10E3\u10DA\u10D8 \u10DB\u10EE\u10D4\u10D3\u10D5\u10D4\u10DA\u10DD\u10D1\u10D8\u10E1\u10D0 \u10D3\u10D0 \u10D5\u10D0\u10E0\u10D2\u10D8\u10E1\u10D8\u10D0\u10DC\u10DD\u10D1\u10D8\u10E1 \u10D5\u10D0\u10D3\u10D4\u10D1\u10D8\u10E1 \u10D0\u10DC\u10D0\u10DA\u10D8\u10D6\u10D8\u10E1 \u10D8\u10DC\u10DF\u10D8\u10DC\u10D4\u10E0\u10D8. \u10E8\u10D4\u10D8\u10E1\u10EC\u10D0\u10D5\u10DA\u10D4 \u10DB\u10DD\u10EC\u10DD\u10D3\u10D4\u10D1\u10E3\u10DA\u10D8 \u10E1\u10E3\u10E0\u10D0\u10D7\u10D8 (\u10E0\u10DD\u10DB\u10D4\u10DA\u10D8\u10EA \u10D0\u10E1\u10D0\u10EE\u10D0\u10D5\u10E1 \u10DE\u10E0\u10DD\u10D3\u10E3\u10E5\u10E2\u10D8\u10E1, \u10D1\u10DD\u10D7\u10DA\u10D8\u10E1 \u10D0\u10DC \u10E5\u10D8\u10DA\u10D8\u10E1 \u10D4\u10E2\u10D8\u10D9\u10D4\u10E2\u10E1/\u10EC\u10D0\u10E0\u10EC\u10D4\u10E0\u10D0\u10E1). 
+\u10D0\u10DB\u10DD\u10D8\u10EA\u10D0\u10DC\u10D8 \u10D5\u10D0\u10E0\u10D2\u10D8\u10E1\u10D8\u10D0\u10DC\u10DD\u10D1\u10D8\u10E1 \u10D7\u10D0\u10E0\u10D8\u10E6\u10D8, \u10D3\u10D0\u10DB\u10D6\u10D0\u10D3\u10D4\u10D1\u10D8\u10E1 \u10D7\u10D0\u10E0\u10D8\u10E6\u10D8 \u10D0\u10DC Best Before \u10D7\u10D0\u10E0\u10D8\u10E6\u10D8. 
+\u10D2\u10D0\u10D8\u10D7\u10D5\u10D0\u10DA\u10D8\u10E1\u10EC\u10D8\u10DC\u10D4:
+- \u10D0\u10E0\u10D0\u10E1\u10D3\u10E0\u10DD\u10E1 \u10D2\u10D0\u10DB\u10DD\u10D8\u10D2\u10DD\u10DC\u10DD \u10D0\u10DC \u10DB\u10D8\u10D0\u10EC\u10D4\u10E0\u10DD \u10D2\u10D0\u10DB\u10DD\u10E2\u10DD\u10D5\u10D4\u10D1\u10E3\u10DA\u10D8 \u10EA\u10D8\u10E4\u10E0\u10D4\u10D1\u10D8.
+- \u10D2\u10D0\u10D0\u10E0\u10E9\u10D8\u10D4 \u10D3\u10D0\u10DB\u10D6\u10D0\u10D3\u10D4\u10D1\u10D8\u10E1 \u10D7\u10D0\u10E0\u10D8\u10E6\u10D8 (MFG), \u10D5\u10D0\u10E0\u10D2\u10D8\u10E1\u10D8\u10D0\u10DC\u10DD\u10D1\u10D8\u10E1 \u10D5\u10D0\u10D3\u10D0 (EXP) \u10D3\u10D0 Best Before (BB).
+- \u10D7\u10E3 \u10D7\u10D0\u10E0\u10D8\u10E6\u10D8 \u10D1\u10E3\u10DC\u10D3\u10DD\u10D5\u10D0\u10DC\u10D8\u10D0 \u10D0\u10DC \u10D5\u10D4\u10E0 \u10D8\u10D9\u10D8\u10D7\u10EE\u10D4\u10D1\u10D0, \u10D3\u10D0\u10D0\u10E4\u10D8\u10E5\u10E1\u10D8\u10E0\u10D4 detectedDate \u10E0\u10DD\u10D2\u10DD\u10E0\u10EA "", dateType \u10E0\u10DD\u10D2\u10DD\u10E0\u10EA "AMBIGUOUS" \u10D3\u10D0 explanation-\u10E8\u10D8 \u10D0\u10E6\u10EC\u10D4\u10E0\u10D4 \u10E0\u10D0 \u10E9\u10D0\u10DC\u10E1.
+\u10DE\u10D0\u10E1\u10E3\u10EE\u10D8 \u10D3\u10D0\u10D0\u10D1\u10E0\u10E3\u10DC\u10D4 \u10D4\u10E5\u10E1\u10D9\u10DA\u10E3\u10D6\u10D8\u10E3\u10E0\u10D0\u10D3 JSON \u10E4\u10DD\u10E0\u10DB\u10D0\u10E2\u10E8\u10D8 \u10E8\u10D4\u10DB\u10D3\u10D4\u10D2\u10D8 \u10E1\u10E5\u10D4\u10DB\u10D8\u10D7:
+{
+  "detectedDate": "\u10D7\u10D0\u10E0\u10D8\u10E6\u10D8 (\u10DB\u10D0\u10D2: 2026-10-15 \u10D0\u10DC 10.2026) \u10D0\u10DC \u10EA\u10D0\u10E0\u10D8\u10D4\u10DA\u10D8 \u10E1\u10E2\u10E0\u10D8\u10E5\u10DD\u10DC\u10D8 \u10D7\u10E3 \u10D5\u10D4\u10E0 \u10DB\u10DD\u10D8\u10EB\u10D4\u10D1\u10DC\u10D0",
+  "dateType": "EXP" | "MFG" | "BB" | "OTHER" | "AMBIGUOUS",
+  "confidence": 0.0 - 1.0,
+  "originalText": "\u10E1\u10E3\u10E0\u10D0\u10D7\u10D6\u10D4 \u10DC\u10D0\u10DE\u10DD\u10D5\u10DC\u10D8 \u10D6\u10E3\u10E1\u10E2\u10D8 \u10DD\u10E0\u10D8\u10D2\u10D8\u10DC\u10D0\u10DA\u10D8 \u10E2\u10D4\u10E5\u10E1\u10E2\u10D8",
+  "explanation": "\u10D0\u10EE\u10E1\u10DC\u10D0 \u10E5\u10D0\u10E0\u10D7\u10E3\u10DA \u10D4\u10DC\u10D0\u10D6\u10D4",
+  "needsConfirmation": true \u10D0\u10DC false
+}` : `You are an expert computer vision and expiry date recognition specialist for retail inventory. Analyze the provided product package image.
+Identify printed dates (Expiry Date, Best Before, Manufacturing Date).
+Distinguish carefully between MFG, EXP, BB, or other markings. Do not fabricate missing digits. If unreadable, set detectedDate to "", dateType to "AMBIGUOUS".
+Respond EXCLUSIVELY in JSON format with schema:
+{
+  "detectedDate": "YYYY-MM-DD or MM-YYYY or similar string, or empty string if not found",
+  "dateType": "EXP" | "MFG" | "BB" | "OTHER" | "AMBIGUOUS",
+  "confidence": 0.0 to 1.0,
+  "originalText": "Raw text found in image",
+  "explanation": "Explanation in English",
+  "needsConfirmation": true or false
+}`;
+    const response = await ai.models.generateContent({
+      model: "gemini-3.5-flash",
+      contents: { parts: [imagePart, { text: prompt }] },
+      config: {
+        temperature: 0.2,
+        maxOutputTokens: GEMINI_LIMITS.MAX_OUTPUT_TOKENS_STRUCTURED,
+        abortSignal: AbortSignal.timeout(GEMINI_LIMITS.REQUEST_TIMEOUT_MS),
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            detectedDate: { type: Type.STRING },
+            dateType: { type: Type.STRING },
+            confidence: { type: Type.NUMBER },
+            originalText: { type: Type.STRING },
+            explanation: { type: Type.STRING },
+            needsConfirmation: { type: Type.BOOLEAN }
+          },
+          required: ["detectedDate", "dateType", "confidence", "originalText", "explanation", "needsConfirmation"]
+        }
+      }
+    });
+    const text = response.text ? response.text.replace(/```json|```/g, "").trim() : "{}";
+    const parsed = JSON.parse(text);
+    return {
+      detectedDate: parsed.detectedDate || "",
+      dateType: parsed.dateType || "AMBIGUOUS",
+      confidence: typeof parsed.confidence === "number" ? parsed.confidence : 0.5,
+      originalText: parsed.originalText || "",
+      explanation: parsed.explanation || (appLanguage === "ka" ? "\u10D5\u10D4\u10E0 \u10DB\u10DD\u10EE\u10D4\u10E0\u10EE\u10D3\u10D0 \u10D7\u10D0\u10E0\u10D8\u10E6\u10D8\u10E1 \u10D6\u10E3\u10E1\u10E2\u10D8 \u10D0\u10DB\u10DD\u10EA\u10DC\u10DD\u10D1\u10D0." : "Could not reliably determine date."),
+      needsConfirmation: parsed.needsConfirmation !== void 0 ? !!parsed.needsConfirmation : true
+    };
+  } catch (error) {
+    const errStr = error?.message || String(error);
+    console.warn(`[Gemini API] analyzeExpiryDate error: ${redactSensitive(errStr)}`);
+    return {
+      detectedDate: "",
+      dateType: "AMBIGUOUS",
+      confidence: 0,
+      originalText: "",
+      explanation: appLanguage === "ka" ? "AI \u10D0\u10DC\u10D0\u10DA\u10D8\u10D6\u10D8\u10E1\u10D0\u10E1 \u10DB\u10DD\u10EE\u10D3\u10D0 \u10E8\u10D4\u10EA\u10D3\u10DD\u10DB\u10D0 \u10D0\u10DC \u10E1\u10E3\u10E0\u10D0\u10D7\u10D8 \u10D0\u10E0 \u10D8\u10D9\u10D8\u10D7\u10EE\u10D4\u10D1\u10D0. \u10E1\u10EA\u10D0\u10D3\u10D4\u10D7 \u10EE\u10D4\u10DA\u10D0\u10EE\u10DA\u10D0." : "AI analysis failed or image unreadable. Please retry.",
+      needsConfirmation: true
+    };
+  }
+}
 
 // src/serverApp.ts
 init_analyticsServer();
@@ -6699,6 +6782,19 @@ function createApiApp(options) {
     }
   };
   apiRouter.post("/gemini", geminiHandler);
+  apiRouter.post("/gemini/analyze-expiry", async (req, res) => {
+    try {
+      const { imageBase64, language, apiKeyOverride } = req.body || {};
+      if (!imageBase64 || typeof imageBase64 !== "string") {
+        return res.status(400).json({ error: "Missing or invalid imageBase64" });
+      }
+      const lang = language === "ka" ? "ka" : "en";
+      const result = await analyzeExpiryDate(imageBase64, lang, apiKeyOverride);
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({ error: error?.message || "Internal server error" });
+    }
+  });
   const analyticsEventLimiter = rateLimit({
     windowMs: 60 * 1e3,
     // 1 minute

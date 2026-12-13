@@ -229,6 +229,7 @@ import {
   createSellerReviewsBatchLoader,
   extractUniqueSellerIds,
   normalizeValidSellerRatingValue,
+  sortSellerReviewsByCreatedAtDesc,
 } from '../lib/marketSellerRatings';
 import {
   clearSelectedListingIfDeleted,
@@ -1454,6 +1455,11 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   // Trust & Reviews States
   const navigate = useNavigate();
   const [reviewsBySeller, setReviewsBySeller] = useState<Record<string, any[]>>({});
+  const [truncatedRatingSellerIds, setTruncatedRatingSellerIds] = useState<Set<string>>(() => new Set());
+  const [ratingsRetryNonce, setRatingsRetryNonce] = useState<number>(0);
+  const ratingsRetryAttemptsRef = useRef<number>(0);
+  const prevRatingsUidRef = useRef<string | null | undefined>(undefined);
+  const prevVisibleSellerIdsKeyRef = useRef<string>('');
   const [selectedVendor, setSelectedVendor] = useState<{ id: string, name: string } | null>(null);
   const [sellerPublicProfiles, setSellerPublicProfiles] = useState<Record<string, PublicProfileLinkSummary | null>>({});
   const [reviewRating, setReviewRating] = useState<number>(5);
@@ -1566,8 +1572,28 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   }, [listings, selectedListing?.sellerId, selectedVendor?.id, editingListing?.sellerId, viewMode, user?.uid]);
 
   useEffect(() => {
-    if (authLoading || !visibleSellerIdsKey) return;
+    if (authLoading) return;
+    const currentUid = user?.uid ?? null;
+    const uidChanged =
+      prevRatingsUidRef.current !== undefined && prevRatingsUidRef.current !== currentUid;
+    prevRatingsUidRef.current = currentUid;
+
+    if (uidChanged) {
+      sellerRatingsLoaderRef.current?.invalidate();
+      setReviewsBySeller({});
+      setTruncatedRatingSellerIds(new Set());
+      ratingsRetryAttemptsRef.current = 0;
+    }
+
+    if (prevVisibleSellerIdsKeyRef.current !== visibleSellerIdsKey) {
+      prevVisibleSellerIdsKeyRef.current = visibleSellerIdsKey;
+      ratingsRetryAttemptsRef.current = 0;
+    }
+
+    if (!visibleSellerIdsKey) return;
+
     let isActive = true;
+    let retryTimerId: number | null = null;
     const sellerIds = visibleSellerIdsKey.split(',').filter(Boolean);
 
     void sellerRatingsLoaderRef.current!
@@ -1580,8 +1606,32 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             ...result.reviewsBySeller,
           }));
         }
+        if (result.truncatedChunks > 0) {
+          console.warn('[MarketHub] Seller ratings batch fetch hit chunk read cap:', {
+            truncatedChunks: result.truncatedChunks,
+            truncatedSellerIds: result.truncatedSellerIds,
+          });
+          if (result.truncatedSellerIds.length > 0) {
+            setTruncatedRatingSellerIds((prev) => {
+              const next = new Set(prev);
+              for (const id of result.truncatedSellerIds) {
+                next.add(id);
+              }
+              return next;
+            });
+          }
+        }
         if (result.hadErrors) {
           console.warn('[MarketHub] Seller ratings batch fetch encountered partial errors.');
+          const attempt = ratingsRetryAttemptsRef.current;
+          if (attempt < 2) {
+            ratingsRetryAttemptsRef.current = attempt + 1;
+            retryTimerId = window.setTimeout(() => {
+              if (isActive) {
+                setRatingsRetryNonce((n) => n + 1);
+              }
+            }, 1500 * (attempt + 1));
+          }
         }
       })
       .catch((err) => {
@@ -1590,8 +1640,11 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
     return () => {
       isActive = false;
+      if (retryTimerId !== null) {
+        window.clearTimeout(retryTimerId);
+      }
     };
-  }, [authLoading, visibleSellerIdsKey]);
+  }, [authLoading, user?.uid, visibleSellerIdsKey, ratingsRetryNonce]);
 
   const sellerRatings = useMemo(
     () => aggregateSellerRatingsFromBuckets(reviewsBySeller),
@@ -1608,51 +1661,85 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       return;
     }
     const vendorId = selectedVendor.id;
+    let isActive = true;
+    let unsubscribe = () => {};
     setVendorReviewsLoadedForId(null);
-    const qVendorReviews = query(
-      collection(db, 'seller_reviews'),
-      where('sellerId', '==', vendorId),
-      limit(50)
-    );
-    const unsubscribe = onSnapshot(qVendorReviews, (snapshot) => {
-      const list = snapshot.docs.map(d => ({
-        id: d.id,
-        ...d.data()
-      }));
-      setVendorReviews(list);
-      setVendorReviewsLoadedForId(vendorId);
-      sellerRatingsLoaderRef.current?.markResolved(vendorId);
-      setReviewsBySeller((prev) => ({
-        ...prev,
-        [vendorId]: list,
-      }));
-    }, (err) => {
-      console.warn("Firestore vendor reviews fallback:", err);
-    });
-    return () => unsubscribe();
+
+    const subscribeModalReviews = (useOrderedQuery: boolean) => {
+      const qVendorReviews = useOrderedQuery
+        ? query(
+            collection(db, 'seller_reviews'),
+            where('sellerId', '==', vendorId),
+            orderBy('createdAt', 'desc'),
+            limit(50)
+          )
+        : query(
+            collection(db, 'seller_reviews'),
+            where('sellerId', '==', vendorId)
+          );
+
+      unsubscribe = onSnapshot(
+        qVendorReviews,
+        (snapshot) => {
+          if (!isActive) return;
+          const rawList = snapshot.docs.map((d) => ({
+            id: d.id,
+            ...d.data(),
+          }));
+          const orderedPage = useOrderedQuery
+            ? rawList
+            : sortSellerReviewsByCreatedAtDesc(rawList).slice(0, 50);
+          setVendorReviews(orderedPage);
+          setVendorReviewsLoadedForId(vendorId);
+        },
+        (err: any) => {
+          if (!isActive) return;
+          if (useOrderedQuery && err?.code === 'failed-precondition') {
+            unsubscribe();
+            subscribeModalReviews(false);
+            return;
+          }
+          console.warn('Firestore vendor reviews fallback:', err);
+        }
+      );
+    };
+
+    subscribeModalReviews(true);
+    return () => {
+      isActive = false;
+      unsubscribe();
+    };
   }, [selectedVendor?.id]);
 
   const selectedVendorReviews = useMemo(() => {
     if (!selectedVendor) return [];
     if (vendorReviewsLoadedForId === selectedVendor.id) return vendorReviews;
-    return reviewsBySeller[selectedVendor.id] ?? [];
+    return sortSellerReviewsByCreatedAtDesc(reviewsBySeller[selectedVendor.id] ?? []).slice(0, 50);
   }, [selectedVendor, vendorReviews, vendorReviewsLoadedForId, reviewsBySeller]);
 
   const selectedVendorRatingBreakdown = useMemo(() => {
     const counts: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-    if (!selectedVendor || selectedVendorReviews.length === 0) {
+    if (!selectedVendor) {
+      return { counts, total: 0 };
+    }
+    const bucketReviews = reviewsBySeller[selectedVendor.id];
+    const sourceReviews =
+      Array.isArray(bucketReviews) && bucketReviews.length > 0
+        ? bucketReviews
+        : selectedVendorReviews;
+    if (sourceReviews.length === 0) {
       return { counts, total: 0 };
     }
     let total = 0;
-    for (let i = 0; i < selectedVendorReviews.length; i++) {
-      const validRating = normalizeValidSellerRatingValue(selectedVendorReviews[i]?.rating);
+    for (let i = 0; i < sourceReviews.length; i++) {
+      const validRating = normalizeValidSellerRatingValue(sourceReviews[i]?.rating);
       if (validRating === null) continue;
       const bucket = Math.min(5, Math.max(1, Math.round(validRating)));
       counts[bucket] = (counts[bucket] || 0) + 1;
       total += 1;
     }
     return { counts, total };
-  }, [selectedVendor, selectedVendorReviews]);
+  }, [selectedVendor, reviewsBySeller, selectedVendorReviews]);
 
   const [selectedReviewOrderId, setSelectedReviewOrderId] = useState<string>('');
   const [reviewedOrderIds, setReviewedOrderIds] = useState<Set<string>>(new Set());
@@ -1777,6 +1864,22 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       return;
     }
 
+    const normalizedListingId =
+      typeof targetOrder.listingId === 'string' ? targetOrder.listingId.trim() : '';
+    if (!normalizedListingId || !/^[a-zA-Z0-9_-]{1,128}$/.test(normalizedListingId)) {
+      showToast(
+        language === 'ka'
+          ? 'შეკვეთის განცხადების იდენტიფიკატორი ვერ მოიძებნა.'
+          : 'Missing valid listing reference for this order.',
+        'error'
+      );
+      return;
+    }
+
+    const safeBuyerName =
+      (user.displayName || user.email?.split('@')[0] || 'Anonymous').trim().slice(0, 100) ||
+      'Anonymous';
+
     setIsSubmittingReview(true);
     try {
       const docId = `rev_${targetOrder.id}`;
@@ -1798,15 +1901,33 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       
       await setDoc(reviewDocRef, {
         orderId: targetOrder.id,
-        listingId: targetOrder.listingId || '',
+        listingId: normalizedListingId,
         buyerId: user.uid,
-        buyerName: user.displayName || user.email?.split('@')[0] || 'Anonymous',
+        buyerName: safeBuyerName,
         sellerId: selectedVendor.id,
         rating: reviewRating,
         text: cleanText,
         createdAt: serverTimestamp()
       });
-      
+
+      const localReview = {
+        id: docId,
+        orderId: targetOrder.id,
+        listingId: normalizedListingId,
+        buyerId: user.uid,
+        buyerName: safeBuyerName,
+        sellerId: selectedVendor.id,
+        rating: reviewRating,
+        text: cleanText,
+        createdAt: { seconds: Math.floor(Date.now() / 1000) },
+      };
+      setReviewsBySeller((prev) => {
+        const currentBucket = prev[selectedVendor.id] ?? [];
+        return {
+          ...prev,
+          [selectedVendor.id]: [localReview, ...currentBucket.filter((r) => r.id !== docId)],
+        };
+      });
       setReviewedOrderIds(prev => new Set([...prev, targetOrder.id]));
       setReviewText('');
       setReviewRating(5);
@@ -1824,9 +1945,92 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     }
   };
 
+  const handleUpdateReview = async (
+    reviewId: string,
+    nextRating: number,
+    nextText: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!user) {
+      const msg = language === 'ka' ? 'გთხოვთ გაიაროთ ავტორიზაცია.' : 'Please sign in first.';
+      return { ok: false, error: msg };
+    }
+    if (!reviewId || !/^[a-zA-Z0-9_-]{1,128}$/.test(reviewId)) {
+      const msg = language === 'ka' ? 'შეფასების იდენტიფიკატორი არასწორია.' : 'Invalid review identifier.';
+      return { ok: false, error: msg };
+    }
+    const cleanText = nextText.trim();
+    if (!cleanText || cleanText.length > 2000) {
+      const msg =
+        language === 'ka'
+          ? 'შეფასების ტექსტი უნდა იყოს 1-დან 2000 სიმბოლომდე.'
+          : 'Review text must be between 1 and 2,000 characters.';
+      return { ok: false, error: msg };
+    }
+    if (!Number.isFinite(nextRating) || nextRating < 1 || nextRating > 5) {
+      const msg =
+        language === 'ka'
+          ? 'გთხოვთ აირჩიოთ რეიტინგი 1-დან 5-მდე.'
+          : 'Please choose a rating between 1 and 5.';
+      return { ok: false, error: msg };
+    }
+    const safeBuyerName =
+      (user.displayName || user.email?.split('@')[0] || 'Anonymous').trim().slice(0, 100) ||
+      'Anonymous';
+
+    try {
+      await updateDoc(doc(db, 'seller_reviews', reviewId), {
+        rating: nextRating,
+        text: cleanText,
+        buyerName: safeBuyerName,
+      });
+      setVendorReviews((prev) =>
+        prev.map((r) =>
+          r.id === reviewId ? { ...r, rating: nextRating, text: cleanText, buyerName: safeBuyerName } : r
+        )
+      );
+      setReviewsBySeller((prev) => {
+        const next: Record<string, any[]> = {};
+        let changed = false;
+        for (const [sellerKey, list] of Object.entries(prev)) {
+          if (list.some((r) => r.id === reviewId)) {
+            changed = true;
+            next[sellerKey] = list.map((r) =>
+              r.id === reviewId
+                ? { ...r, rating: nextRating, text: cleanText, buyerName: safeBuyerName }
+                : r
+            );
+          } else {
+            next[sellerKey] = list;
+          }
+        }
+        return changed ? next : prev;
+      });
+      showToast(language === 'ka' ? 'შეფასება განახლდა!' : 'Review updated!', 'success');
+      return { ok: true };
+    } catch (err: any) {
+      console.error('Error updating review:', err);
+      const errMsg = language === 'ka' ? 'შეფასების განახლება ვერ მოხერხდა.' : 'Could not update review.';
+      showToast(errMsg, 'error');
+      return { ok: false, error: errMsg };
+    }
+  };
+
   const executeDeleteReview = async (reviewId: string): Promise<{ ok: boolean; error?: string }> => {
     try {
       await deleteDoc(doc(db, 'seller_reviews', reviewId));
+      setVendorReviews((prev) => prev.filter((r) => r.id !== reviewId));
+      setReviewsBySeller((prev) => {
+        const next: Record<string, any[]> = {};
+        let changed = false;
+        for (const [sellerKey, list] of Object.entries(prev)) {
+          const filtered = list.filter((r) => r.id !== reviewId);
+          if (filtered.length !== list.length) {
+            changed = true;
+          }
+          next[sellerKey] = filtered;
+        }
+        return changed ? next : prev;
+      });
       showToast(language === 'ka' ? "შეფასება წაიშალა." : "Review deleted.", 'success');
       return { ok: true };
     } catch (err) {
@@ -3757,7 +3961,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
   }, [sellerAnalyticsOverview]);
 
   const loadSellerAnalytics = useCallback(async () => {
-    if (!user) {
+    const expectedUid = user?.uid ?? null;
+    if (!expectedUid) {
       setSellerAnalyticsOverview(null);
       setSellerAnalyticsUnavailableReason(undefined);
       return;
@@ -3765,6 +3970,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     setSellerAnalyticsLoading(true);
     try {
       const res = await fetchSellerAnalyticsOverview();
+      if (auth.currentUser?.uid !== expectedUid) return;
       setSellerAnalyticsOverview(res.overview);
       setSellerAnalyticsUnavailableReason(res.unavailableReason);
     } catch {
@@ -3772,7 +3978,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     } finally {
       setSellerAnalyticsLoading(false);
     }
-  }, [user]);
+  }, [user?.uid]);
 
   useEffect(() => {
     if (!user) {
@@ -3781,6 +3987,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
       return;
     }
     if (
+      viewMode === 'browse' ||
       (viewMode === 'my-listings' && profileSubMode === 'selling') ||
       viewMode === 'rankings'
     ) {
@@ -8093,6 +8300,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
     selectedOrderId={selectedReviewOrderId}
     onSelectOrderId={setSelectedReviewOrderId}
     onDeleteReview={handleDeleteReview}
+    onUpdateReview={handleUpdateReview}
+    isRatingTruncated={selectedVendor ? truncatedRatingSellerIds.has(selectedVendor.id) : false}
     reviewRating={reviewRating}
     onChangeReviewRating={setReviewRating}
     reviewText={reviewText}

@@ -13,9 +13,11 @@ import {
   createSellerReviewsBatchLoader,
   extractUniqueSellerIds,
   normalizeValidSellerRatingValue,
+  sortSellerReviewsByCreatedAtDesc,
   type SellerReviewRecord,
 } from '../src/lib/marketSellerRatings';
 import { MarketListingCard } from '../src/components/market-hub/MarketListingCard';
+import { VendorReviewsModal } from '../src/components/market-hub/VendorReviewsModal';
 import type { Listing } from '../src/types';
 
 describe('PROTON MarketHub — B-1.2 Seller Ratings Aggregation & Batch Loader', () => {
@@ -280,7 +282,7 @@ describe('PROTON MarketHub — B-1.2 Seller Ratings Aggregation & Batch Loader',
     assert.equal(cappedRes.truncatedChunks, 1);
   });
 
-  test('9. MarketHub.tsx removes global limit(20) seller_reviews query and wires cached seller-scoped batch loading', () => {
+  test('9. MarketHub.tsx removes global limit(20) seller_reviews query and enforces cache, truncation, listingId, edit, and ownerStats invariants', () => {
     const src = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/MarketHub.tsx'),
       'utf8'
@@ -294,5 +296,119 @@ describe('PROTON MarketHub — B-1.2 Seller Ratings Aggregation & Batch Loader',
     assert.ok(src.includes("where('sellerId', 'in', chunkIds)"));
     assert.ok(src.includes('aggregateSellerRatingsFromBuckets'));
     assert.ok(src.includes('normalizeValidSellerRatingValue'));
+    assert.ok(src.includes('sellerRatingsLoaderRef.current?.invalidate()'));
+    assert.ok(src.includes('result.truncatedChunks > 0'));
+    assert.ok(src.includes('result.truncatedSellerIds'));
+    assert.ok(src.includes("orderBy('createdAt', 'desc')"));
+    assert.equal(
+      src.includes('sellerRatingsLoaderRef.current?.markResolved(vendorId)'),
+      false,
+      'Modal 50-doc snapshot must NOT mark seller permanently resolved in batch loader'
+    );
+    assert.equal(
+      src.includes("listingId: targetOrder.listingId || ''"),
+      false,
+      'Must guard invalid/empty listingId before calling Firestore instead of submitting empty string'
+    );
+    assert.ok(src.includes('handleUpdateReview'));
+    assert.ok(src.includes("viewMode === 'browse' ||"));
+  });
+
+  test('10. Multi-seller truncated chunk isolates sellers individually so high-volume seller cannot starve siblings', async () => {
+    const queryCalls: string[][] = [];
+    const loader = createSellerReviewsBatchLoader(
+      async (chunkIds) => {
+        queryCalls.push(chunkIds);
+        if (chunkIds.length > 1) {
+          // Simulate hitting chunkLimit (3) solely with seller_heavy docs
+          return [
+            { id: 'h1', sellerId: 'seller_heavy', rating: 5 },
+            { id: 'h2', sellerId: 'seller_heavy', rating: 5 },
+            { id: 'h3', sellerId: 'seller_heavy', rating: 5 },
+          ];
+        }
+        if (chunkIds[0] === 'seller_heavy') {
+          return [
+            { id: 'h1', sellerId: 'seller_heavy', rating: 5 },
+            { id: 'h2', sellerId: 'seller_heavy', rating: 4 },
+            { id: 'h3', sellerId: 'seller_heavy', rating: 5 },
+          ];
+        }
+        if (chunkIds[0] === 'seller_sibling') {
+          return [{ id: 's1', sellerId: 'seller_sibling', rating: 4 }];
+        }
+        return [];
+      },
+      { chunkLimit: 3 }
+    );
+
+    const res = await loader.fetchMissing(['seller_heavy', 'seller_sibling']);
+    assert.equal(res.queriesExecuted, 3, '1 multi-seller query + 2 isolated per-seller queries');
+    assert.equal(res.truncatedChunks, 1);
+    assert.deepEqual(res.truncatedSellerIds, ['seller_heavy']);
+    assert.equal(res.reviewsBySeller.seller_heavy.length, 3);
+    assert.equal(res.reviewsBySeller.seller_sibling.length, 1);
+    assert.deepEqual(queryCalls[0], ['seller_heavy', 'seller_sibling']);
+  });
+
+  test('11. sortSellerReviewsByCreatedAtDesc sorts Firestore timestamps, numeric ms, and missing dates newest-first', () => {
+    const sorted = sortSellerReviewsByCreatedAtDesc([
+      { id: 'oldest', sellerId: 's1', rating: 3, createdAt: { seconds: 100 } },
+      { id: 'missing', sellerId: 's1', rating: 2 },
+      { id: 'newest', sellerId: 's1', rating: 5, createdAt: { toMillis: () => 500_000 } },
+      { id: 'middle', sellerId: 's1', rating: 4, createdAt: 250_000 },
+    ]);
+    assert.deepEqual(
+      sorted.map((r) => r.id),
+      ['newest', 'middle', 'oldest', 'missing']
+    );
+  });
+
+  test('12. VendorReviewsModal renders inline Edit control only for review author and displays aggregate vs latest caption', () => {
+    const theme = {
+      card: '',
+      input: '',
+      accent: '',
+      accentBg: '',
+      border: '',
+      muted: '',
+      text: '',
+      subtext: '',
+      tagMuted: '',
+      cardAlt: '',
+      badgeBg: '',
+      bgHover: '',
+      overlay: '',
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(VendorReviewsModal, {
+        selectedVendor: { id: 'seller_1', name: 'Nika Shop' },
+        onClose: () => {},
+        language: 'en',
+        currentTheme: theme,
+        user: { uid: 'buyer_author' },
+        sellerRatings: { seller_1: { avg: 4.5, count: 65 } },
+        selectedVendorRatingBreakdown: { counts: { 5: 40, 4: 20, 3: 5, 2: 0, 1: 0 }, total: 65 },
+        selectedVendorReviews: [
+          { id: 'rev_own', sellerId: 'seller_1', buyerId: 'buyer_author', buyerName: 'Me', rating: 5, text: 'Great!' },
+          { id: 'rev_other', sellerId: 'seller_1', buyerId: 'buyer_other', buyerName: 'Other', rating: 4, text: 'Nice' },
+        ],
+        vendorBuyerOrderKeys: new Set(),
+        onDeleteReview: () => {},
+        onUpdateReview: async () => ({ ok: true }),
+        isRatingTruncated: true,
+        reviewRating: 5,
+        onChangeReviewRating: () => {},
+        reviewText: '',
+        onChangeReviewText: () => {},
+        onSubmitReview: () => {},
+        isSubmittingReview: false,
+      })
+    );
+
+    const editMatches = html.match(/aria-label="Edit review"/g) || [];
+    assert.equal(editMatches.length, 1, 'Only the author own review renders the Edit button');
+    assert.ok(html.includes('65+'));
+    assert.ok(html.includes('Latest 2 of 65+'));
   });
 });

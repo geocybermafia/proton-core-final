@@ -39,9 +39,11 @@ import {
 } from '../../lib/publicProfile';
 import {
   PublicProfileListingSummary,
+  PublicProfileReviewStats,
   PublicProfileReviewSummary,
+  computePublicProfileReviewStats,
   fetchPublicProfileListings,
-  fetchPublicProfileReviews,
+  fetchPublicProfileReviewsWithStats,
   getPublicProfileByHandle,
   getPublicProfileListingCoverImage,
   getPublicProfileReviewText,
@@ -187,6 +189,11 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   const [listingsError, setListingsError] = useState(false);
 
   const [reviews, setReviews] = useState<PublicProfileReviewSummary[]>([]);
+  const [reviewStatsMeta, setReviewStatsMeta] = useState<PublicProfileReviewStats>({
+    count: 0,
+    average: 0,
+    isTruncated: false,
+  });
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewsError, setReviewsError] = useState(false);
 
@@ -255,6 +262,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     if (!profile) {
       setListings([]);
       setReviews([]);
+      setReviewStatsMeta({ count: 0, average: 0, isTruncated: false });
       setListingsLoading(false);
       setReviewsLoading(false);
       setListingsError(false);
@@ -288,20 +296,23 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     if (profile.showReviews !== false) {
       setReviewsLoading(true);
       setReviewsError(false);
-      fetchPublicProfileReviews(profile.uid, 24)
-        .then((items) => {
+      fetchPublicProfileReviewsWithStats(profile.uid, 24)
+        .then(({ reviews: pageItems, stats }) => {
           if (!active) return;
-          setReviews(items);
+          setReviews(pageItems);
+          setReviewStatsMeta(stats);
           setReviewsLoading(false);
         })
         .catch(() => {
           if (!active) return;
           setReviews([]);
+          setReviewStatsMeta({ count: 0, average: 0, isTruncated: false });
           setReviewsError(true);
           setReviewsLoading(false);
         });
     } else {
       setReviews([]);
+      setReviewStatsMeta({ count: 0, average: 0, isTruncated: false });
       setReviewsLoading(false);
       setReviewsError(false);
     }
@@ -371,17 +382,11 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   );
 
   const reviewStats = useMemo(() => {
-    if (reviews.length === 0) return { count: 0, average: 0 };
-    const validRatings = reviews
-      .map((r) => (typeof r.rating === 'number' && Number.isFinite(r.rating) ? r.rating : 0))
-      .filter((r) => r > 0);
-    if (validRatings.length === 0) return { count: reviews.length, average: 0 };
-    const sum = validRatings.reduce((acc, v) => acc + v, 0);
-    return {
-      count: reviews.length,
-      average: Math.round((sum / validRatings.length) * 10) / 10,
-    };
-  }, [reviews]);
+    if (reviewStatsMeta.count > 0 || reviewStatsMeta.isTruncated) {
+      return reviewStatsMeta;
+    }
+    return computePublicProfileReviewStats(reviews);
+  }, [reviewStatsMeta, reviews]);
 
   const shareUrl = useMemo(() => {
     if (!profile) return '';
@@ -795,7 +800,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                         <Star className="w-4 h-4 fill-amber-400 text-amber-400 shrink-0" />
                         <span className="font-medium">{reviewStats.average.toFixed(1)}</span>
                         <span className="text-proton-muted">
-                          ({reviewStats.count})
+                          ({reviewStats.count}{reviewStats.isTruncated ? '+' : ''})
                         </span>
                       </a>
                     )}
@@ -1085,12 +1090,24 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                         <Star className="w-4 h-4 fill-amber-400 text-amber-400 shrink-0" />
                         <span className="font-semibold">{reviewStats.average.toFixed(1)}</span>
                         <span className="text-proton-muted">
-                          · {reviewStats.count}{' '}
-                          {isKa ? 'შეფასება' : reviewStats.count === 1 ? 'review' : 'reviews'}
+                          · {reviewStats.count}{reviewStats.isTruncated ? '+' : ''}{' '}
+                          {isKa
+                            ? 'შეფასება'
+                            : reviewStats.count === 1 && !reviewStats.isTruncated
+                              ? 'review'
+                              : 'reviews'}
                         </span>
                       </div>
                     )}
                   </div>
+
+                  {!reviewsLoading && !reviewsError && reviewStats.count > reviews.length && reviews.length > 0 && (
+                    <p className="text-xs text-proton-muted px-1">
+                      {isKa
+                        ? `ნაჩვენებია ბოლო ${reviews.length} შეფასება (სულ ${reviewStats.count}${reviewStats.isTruncated ? '+' : ''})`
+                        : `Showing latest ${reviews.length} of ${reviewStats.count}${reviewStats.isTruncated ? '+' : ''} reviews`}
+                    </p>
+                  )}
 
                   {reviewsLoading && (
                     <div className="space-y-3 animate-pulse">
@@ -1114,7 +1131,10 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                   {!reviewsLoading && !reviewsError && reviews.length > 0 && (
                     <div className="space-y-3">
                       {reviews.map((review) => {
-                        const rating = Math.max(0, Math.min(5, Math.round(review.rating || 0)));
+                        const rating =
+                          typeof review.rating === 'number' && Number.isFinite(review.rating)
+                            ? Math.max(0, Math.min(5, Math.round(review.rating)))
+                            : 0;
                         const dateLabel = formatReviewDate(review.createdAt, isKa);
                         const reviewerName =
                           review.buyerName?.trim() || (isKa ? 'მყიდველი' : 'Buyer');
