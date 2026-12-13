@@ -15,7 +15,11 @@ import {
   ZoomOut,
   Sparkles,
   CheckCircle2,
+  Trash2,
+  AlertCircle,
 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../firebase';
 import { cn } from '../lib/utils';
 import { translations } from '../translations';
 import {
@@ -48,12 +52,54 @@ import {
   type ReadabilityMode,
 } from '../lib/magnifierImageProcessing';
 
+export interface SavedExpiryCheck {
+  id: string;
+  expDate: string;
+  confirmedAt: number;
+  rawText: string;
+}
+
 export interface SmartMagnifierViewProps {
   language?: 'en' | 'ka';
+  onConfirm?: (entry: SavedExpiryCheck) => void;
+}
+
+function getExpiryChecksStorageKey(uid?: string | null): string {
+  return `proton_expiry_checks_${uid || 'guest'}`;
+}
+
+function loadSavedExpiryChecks(uid?: string | null): SavedExpiryCheck[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(getExpiryChecksStorageKey(uid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is SavedExpiryCheck =>
+        Boolean(item) &&
+        typeof item.id === 'string' &&
+        typeof item.expDate === 'string' &&
+        (typeof item.confirmedAt === 'number' || typeof item.confirmedAt === 'string') &&
+        typeof item.rawText === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedExpiryChecks(uid: string | null | undefined, items: SavedExpiryCheck[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(getExpiryChecksStorageKey(uid), JSON.stringify(items));
+  } catch {
+    // Ignore storage quota/access errors
+  }
 }
 
 export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   language = 'ka',
+  onConfirm,
 }) => {
   const t = translations[language].magnifier;
   const languageRef = useRef<'en' | 'ka'>(language);
@@ -104,8 +150,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const [showOriginalFrozen, setShowOriginalFrozen] = useState<boolean>(false);
   const [readingAreaActive, setReadingAreaActive] = useState<boolean>(false);
 
-  // AI Expiry Recognition State
+  // AI Expiry Recognition & Saved Checks State
+  const [currentUid, setCurrentUid] = useState<string>(() => auth?.currentUser?.uid || 'guest');
   const [isAnalyzingExpiry, setIsAnalyzingExpiry] = useState(false);
+  const [expiryError, setExpiryError] = useState<string | null>(null);
   const [aiExpiryResult, setAiExpiryResult] = useState<{
     detectedDate: string;
     dateType: string;
@@ -116,46 +164,194 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   } | null>(null);
   const [editableDate, setEditableDate] = useState('');
   const [showExpiryModal, setShowExpiryModal] = useState(false);
+  const [savedChecks, setSavedChecks] = useState<SavedExpiryCheck[]>(() =>
+    loadSavedExpiryChecks(auth?.currentUser?.uid)
+  );
+
+  useEffect(() => {
+    if (!auth || typeof onAuthStateChanged !== 'function') return;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      const nextUid = user?.uid || 'guest';
+      setCurrentUid(nextUid);
+      setSavedChecks(loadSavedExpiryChecks(nextUid));
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const formatExpiryHttpError = useCallback(
+    (status: number, serverBodyText: string): string => {
+      const isKa = languageRef.current === 'ka';
+      let parsedMessage = '';
+      if (serverBodyText) {
+        try {
+          const parsed = JSON.parse(serverBodyText);
+          parsedMessage =
+            (isKa ? parsed?.messageKa : parsed?.messageEn) ||
+            parsed?.error ||
+            parsed?.message ||
+            '';
+        } catch {
+          parsedMessage = serverBodyText.slice(0, 160);
+        }
+      }
+
+      if (status === 401) {
+        return isKa
+          ? 'ავტორიზაცია ვერ დადასტურდა ან სესია ამოიწურა (HTTP 401). გთხოვთ შეხვიდეთ თავიდან.'
+          : 'Authentication required or session expired (HTTP 401). Please sign in again.';
+      }
+      if (status === 429) {
+        return isKa
+          ? 'AI მოთხოვნების ლიმიტი ამოიწურა (HTTP 429). გთხოვთ სცადოთ მცირე ხნით მოგვიანებით.'
+          : 'AI rate limit reached (HTTP 429). Please wait a moment and try again.';
+      }
+      if (status === 502 || status === 503) {
+        return isKa
+          ? `AI სერვისი დროებით მიუწვდომელია (HTTP ${status}). გთხოვთ სცადოთ მოგვიანებით.`
+          : `AI service is temporarily unavailable (HTTP ${status}). Please try again later.`;
+      }
+      if (parsedMessage) {
+        return isKa
+          ? `AI ანალიზის შეცდომა (HTTP ${status}): ${parsedMessage}`
+          : `AI analysis failed (HTTP ${status}): ${parsedMessage}`;
+      }
+      return isKa
+        ? `სერვერის შეცდომა (HTTP ${status}). გთხოვთ სცადოთ თავიდან.`
+        : `Server error (HTTP ${status}). Please try again.`;
+    },
+    []
+  );
 
   const handleRecognizeExpiry = async () => {
     if (!isFrozen || !frozenCanvasRef.current) return;
+    setExpiryError(null);
     setIsAnalyzingExpiry(true);
+
     try {
+      let token: string | undefined;
+      try {
+        token = await auth.currentUser?.getIdToken();
+      } catch {
+        token = undefined;
+      }
+
+      if (!token) {
+        const signInMsg =
+          language === 'ka'
+            ? 'ვადის AI ამოცნობისთვის საჭიროა ანგარიშში შესვლა (ავტორიზაცია).'
+            : 'Please sign in to use AI expiry date recognition.';
+        setExpiryError(signInMsg);
+        setShowExpiryModal(false);
+        return;
+      }
+
       const canvas = frozenCanvasRef.current;
       const base64 = canvas.toDataURL('image/jpeg', 0.9);
 
-      const resp = await fetch('/api/gemini/analyze-expiry', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: base64,
-          language: language === 'ka' ? 'ka' : 'en',
-        }),
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      };
+
+      try {
+        const savedAi = localStorage.getItem('proton_ai_settings');
+        if (savedAi) {
+          const parsedAi = JSON.parse(savedAi);
+          if (parsedAi && typeof parsedAi.customApiKey === 'string' && parsedAi.customApiKey.trim()) {
+            headers['x-custom-api-key'] = parsedAi.customApiKey.trim();
+          }
+        }
+      } catch {
+        // Ignore malformed local AI settings
+      }
+
+      const payloadBody = JSON.stringify({
+        imageBase64: base64,
+        language: language === 'ka' ? 'ka' : 'en',
       });
 
+      let resp = await fetch('/api/gemini/analyze-expiry', {
+        method: 'POST',
+        headers,
+        body: payloadBody,
+      });
+
+      if (resp.status === 401 && auth.currentUser) {
+        try {
+          const refreshedToken = await auth.currentUser.getIdToken(true);
+          if (refreshedToken) {
+            headers['Authorization'] = `Bearer ${refreshedToken}`;
+            resp = await fetch('/api/gemini/analyze-expiry', {
+              method: 'POST',
+              headers,
+              body: payloadBody,
+            });
+          }
+        } catch {
+          // Keep original 401 response for user-facing error handling
+        }
+      }
+
       if (!resp.ok) {
-        throw new Error(`Server returned HTTP ${resp.status}`);
+        const errBodyText = await resp.text().catch(() => '');
+        throw new Error(formatExpiryHttpError(resp.status, errBodyText));
       }
 
       const data = await resp.json();
+      setExpiryError(null);
       setAiExpiryResult(data);
       setEditableDate(data.detectedDate || '');
       setShowExpiryModal(true);
     } catch (err: any) {
-      setAiExpiryResult({
-        detectedDate: '',
-        dateType: 'AMBIGUOUS',
-        confidence: 0,
-        originalText: '',
-        explanation: language === 'ka'
-          ? `მოხდა შეცდომა AI ანალიზისას: ${err?.message || 'Network error'}`
-          : `AI analysis error: ${err?.message || 'Network error'}`,
-        needsConfirmation: true,
-      });
-      setShowExpiryModal(true);
+      const fallbackMsg =
+        language === 'ka'
+          ? `მოხდა შეცდომა AI ანალიზისას: ${err?.message || 'ქსელური შეცდომა'}`
+          : `AI analysis error: ${err?.message || 'Network error'}`;
+      setExpiryError(err?.message || fallbackMsg);
+      setShowExpiryModal(false);
     } finally {
       setIsAnalyzingExpiry(false);
     }
+  };
+
+  const handleConfirmExpiry = () => {
+    const trimmedDate = editableDate.trim();
+    if (!trimmedDate) {
+      setExpiryError(
+        language === 'ka'
+          ? 'გთხოვთ შეიყვანოთ თარიღი დადასტურებამდე.'
+          : 'Please enter a date before confirming.'
+      );
+      return;
+    }
+
+    const uid = auth.currentUser?.uid || currentUid || 'guest';
+    const entry: SavedExpiryCheck = {
+      id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      expDate: trimmedDate,
+      confirmedAt: Date.now(),
+      rawText: aiExpiryResult?.originalText || '',
+    };
+
+    const nextChecks = [entry, ...loadSavedExpiryChecks(uid)];
+    persistSavedExpiryChecks(uid, nextChecks);
+    setSavedChecks(nextChecks);
+    setExpiryError(null);
+    onConfirm?.(entry);
+    setShowExpiryModal(false);
+  };
+
+  const handleDeleteSavedCheck = (id: string) => {
+    const uid = auth.currentUser?.uid || currentUid || 'guest';
+    const nextChecks = savedChecks.filter((item) => item.id !== id);
+    persistSavedExpiryChecks(uid, nextChecks);
+    setSavedChecks(nextChecks);
+  };
+
+  const handleClearSavedChecks = () => {
+    const uid = auth.currentUser?.uid || currentUid || 'guest';
+    persistSavedExpiryChecks(uid, []);
+    setSavedChecks([]);
   };
 
   const zoomRef = useRef<number>(zoom);
@@ -1244,6 +1440,29 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         </div>
       </div>
 
+      {/* Bilingual AI Expiry Error Banner */}
+      {expiryError && !showExpiryModal && (
+        <div
+          role="alert"
+          className="shrink-0 bg-rose-500/10 border-t border-rose-500/30 px-3 py-2 sm:px-6"
+        >
+          <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 text-xs text-rose-500 font-medium">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle size={16} className="shrink-0" />
+              <span className="leading-snug break-words">{expiryError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExpiryError(null)}
+              aria-label={language === 'ka' ? 'შეტყობინების დახურვა' : 'Dismiss error'}
+              className="min-w-[44px] min-h-[44px] rounded-xl border border-rose-500/30 hover:bg-rose-500/15 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* AI Expiry Recognition Button when Frozen */}
       {isFrozen && (
         <div className="shrink-0 bg-slate-950/90 border-t border-proton-border px-3 py-2 flex items-center justify-center">
@@ -1332,6 +1551,15 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 </span>
                 {aiExpiryResult.explanation}
               </div>
+              {expiryError && (
+                <div
+                  role="alert"
+                  className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2 flex items-center gap-2"
+                >
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{expiryError}</span>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2 pt-2">
@@ -1340,7 +1568,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 onClick={() => {
                   handleRecognizeExpiry();
                 }}
-                className="flex-1 h-11 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RefreshCw size={15} />
                 <span>{language === 'ka' ? 'თავიდან სინჯე' : 'Retry'}</span>
@@ -1348,10 +1576,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setShowExpiryModal(false);
-                }}
-                className="flex-1 h-11 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-lg"
+                onClick={handleConfirmExpiry}
+                className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-lg"
               >
                 <CheckCircle2 size={16} />
                 <span>{language === 'ka' ? 'დადასტურება' : 'Confirm'}</span>
@@ -1441,6 +1667,90 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               </>
             )}
           </button>
+        </div>
+      </div>
+
+      {/* Compact Mobile-Friendly Saved Expiry Checks List */}
+      <div
+        aria-label={language === 'ka' ? 'შენახული ვადის შემოწმებები' : 'Saved Expiry Checks'}
+        className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-2 sm:px-6"
+      >
+        <div className="max-w-4xl mx-auto space-y-1.5">
+          <div className="flex items-center justify-between gap-2 min-h-[36px]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-bold text-proton-text truncate">
+                {language === 'ka' ? 'შენახული შემოწმებები' : 'Saved Checks'}
+              </span>
+              <span className="px-2 py-0.5 rounded-lg bg-proton-bg border border-proton-border text-[11px] font-mono font-bold text-proton-muted">
+                {savedChecks.length}
+              </span>
+            </div>
+            {savedChecks.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearSavedChecks}
+                className="min-h-[44px] px-3 py-1.5 rounded-xl bg-proton-bg border border-proton-border hover:border-rose-500/40 text-xs font-semibold text-rose-500 inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <Trash2 size={14} className="shrink-0" />
+                <span>{language === 'ka' ? 'გასუფთავება' : 'Clear all'}</span>
+              </button>
+            )}
+          </div>
+
+          {savedChecks.length === 0 ? (
+            <p className="text-[11px] text-proton-muted leading-snug">
+              {language === 'ka'
+                ? 'დადასტურებული ვადები აქ გამოჩნდება.'
+                : 'Confirmed expiry dates will appear here.'}
+            </p>
+          ) : (
+            <ul className="max-h-32 sm:max-h-40 overflow-y-auto space-y-1.5 pr-0.5">
+              {savedChecks.map((check) => {
+                let formattedTime = '';
+                try {
+                  formattedTime = new Date(check.confirmedAt).toLocaleString(
+                    language === 'ka' ? 'ka-GE' : 'en-US',
+                    { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
+                  );
+                } catch {
+                  formattedTime = '';
+                }
+                return (
+                  <li
+                    key={check.id}
+                    className="flex items-center justify-between gap-2 bg-proton-bg border border-proton-border rounded-xl px-3 py-1.5"
+                  >
+                    <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs sm:text-sm font-bold text-proton-text">
+                          {check.expDate}
+                        </span>
+                        {formattedTime && (
+                          <span className="text-[11px] text-proton-muted">
+                            {formattedTime}
+                          </span>
+                        )}
+                      </div>
+                      {check.rawText && (
+                        <span className="text-[11px] font-mono text-proton-muted truncate">
+                          {check.rawText}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSavedCheck(check.id)}
+                      aria-label={language === 'ka' ? 'ჩანაწერის წაშლა' : 'Delete check'}
+                      title={language === 'ka' ? 'ჩანაწერის წაშლა' : 'Delete check'}
+                      className="min-w-[44px] min-h-[44px] rounded-xl border border-proton-border hover:border-rose-500/40 text-proton-muted hover:text-rose-500 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       </div>
     </section>
