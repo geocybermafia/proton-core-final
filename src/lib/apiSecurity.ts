@@ -84,6 +84,7 @@ export const API_ROUTE_SECURITY_POLICY = [
   { method: "GET", path: "/health", access: "public", auth: "none", rateLimit: "none" },
   { method: "GET", path: "/storage/file/:uid/:filename", access: "public_cdn_proxy", auth: "none", rateLimit: "none" },
   { method: "POST", path: "/storage/upload-listing-image", access: "authenticated", auth: "firebase_id_token", rateLimit: "ip" },
+  { method: "POST", path: "/storage/upload-avatar", access: "authenticated", auth: "firebase_id_token", rateLimit: "ip" },
   { method: "POST", path: "/storage/delete-listing-image", access: "authenticated_owner", auth: "firebase_id_token", rateLimit: "ip" },
   { method: "DELETE", path: "/storage/file/:uid/:filename", access: "authenticated_owner", auth: "firebase_id_token", rateLimit: "ip" },
   { method: "POST", path: "/storage/create-clip-upload-url", access: "authenticated", auth: "firebase_id_token", rateLimit: "ip" },

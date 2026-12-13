@@ -9,6 +9,18 @@ export interface TaskPlan {
   firstSteps: string[];
 }
 
+export class GeminiServiceError extends Error {
+  statusCode: number;
+  code: string;
+
+  constructor(message: string, statusCode: 502 | 503, code: string) {
+    super(message);
+    this.name = "GeminiServiceError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
 const MAX_AI_CLIENT_CACHE = 32;
 const aiInstances = new Map<string, GoogleGenAI>();
 
@@ -454,10 +466,16 @@ export async function generatePersonaAvatar(persona: Persona, apiKeyOverride?: s
 }
 
 export async function generateOrEditImage(prompt: string, imageBase64?: string, apiKeyOverride?: string) {
-  try {
-    const ai = getAi(apiKeyOverride);
-    if (!ai) throw new Error("AI engine not initialized");
+  const ai = getAi(apiKeyOverride);
+  if (!ai) {
+    throw new GeminiServiceError(
+      "AI image service is not configured (GEMINI_API_KEY is missing on server).",
+      503,
+      "gemini/configuration-missing"
+    );
+  }
 
+  try {
     const response = await ai.models.generateImages({
       model: 'imagen-3.0-generate-002',
       prompt: prompt,
@@ -473,38 +491,36 @@ export async function generateOrEditImage(prompt: string, imageBase64?: string, 
     if (imageBytes) {
       return `data:image/jpeg;base64,${imageBytes}`;
     }
-    throw new Error("No image data returned from Gemini API");
+    throw new GeminiServiceError(
+      "Gemini image generation returned no image data.",
+      502,
+      "gemini/image-generation-empty"
+    );
   } catch (error: any) {
+    if (error instanceof GeminiServiceError) {
+      throw error;
+    }
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateOrEditImage fallback triggered: ${redactSensitive(errStr)}`);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="100%" height="100%">
-      <rect width="100%" height="100%" fill="#0c111d"/>
-      <circle cx="200" cy="200" r="160" fill="url(#grad)" opacity="0.15"/>
-      <defs>
-        <radialGradient id="grad" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#00f2ff"/>
-          <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-        </radialGradient>
-      </defs>
-      <g transform="translate(200, 200)">
-        <polygon points="0,-120 104,-60 104,60 0,120 -104,60 -104,-60" fill="none" stroke="#00f2ff" stroke-width="2" opacity="0.4"/>
-        <polygon points="0,-100 86,-50 86,50 0,100 -86,50 -86,-50" fill="none" stroke="#bc77ff" stroke-width="1.5" opacity="0.6"/>
-        <circle cx="0" cy="0" r="40" fill="#00f2ff" opacity="0.1"/>
-        <circle cx="0" cy="0" r="20" fill="#bc77ff" opacity="0.3"/>
-        <path d="M-50,0 Q0,-80 50,0" fill="none" stroke="#00f2ff" stroke-dasharray="4,4" stroke-width="2"/>
-        <path d="M-50,0 Q0,80 50,0" fill="none" stroke="#bc77ff" stroke-dasharray="4,4" stroke-width="2"/>
-      </g>
-      <text x="200" y="320" fill="#00f2ff" font-family="monospace" font-size="12" letter-spacing="2" text-anchor="middle" opacity="0.8">PROTON SYSTEM LAYER</text>
-      <text x="200" y="340" fill="#a4b3c6" font-family="sans-serif" font-size="10" font-weight="bold" text-anchor="middle" opacity="0.6">OFFLINE GENERATION FOR: ${escapeXml(prompt.toUpperCase().substring(0, 30))}...</text>
-    </svg>`;
-    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+    console.warn(`[Gemini API] generateOrEditImage failed: ${redactSensitive(errStr, [apiKeyOverride])}`);
+    throw new GeminiServiceError(
+      "Gemini image generation failed.",
+      502,
+      "gemini/image-generation-failed"
+    );
   }
 }
 
 export async function generateSpeech(text: string, voiceName: string = 'Kore', apiKeyOverride?: string) {
+  const ai = getAi(apiKeyOverride);
+  if (!ai) {
+    throw new GeminiServiceError(
+      "AI speech service is not configured (GEMINI_API_KEY is missing on server).",
+      503,
+      "gemini/configuration-missing"
+    );
+  }
+
   try {
-    const ai = getAi(apiKeyOverride);
-    if (!ai) throw new Error("AI engine not initialized");
     const response = await ai.models.generateContent({
       model: "gemini-3.1-flash-tts-preview",
       contents: [{ parts: [{ text: text }] }],
@@ -521,14 +537,24 @@ export async function generateSpeech(text: string, voiceName: string = 'Kore', a
 
     const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!base64Audio) {
-      throw new Error("No audio data returned from Gemini API");
+      throw new GeminiServiceError(
+        "Gemini speech synthesis returned no audio data.",
+        502,
+        "gemini/speech-synthesis-empty"
+      );
     }
     return base64Audio.replace(/^data:audio\/[a-z0-9]+;base64,/, "");
   } catch (error: any) {
+    if (error instanceof GeminiServiceError) {
+      throw error;
+    }
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateSpeech fallback triggered: ${redactSensitive(errStr)}`);
-    // Return standard 1-second blank WAV audio in base64
-    return "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+    console.warn(`[Gemini API] generateSpeech failed: ${redactSensitive(errStr, [apiKeyOverride])}`);
+    throw new GeminiServiceError(
+      "Gemini speech synthesis failed.",
+      502,
+      "gemini/speech-synthesis-failed"
+    );
   }
 }
 

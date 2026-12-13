@@ -20,7 +20,8 @@ import {
   generateStrategicObjective,
   expandObjectiveAnalysis,
   detectClipIssues,
-  analyzeExpiryDate
+  analyzeExpiryDate,
+  GeminiServiceError
 } from "./lib/gemini-server.js";
 import { GEMINI_LIMITS, validateGeminiRequest } from "./lib/geminiValidation.js";
 import {
@@ -938,6 +939,20 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
         .substring(0, 200);
       console.warn(`Gemini Request [action: ${action}] error:`, safeErrSummary);
       
+      if (error instanceof GeminiServiceError || error?.statusCode === 502 || error?.statusCode === 503) {
+        const statusCode = error?.statusCode === 503 ? 503 : 502;
+        return res.status(statusCode).json({
+          error: error instanceof GeminiServiceError
+            ? error.message
+            : (statusCode === 503
+              ? "AI service is not configured or unavailable."
+              : "Upstream Gemini processing failed."),
+          code: error instanceof GeminiServiceError
+            ? error.code
+            : (statusCode === 503 ? "gemini/service-unavailable" : "gemini/upstream-error"),
+        });
+      }
+
       if (errStr.includes("429") || errStr.toLowerCase().includes("quota") || errStr.toLowerCase().includes("limit") || errStr.includes("RESOURCE_EXHAUSTED")) {
         const errorMsg = JSON.stringify({
           isQuotaError: true,

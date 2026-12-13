@@ -3765,6 +3765,16 @@ function validateGeminiRequest(body, options) {
 }
 
 // src/lib/gemini-server.ts
+var GeminiServiceError = class extends Error {
+  statusCode;
+  code;
+  constructor(message, statusCode, code) {
+    super(message);
+    this.name = "GeminiServiceError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+};
 var MAX_AI_CLIENT_CACHE = 32;
 var aiInstances = /* @__PURE__ */ new Map();
 function redactSensitive(input, extraSecrets = []) {
@@ -3780,9 +3790,6 @@ function redactSensitive(input, extraSecrets = []) {
     }
   }
   return str.replace(/AIza[0-9A-Za-z\-_]{15,}/g, "[REDACTED_API_KEY]").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").replace(/([?&](?:key|api_key|token|access_token)=)[^&\s"']+/gi, "$1[REDACTED]").replace(/(x-goog-api-key|x-custom-api-key)\s*[:=]\s*[^\s,;]+/gi, "$1:[REDACTED]").substring(0, 120);
-}
-function escapeXml(value) {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function getAi(apiKeyOverride) {
   const rawKey = apiKeyOverride || process.env.GEMINI_API_KEY;
@@ -4119,9 +4126,15 @@ async function generatePersonaAvatar(persona, apiKeyOverride) {
   }
 }
 async function generateOrEditImage(prompt, imageBase64, apiKeyOverride) {
+  const ai = getAi(apiKeyOverride);
+  if (!ai) {
+    throw new GeminiServiceError(
+      "AI image service is not configured (GEMINI_API_KEY is missing on server).",
+      503,
+      "gemini/configuration-missing"
+    );
+  }
   try {
-    const ai = getAi(apiKeyOverride);
-    if (!ai) throw new Error("AI engine not initialized");
     const response = await ai.models.generateImages({
       model: "imagen-3.0-generate-002",
       prompt,
@@ -4136,37 +4149,34 @@ async function generateOrEditImage(prompt, imageBase64, apiKeyOverride) {
     if (imageBytes) {
       return `data:image/jpeg;base64,${imageBytes}`;
     }
-    throw new Error("No image data returned from Gemini API");
+    throw new GeminiServiceError(
+      "Gemini image generation returned no image data.",
+      502,
+      "gemini/image-generation-empty"
+    );
   } catch (error) {
+    if (error instanceof GeminiServiceError) {
+      throw error;
+    }
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateOrEditImage fallback triggered: ${redactSensitive(errStr)}`);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="100%" height="100%">
-      <rect width="100%" height="100%" fill="#0c111d"/>
-      <circle cx="200" cy="200" r="160" fill="url(#grad)" opacity="0.15"/>
-      <defs>
-        <radialGradient id="grad" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#00f2ff"/>
-          <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-        </radialGradient>
-      </defs>
-      <g transform="translate(200, 200)">
-        <polygon points="0,-120 104,-60 104,60 0,120 -104,60 -104,-60" fill="none" stroke="#00f2ff" stroke-width="2" opacity="0.4"/>
-        <polygon points="0,-100 86,-50 86,50 0,100 -86,50 -86,-50" fill="none" stroke="#bc77ff" stroke-width="1.5" opacity="0.6"/>
-        <circle cx="0" cy="0" r="40" fill="#00f2ff" opacity="0.1"/>
-        <circle cx="0" cy="0" r="20" fill="#bc77ff" opacity="0.3"/>
-        <path d="M-50,0 Q0,-80 50,0" fill="none" stroke="#00f2ff" stroke-dasharray="4,4" stroke-width="2"/>
-        <path d="M-50,0 Q0,80 50,0" fill="none" stroke="#bc77ff" stroke-dasharray="4,4" stroke-width="2"/>
-      </g>
-      <text x="200" y="320" fill="#00f2ff" font-family="monospace" font-size="12" letter-spacing="2" text-anchor="middle" opacity="0.8">PROTON SYSTEM LAYER</text>
-      <text x="200" y="340" fill="#a4b3c6" font-family="sans-serif" font-size="10" font-weight="bold" text-anchor="middle" opacity="0.6">OFFLINE GENERATION FOR: ${escapeXml(prompt.toUpperCase().substring(0, 30))}...</text>
-    </svg>`;
-    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+    console.warn(`[Gemini API] generateOrEditImage failed: ${redactSensitive(errStr, [apiKeyOverride])}`);
+    throw new GeminiServiceError(
+      "Gemini image generation failed.",
+      502,
+      "gemini/image-generation-failed"
+    );
   }
 }
 async function generateSpeech(text, voiceName = "Kore", apiKeyOverride) {
+  const ai = getAi(apiKeyOverride);
+  if (!ai) {
+    throw new GeminiServiceError(
+      "AI speech service is not configured (GEMINI_API_KEY is missing on server).",
+      503,
+      "gemini/configuration-missing"
+    );
+  }
   try {
-    const ai = getAi(apiKeyOverride);
-    if (!ai) throw new Error("AI engine not initialized");
     const response = await ai.models.generateContent({
       model: "gemini-3.1-flash-tts-preview",
       contents: [{ parts: [{ text }] }],
@@ -4182,13 +4192,24 @@ async function generateSpeech(text, voiceName = "Kore", apiKeyOverride) {
     });
     const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!base64Audio) {
-      throw new Error("No audio data returned from Gemini API");
+      throw new GeminiServiceError(
+        "Gemini speech synthesis returned no audio data.",
+        502,
+        "gemini/speech-synthesis-empty"
+      );
     }
     return base64Audio.replace(/^data:audio\/[a-z0-9]+;base64,/, "");
   } catch (error) {
+    if (error instanceof GeminiServiceError) {
+      throw error;
+    }
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] generateSpeech fallback triggered: ${redactSensitive(errStr)}`);
-    return "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+    console.warn(`[Gemini API] generateSpeech failed: ${redactSensitive(errStr, [apiKeyOverride])}`);
+    throw new GeminiServiceError(
+      "Gemini speech synthesis failed.",
+      502,
+      "gemini/speech-synthesis-failed"
+    );
   }
 }
 async function architectTask(project, temperature = 0.9, apiKeyOverride) {
@@ -6853,6 +6874,13 @@ function createApiApp(options) {
       }
       safeErrSummary = safeErrSummary.replace(/AIza[0-9A-Za-z\-_]{15,}/g, "[REDACTED_API_KEY]").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").replace(/([?&](?:key|api_key|token|access_token)=)[^&\s"']+/gi, "$1[REDACTED]").replace(/(x-goog-api-key|x-custom-api-key)\s*[:=]\s*[^\s,;]+/gi, "$1:[REDACTED]").substring(0, 200);
       console.warn(`Gemini Request [action: ${action}] error:`, safeErrSummary);
+      if (error instanceof GeminiServiceError || error?.statusCode === 502 || error?.statusCode === 503) {
+        const statusCode = error?.statusCode === 503 ? 503 : 502;
+        return res.status(statusCode).json({
+          error: error instanceof GeminiServiceError ? error.message : statusCode === 503 ? "AI service is not configured or unavailable." : "Upstream Gemini processing failed.",
+          code: error instanceof GeminiServiceError ? error.code : statusCode === 503 ? "gemini/service-unavailable" : "gemini/upstream-error"
+        });
+      }
       if (errStr.includes("429") || errStr.toLowerCase().includes("quota") || errStr.toLowerCase().includes("limit") || errStr.includes("RESOURCE_EXHAUSTED")) {
         const errorMsg = JSON.stringify({
           isQuotaError: true,
