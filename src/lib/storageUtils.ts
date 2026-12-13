@@ -827,50 +827,172 @@ export async function uploadProductImage(
 }
 
 /**
- * Helper specifically for uploading user avatar images to Firebase Storage.
- * Accepts File, Blob, or string (Base64 or existing HTTP/HTTPS URL).
+ * Helper specifically for uploading user avatar images securely via Proton's server route
+ * to Supabase Storage authenticated with Firebase ID token.
+ * Accepts File, Blob, or string (Base64/data URI or existing HTTP/HTTPS URL).
  * Returns the HTTPS download URL.
  */
 export async function uploadAvatarImage(
   userId: string,
   avatar: File | Blob | string
 ): Promise<string> {
+  if (!userId || typeof userId !== 'string' || !userId.trim()) {
+    throw new Error('A valid user UID is required to upload avatar images.');
+  }
+
   if (typeof avatar === 'string') {
     if (avatar.startsWith('http://') || avatar.startsWith('https://')) {
       return avatar;
     }
-    const { blob, contentType } = base64ToBlob(avatar);
-    const timestamp = Date.now();
-    const path = `avatars/${userId}/avatar_${timestamp}.png`;
-    const result = await uploadFileToStorage({
-      path,
-      file: blob,
-      metadata: {
-        contentType,
-        customMetadata: {
-          uploadedBy: userId,
-          type: 'avatar',
-        },
-      },
-    });
-    return result.downloadUrl;
-  } else {
-    const contentType = avatar.type || 'image/png';
-    const timestamp = Date.now();
-    const path = `avatars/${userId}/avatar_${timestamp}.png`;
-    const result = await uploadFileToStorage({
-      path,
-      file: avatar,
-      metadata: {
-        contentType,
-        customMetadata: {
-          uploadedBy: userId,
-          type: 'avatar',
-        },
-      },
-    });
-    return result.downloadUrl;
   }
+
+  let dataUri: string;
+  if (typeof avatar === 'string') {
+    dataUri = avatar.startsWith('data:') ? avatar : `data:image/png;base64,${avatar}`;
+  } else {
+    dataUri = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(avatar);
+    });
+  }
+
+  if (!auth?.currentUser) {
+    throw new Error('User must be authenticated with Firebase to upload avatar images.');
+  }
+
+  dispatchProtonDebugEvent({
+    type: 'storage-start',
+    provider: 'supabase-server',
+    bucket: 'avatars',
+    userId,
+  });
+
+  const requestPayload = JSON.stringify({
+    image: dataUri,
+  });
+
+  const MAX_ATTEMPTS = 2;
+  let lastError: any = null;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const activeUser = auth?.currentUser;
+    if (!activeUser) {
+      throw new Error('User must be authenticated with Firebase to upload avatar images.');
+    }
+
+    const idToken = await activeUser.getIdToken(true);
+
+    let response: Response;
+    try {
+      response = await fetch('/api/storage/upload-avatar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`,
+        },
+        credentials: 'include',
+        body: requestPayload,
+      });
+    } catch (networkErr: any) {
+      console.warn('[StorageUtils] Network error during avatar upload attempt:', networkErr);
+      lastError = networkErr;
+      break;
+    }
+
+    const contentType = (response?.headers && typeof response.headers.get === 'function')
+      ? (response.headers.get('content-type') || '').toLowerCase()
+      : '';
+    let rawText = '';
+
+    if (typeof response?.text === 'function') {
+      try {
+        rawText = await response.text();
+      } catch {}
+    }
+
+    const isHtml = contentType.includes('text/html') ||
+      rawText.trim().toLowerCase().startsWith('<!doctype') ||
+      rawText.trim().toLowerCase().startsWith('<html');
+
+    if (isHtml) {
+      const errorMsg = `Server endpoint returned an HTML document instead of JSON (HTTP ${response.status}).`;
+      const error: any = new Error(errorMsg);
+      error.statusCode = response.status;
+      error.isHtmlResponse = true;
+      lastError = error;
+      console.warn(`[StorageUtils] Non-JSON HTML response intercepted (HTTP ${response.status})`);
+      break;
+    }
+
+    let parsedJson: any = null;
+    if (rawText) {
+      if (contentType.includes('application/json') || rawText.trim().startsWith('{') || rawText.trim().startsWith('[')) {
+        try {
+          parsedJson = JSON.parse(rawText);
+        } catch {
+          parsedJson = null;
+        }
+      }
+    } else if (typeof response?.json === 'function') {
+      try {
+        parsedJson = await response.json();
+      } catch {}
+    }
+
+    const uploadedUrl = parsedJson?.url || parsedJson?.publicUrl;
+    if (response.ok && typeof uploadedUrl === 'string' && uploadedUrl) {
+      dispatchProtonDebugEvent({
+        type: 'storage-success',
+        provider: 'supabase-server',
+        bucket: 'avatars',
+        path: parsedJson?.path,
+        downloadUrl: uploadedUrl,
+      });
+
+      return uploadedUrl;
+    }
+
+    if (!parsedJson) {
+      const errorMsg = `Invalid server response (HTTP ${response.status}): ${rawText.substring(0, 100)}`;
+      const error: any = new Error(errorMsg);
+      error.statusCode = response.status;
+      lastError = error;
+      console.warn(`[StorageUtils] Non-JSON response received: ${errorMsg}`);
+      break;
+    }
+
+    const errorMessage = parsedJson?.error || parsedJson?.message || `HTTP ${response.status}: ${response.statusText}`;
+    const error: any = new Error(errorMessage);
+    error.statusCode = response.status;
+    error.reason = parsedJson?.reason || parsedJson?.details;
+    error.code = parsedJson?.code;
+    lastError = error;
+
+    if (response.status === 401 && attempt < MAX_ATTEMPTS) {
+      dispatchProtonDebugEvent({
+        type: 'storage-retry',
+        provider: 'supabase-server',
+        bucket: 'avatars',
+        attempt,
+        code: `HTTP_${response.status}`,
+      });
+      continue;
+    }
+
+    break;
+  }
+
+  dispatchProtonDebugEvent({
+    type: 'storage-error',
+    provider: 'supabase-server',
+    bucket: 'avatars',
+    code: `HTTP_${lastError?.statusCode || 'UNKNOWN'}`,
+    message: lastError?.message || 'Avatar upload failed',
+  });
+
+  throw lastError || new Error('Avatar upload failed');
 }
 
 function base64ToBlob(base64Data: string): { blob: Blob; contentType: string } {

@@ -64,6 +64,10 @@ import { ClipUploadModal } from './clips/ClipUploadModal';
 import { ClipStoreDrawer } from './clips/ClipStoreDrawer';
 import { ClipAutoFixModal } from './clips/ClipAutoFixModal';
 
+const PENDING_COMMENT_TEXT_KEY = 'proton_pending_comment_text';
+const PENDING_ACTION_TYPE_KEY = 'proton_pending_action_type';
+const PENDING_CLIP_ID_KEY = 'proton_pending_clip_id';
+
 // Simple IndexedDB wrapper for local caching of larger videos
 const initDB = (): Promise<IDBDatabase> => {
   return new Promise((resolve, reject) => {
@@ -241,6 +245,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [likedClipIds, setLikedClipIds] = useState<{ [clipId: string]: boolean }>({});
   const likingInFlightRef = useRef<Set<string>>(new Set());
+  const pendingActionInFlightRef = useRef<boolean>(false);
 
   // Comment Drawer State
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
@@ -606,15 +611,32 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     });
   }, []);
 
+  const clearPendingAuthActionStorage = useCallback(() => {
+    try {
+      sessionStorage.removeItem(PENDING_COMMENT_TEXT_KEY);
+      sessionStorage.removeItem(PENDING_ACTION_TYPE_KEY);
+      sessionStorage.removeItem(PENDING_CLIP_ID_KEY);
+    } catch (storageErr) {
+      console.warn('[ClipsView] Failed to clear pending action storage:', storageErr);
+    }
+  }, []);
+
   // Like Action (Atomic per-user subcollection + transactional counter)
-  const handleLike = async (clip: Clip) => {
+  const handleLike = async (clip: Clip): Promise<boolean> => {
     if (!currentUser) {
+      try {
+        sessionStorage.setItem(PENDING_ACTION_TYPE_KEY, 'like');
+        sessionStorage.setItem(PENDING_CLIP_ID_KEY, clip.id);
+        sessionStorage.removeItem(PENDING_COMMENT_TEXT_KEY);
+      } catch (storageErr) {
+        console.warn('[ClipsView] Failed to store pending like action:', storageErr);
+      }
       setPendingActionType('like');
       setShowAuthModalPrompt(true);
-      return;
+      return false;
     }
 
-    if (likingInFlightRef.current.has(clip.id)) return;
+    if (likingInFlightRef.current.has(clip.id)) return false;
 
     if (clip.id.startsWith('preset-')) {
       const wasLiked = Boolean(likedClipIds[clip.id]);
@@ -623,7 +645,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
       const nextCount = nextLiked ? baseCount + 1 : Math.max(0, baseCount - 1);
       setLikedClipIds(prev => ({ ...prev, [clip.id]: nextLiked }));
       setClips(prev => prev.map(c => (c.id === clip.id ? { ...c, likesCount: nextCount } : c)));
-      return;
+      return true;
     }
 
     likingInFlightRef.current.add(clip.id);
@@ -644,12 +666,14 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
 
       setLikedClipIds(prev => ({ ...prev, [clip.id]: result.liked }));
       setClips(prev => prev.map(c => (c.id === clip.id ? { ...c, likesCount: result.likesCount } : c)));
+      return true;
     } catch (err: any) {
       console.error("[ClipsView] Atomic like transaction failed:", err);
       const errMsg = err instanceof ClipSecurityError
         ? (language === 'ka' ? err.messageKa : err.message)
         : (language === 'ka' ? 'მოწონების განახლება ვერ მოხერხდა' : 'Failed to update like');
       showToast(errMsg, 'error');
+      return false;
     } finally {
       likingInFlightRef.current.delete(clip.id);
     }
@@ -804,39 +828,49 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
     setIsCommentsOpen(true);
   };
 
-  const handleCommentSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!commentText.trim() || !activeClipForComments) return;
+  const submitCommentForClip = async (targetClip: Clip, rawText: string): Promise<boolean> => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return false;
 
     if (!currentUser) {
-      sessionStorage.setItem('proton_pending_comment_text', commentText);
+      try {
+        sessionStorage.setItem(PENDING_COMMENT_TEXT_KEY, rawText);
+        sessionStorage.setItem(PENDING_ACTION_TYPE_KEY, 'comment');
+        sessionStorage.setItem(PENDING_CLIP_ID_KEY, targetClip.id);
+      } catch (storageErr) {
+        console.warn('[ClipsView] Failed to store pending comment draft:', storageErr);
+      }
       setPendingActionType('comment');
       setShowAuthModalPrompt(true);
-      return;
+      return false;
     }
 
-    if (activeClipForComments.id.startsWith('preset-')) {
+    if (targetClip.id.startsWith('preset-')) {
       const demoComment: ClipComment = {
         id: `local-${Date.now()}`,
-        clipId: activeClipForComments.id,
+        clipId: targetClip.id,
         userId: currentUser.uid,
         userName: currentUser.displayName || 'Proton User',
         userAvatar: currentUser.photoURL || '',
-        text: commentText.trim(),
+        text: trimmed,
         createdAt: new Date().toISOString()
       };
       setLocalComments(prev => ({
         ...prev,
-        [activeClipForComments.id]: [demoComment, ...(prev[activeClipForComments.id] || [])]
+        [targetClip.id]: [demoComment, ...(prev[targetClip.id] || [])]
       }));
       setComments(prev => [demoComment, ...prev]);
       setCommentText('');
-      return;
+      showToast(
+        language === 'ka' ? 'კომენტარი დაემატა!' : 'Comment posted!',
+        'success'
+      );
+      return true;
     }
 
     setIsSubmittingComment(true);
     try {
-      const clipId = activeClipForComments.id;
+      const clipId = targetClip.id;
       const clipRef = doc(db, 'clips', clipId);
       const commentRef = doc(collection(db, 'clips', clipId, 'comments'));
 
@@ -850,7 +884,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
           userId: currentUser.uid,
           userName: currentUser.displayName,
           userAvatar: currentUser.photoURL,
-          text: commentText,
+          text: rawText,
           createdAt: serverTimestamp(),
         })
       );
@@ -862,16 +896,121 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
         language === 'ka' ? 'კომენტარი დაემატა!' : 'Comment posted!',
         'success'
       );
+      return true;
     } catch (err: any) {
       console.error("[ClipsView] Atomic comment submission failed:", err);
       const errMsg = err instanceof ClipSecurityError
         ? (language === 'ka' ? err.messageKa : err.message)
         : (language === 'ka' ? 'კომენტარის დამატება ვერ მოხერხდა' : 'Failed to post comment');
       showToast(errMsg, 'error');
+      return false;
     } finally {
       setIsSubmittingComment(false);
     }
   };
+
+  const handleCommentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentText.trim() || !activeClipForComments) return;
+    await submitCommentForClip(activeClipForComments, commentText);
+  };
+
+  // Auto-execute queued guest like/comment once authenticated
+  useEffect(() => {
+    if (!currentUser) return;
+    if (pendingActionInFlightRef.current) return;
+
+    let storedAction: string | null = null;
+    let storedClipId: string | null = null;
+    let storedCommentText: string | null = null;
+
+    try {
+      storedAction = sessionStorage.getItem(PENDING_ACTION_TYPE_KEY);
+      storedClipId = sessionStorage.getItem(PENDING_CLIP_ID_KEY);
+      storedCommentText = sessionStorage.getItem(PENDING_COMMENT_TEXT_KEY);
+    } catch (storageErr) {
+      console.warn('[ClipsView] Failed to read queued action from sessionStorage:', storageErr);
+      showToast(
+        language === 'ka'
+          ? 'შენახული მოქმედების წაკითხვა ვერ მოხერხდა'
+          : 'Could not read queued action from browser storage',
+        'error'
+      );
+      return;
+    }
+
+    if (!storedAction && !storedCommentText) return;
+
+    const resolvedAction: 'like' | 'comment' | null =
+      storedAction === 'comment' || (storedAction === null && Boolean(storedCommentText?.trim()))
+        ? 'comment'
+        : storedAction === 'like'
+        ? 'like'
+        : null;
+
+    if (!resolvedAction || !storedClipId) {
+      clearPendingAuthActionStorage();
+      setPendingActionType(null);
+      return;
+    }
+
+    const targetClip = clips.find((c) => c.id === storedClipId);
+    if (!targetClip) {
+      if (loading) return;
+      clearPendingAuthActionStorage();
+      setPendingActionType(null);
+      showToast(
+        language === 'ka'
+          ? 'შენახული მოქმედებისთვის კლიპი ვერ მოიძებნა'
+          : 'Target clip for your queued action could not be found',
+        'error'
+      );
+      return;
+    }
+
+    // Clear sessionStorage keys BEFORE executing to guarantee idempotency across re-renders/reloads
+    pendingActionInFlightRef.current = true;
+    clearPendingAuthActionStorage();
+    setPendingActionType(null);
+    setShowAuthModalPrompt(false);
+
+    const runQueuedAction = async () => {
+      try {
+        if (resolvedAction === 'like') {
+          const likedOk = await handleLike(targetClip);
+          if (likedOk) {
+            showToast(
+              language === 'ka'
+                ? 'თქვენი მოწონება ავტომატურად დაფიქსირდა!'
+                : 'Your queued like was applied!',
+              'success'
+            );
+          }
+        } else if (resolvedAction === 'comment') {
+          const textToPost = storedCommentText || '';
+          if (!textToPost.trim()) return;
+          setActiveClipForComments(targetClip);
+          setIsCommentsOpen(true);
+          const postedOk = await submitCommentForClip(targetClip, textToPost);
+          if (!postedOk) {
+            setCommentText(textToPost);
+          }
+        }
+      } catch (err: any) {
+        console.error('[ClipsView] Queued post-auth action execution failed:', err);
+        showToast(
+          language === 'ka'
+            ? `შენახული მოქმედების შესრულება ვერ მოხერხდა: ${err?.message || 'უცნობი შეცდომა'}`
+            : `Failed to execute queued action: ${err?.message || 'Unknown error'}`,
+          'error'
+        );
+      } finally {
+        pendingActionInFlightRef.current = false;
+      }
+    };
+
+    void runQueuedAction();
+  }, [currentUser, clips, loading, language, clearPendingAuthActionStorage, showToast]);
 
   const handleDeleteComment = async (comment: ClipComment) => {
     if (!currentUser || !activeClipForComments) return;

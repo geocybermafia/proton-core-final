@@ -6348,6 +6348,99 @@ function createApiApp(options) {
       return res.status(500).json({ error: "Internal server error during image storage" });
     }
   };
+  const uploadAvatarHandler = async (req, res) => {
+    const authResult = await authenticateFirebaseUser(req);
+    if ("error" in authResult) {
+      return res.status(authResult.statusCode).json({
+        error: authResult.error,
+        reason: authResult.reason,
+        code: authResult.code
+      });
+    }
+    const verifiedUid = authResult.uid;
+    if (!verifiedUid) {
+      return res.status(401).json({ error: "Unauthorized: User UID not found in verified token" });
+    }
+    const rawImage = req.body?.image ?? req.body?.avatar;
+    if (!rawImage || typeof rawImage !== "string") {
+      return res.status(400).json({ error: "Bad Request: Image data is required" });
+    }
+    const matches = rawImage.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+);base64,(.+)$/);
+    if (!matches) {
+      return res.status(400).json({ error: "Bad Request: Invalid image format. Must be a valid Base64 data URI." });
+    }
+    const mimeType = matches[1].toLowerCase();
+    const base64Data = matches[2];
+    const ALLOWED_MIME_TYPES = {
+      "image/jpeg": "jpg",
+      "image/jpg": "jpg",
+      "image/png": "png",
+      "image/webp": "webp"
+    };
+    if (!ALLOWED_MIME_TYPES[mimeType]) {
+      return res.status(400).json({
+        error: `Bad Request: Unsupported image format (${mimeType}). Allowed formats are JPEG, PNG, and WebP.`
+      });
+    }
+    const buffer = Buffer.from(base64Data, "base64");
+    const MAX_FILE_SIZE = 5 * 1024 * 1024;
+    if (buffer.length > MAX_FILE_SIZE) {
+      return res.status(400).json({
+        error: `Bad Request: Image exceeds 5 MB limit. Received size: ${(buffer.length / (1024 * 1024)).toFixed(2)} MB.`
+      });
+    }
+    const detectedMimeType = detectImageMimeType(buffer);
+    if (!detectedMimeType) {
+      return res.status(400).json({
+        error: "Bad Request: Invalid image content. Magic bytes do not match an allowed image type (JPEG, PNG, WebP).",
+        code: "storage/invalid-magic-bytes"
+      });
+    }
+    const ext = detectedMimeType === "image/jpeg" ? "jpg" : detectedMimeType === "image/png" ? "png" : "webp";
+    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://ntndwrpruyrttlpjptzf.supabase.co";
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+    const safeUid = verifiedUid.replace(/[^a-zA-Z0-9_-]/g, "_");
+    if (!safeUid) {
+      return res.status(400).json({ error: "Bad Request: Invalid authenticated user ID" });
+    }
+    const timestamp = Date.now();
+    const randomSuffix = crypto4.randomUUID().replace(/-/g, "").substring(0, 10);
+    const storagePath = `avatars/${safeUid}/avatar_${timestamp}_${randomSuffix}.${ext}`;
+    if (!serviceRoleKey) {
+      console.error("[StorageServer] Avatar upload aborted: SUPABASE_SERVICE_ROLE_KEY is not configured in server environment.");
+      return res.status(503).json({
+        error: "Server storage configuration incomplete: SUPABASE_SERVICE_ROLE_KEY is required on the server.",
+        code: "storage/configuration-missing"
+      });
+    }
+    const { createClient } = await import("@supabase/supabase-js");
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
+    try {
+      const { error: uploadErr } = await supabaseAdmin.storage.from("listings").upload(storagePath, buffer, {
+        contentType: detectedMimeType,
+        upsert: true
+      });
+      if (uploadErr) {
+        console.error("[StorageServer] Supabase avatar upload failed:", uploadErr.message);
+        return res.status(502).json({
+          error: `Storage service error: ${uploadErr.message}`,
+          code: "storage/upload-failed"
+        });
+      }
+      const { data: publicUrlData } = supabaseAdmin.storage.from("listings").getPublicUrl(storagePath);
+      return res.status(200).json({
+        success: true,
+        url: publicUrlData.publicUrl,
+        publicUrl: publicUrlData.publicUrl,
+        path: storagePath
+      });
+    } catch (err) {
+      console.error("[StorageServer] Unexpected error during avatar upload:", err);
+      return res.status(500).json({ error: "Internal server error during avatar storage" });
+    }
+  };
   apiRouter.get("/storage/file/:uid/:filename", async (req, res) => {
     const { uid, filename } = req.params;
     const uidRegex = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -6493,6 +6586,7 @@ function createApiApp(options) {
     }
   };
   apiRouter.post("/storage/upload-listing-image", storageWriteLimiter, uploadHandler);
+  apiRouter.post("/storage/upload-avatar", storageWriteLimiter, uploadAvatarHandler);
   apiRouter.post("/storage/delete-listing-image", storageWriteLimiter, deleteHandler);
   apiRouter.delete("/storage/file/:uid/:filename", storageWriteLimiter, (req, res, next) => {
     req.body = { path: `${req.params.uid}/${req.params.filename}` };
