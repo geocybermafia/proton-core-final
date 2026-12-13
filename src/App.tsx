@@ -1336,7 +1336,7 @@ export default function App() {
     if (pathname.startsWith('/translator')) return 'translator';
     if (pathname.startsWith('/market-hub')) return 'market-hub';
     if (pathname.startsWith('/market')) return 'market-hub';
-    if (pathname.startsWith('/personas')) return 'dashboard';
+    if (pathname.startsWith('/personas')) return 'personas';
     if (pathname.startsWith('/blueprints')) return 'blueprints';
     if (pathname.startsWith('/organizer')) return 'organizer';
     if (pathname.startsWith('/finance')) return 'dashboard';
@@ -1364,7 +1364,7 @@ export default function App() {
       case 'translator': return '/translator';
       case 'market-hub': return '/market-hub';
       case 'market': return '/market-hub';
-      case 'personas': return '/dashboard';
+      case 'personas': return '/personas';
       case 'blueprints': return '/blueprints';
       case 'organizer': return '/organizer';
       case 'finance': return '/dashboard';
@@ -1398,7 +1398,7 @@ export default function App() {
       navigate(legacyTarget, { replace: true });
       return;
     }
-    if (location.pathname.startsWith('/personas') || location.pathname.startsWith('/finance')) {
+    if (location.pathname.startsWith('/finance')) {
       navigate('/dashboard', { replace: true });
     }
   }, [location.pathname, location.search, location.hash, navigate]);

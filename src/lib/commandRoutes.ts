@@ -34,7 +34,6 @@ export const COMMAND_ROUTES: CommandRoute[] = [
     descriptionKa: 'მოკლე ვიდეოების ფიდი და კლიპები',
     category: 'creative'
   },
-  /* Temporarily hidden Personas route
   {
     id: 'personas',
     keywords: ['personas', 'persona', 'chat', 'ai', 'companion', 'assistant', 'bot', 'council', 'agent', 'ჩატი', 'ასისტენტი', 'აგენტი', 'ბოტი', 'საუბარი'],
@@ -45,7 +44,6 @@ export const COMMAND_ROUTES: CommandRoute[] = [
     descriptionKa: 'საუბარი სპეციალიზებულ AI აგენტებთან',
     category: 'ai'
   },
-  */
   {
     id: 'creative',
     keywords: ['creative', 'studio', 'art', 'design', 'hub', 'კრეატივი', 'სტუდია', 'დიზაინი', 'ჰაბი'],
