@@ -40,6 +40,12 @@ import { MAX_LISTING_PHOTOS, resolveListingPrimaryAndGalleryImages } from "./lib
 import { validateAndNormalizeListingPrice } from "./lib/listingPricing.js";
 import { resolveCanonicalOrigin, resolveLegacyPublicRedirect } from "./lib/seo.js";
 import {
+  normalizePublicHandle,
+  resolveLocalizedPublicBio,
+  validatePublicHandle,
+} from "./lib/publicProfile.js";
+import firebaseAppletConfig from "../firebase-applet-config.json";
+import {
   classifyBearerToken,
   createApiKeyAuthMiddleware,
   verifyProtonApiKeyToken,
@@ -1913,6 +1919,364 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
   apiRouter.get('/market-preview', handleMarketPreview);
   apiRouter.get('/market-hub', handleMarketPreview);
   apiRouter.get('/market-hub/:listingId', handleMarketPreview);
+
+  // 7. Dynamic Public Professional Profile (/u/:handle) HTML Preview for Crawlers & Social Sharing
+  const DEFAULT_PROFILE_PREVIEW_IMAGE =
+    'https://images.unsplash.com/photo-1620712943543-bcc4688e7485?auto=format&fit=crop&w=1200&h=630&q=80';
+
+  const profilePreviewLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 180,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: false,
+    handler: (_req, res) => {
+      res.status(429).json({
+        error: "Too many profile preview requests from this IP",
+        code: "profile_preview/rate-limited"
+      });
+    }
+  });
+
+  const escapeProfileHtml = (raw: string): string => {
+    if (!raw) return '';
+    return raw
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  const cleanProfileSingleLineText = (raw: unknown, maxLen = 170): string => {
+    if (typeof raw !== 'string') return '';
+    const cleaned = raw.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleaned) return '';
+    if (cleaned.length <= maxLen) return cleaned;
+    return cleaned.substring(0, maxLen - 3).trim() + '...';
+  };
+
+  const pickSafeProfileHttpsImage = (...candidates: unknown[]): string => {
+    for (const candidate of candidates) {
+      if (typeof candidate !== 'string') continue;
+      const trimmed = candidate.trim();
+      if (!trimmed || trimmed.length > 2000 || /\s/.test(trimmed)) continue;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:') {
+          return parsed.toString();
+        }
+      } catch {
+        // Reject malformed URLs cleanly
+      }
+    }
+    return DEFAULT_PROFILE_PREVIEW_IMAGE;
+  };
+
+  const upsertHeadMetaTag = (
+    html: string,
+    attrName: 'name' | 'property',
+    attrValue: string,
+    content: string
+  ): string => {
+    const escapedAttrValue = attrValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const tagRegex = new RegExp(
+      `<meta\\b[^>]*\\b${attrName}=["']${escapedAttrValue}["'][^>]*>`,
+      'i'
+    );
+    const replacement = `<meta ${attrName}="${attrValue}" content="${escapeProfileHtml(content)}" />`;
+    if (tagRegex.test(html)) {
+      return html.replace(tagRegex, replacement);
+    }
+    return html.replace(/<\/head>/i, `  ${replacement}\n  </head>`);
+  };
+
+  const removeHeadMetaTag = (
+    html: string,
+    attrName: 'name' | 'property',
+    attrValue: string
+  ): string => {
+    const escapedAttrValue = attrValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const tagRegex = new RegExp(
+      `\\s*<meta\\b[^>]*\\b${attrName}=["']${escapedAttrValue}["'][^>]*>`,
+      'gi'
+    );
+    return html.replace(tagRegex, '');
+  };
+
+  const setOrRemoveCanonicalTag = (html: string, canonicalUrl: string | null): string => {
+    const canonicalRegex = /<link\b[^>]*\brel=["']canonical["'][^>]*>/i;
+    if (!canonicalUrl) {
+      return html.replace(/\s*<link\b[^>]*\brel=["']canonical["'][^>]*>/gi, '');
+    }
+    const replacement = `<link rel="canonical" href="${escapeProfileHtml(canonicalUrl)}" />`;
+    if (canonicalRegex.test(html)) {
+      return html.replace(canonicalRegex, replacement);
+    }
+    return html.replace(/<\/head>/i, `  ${replacement}\n  </head>`);
+  };
+
+  const setHtmlTitleTag = (html: string, title: string): string => {
+    const replacement = `<title>${escapeProfileHtml(title)}</title>`;
+    if (/<title>[\s\S]*?<\/title>/i.test(html)) {
+      return html.replace(/<title>[\s\S]*?<\/title>/i, replacement);
+    }
+    return html.replace(/<\/head>/i, `  ${replacement}\n  </head>`);
+  };
+
+  interface PublicProfilePreviewMeta {
+    handle: string;
+    displayName: string;
+    headline: string;
+    bio: string;
+    bioKa: string;
+    bioEn: string;
+    avatarUrl: string;
+    coverUrl: string;
+  }
+
+  const fetchPublicProfilePreview = async (
+    normalizedHandle: string
+  ): Promise<{ published: true; profile: PublicProfilePreviewMeta } | { published: false }> => {
+    const validation = validatePublicHandle(normalizedHandle);
+    if (!validation.valid) {
+      return { published: false };
+    }
+    const cleanHandle = validation.normalized;
+
+    // 1. Try Server Firebase Admin / Injected Firestore instance first
+    let shouldFallbackToRest = !options?.getAdminFirestore;
+    try {
+      const dbAdmin = await resolveFirestore();
+      if (dbAdmin && typeof dbAdmin.collection === 'function') {
+        const usernameSnap = await dbAdmin.collection('usernames').doc(cleanHandle).get();
+        if (!usernameSnap?.exists) {
+          return { published: false };
+        }
+        const usernameData = usernameSnap.data() || {};
+        const uid = typeof usernameData.uid === 'string' ? usernameData.uid.trim() : '';
+        if (!uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) {
+          return { published: false };
+        }
+        const profileSnap = await dbAdmin.collection('public_profiles').doc(uid).get();
+        if (!profileSnap?.exists) {
+          return { published: false };
+        }
+        const data = profileSnap.data() || {};
+        if (data.isPublished !== true) {
+          return { published: false };
+        }
+        return {
+          published: true,
+          profile: {
+            handle: cleanHandle,
+            displayName: typeof data.displayName === 'string' ? data.displayName : '',
+            headline: typeof data.headline === 'string' ? data.headline : '',
+            bio: typeof data.bio === 'string' ? data.bio : '',
+            bioKa: typeof data.bioKa === 'string' ? data.bioKa : '',
+            bioEn: typeof data.bioEn === 'string' ? data.bioEn : '',
+            avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : '',
+            coverUrl: typeof data.coverUrl === 'string' ? data.coverUrl : '',
+          },
+        };
+      }
+    } catch {
+      // Admin SDK unavailable or injected Firestore failed
+      if (options?.getAdminFirestore) {
+        shouldFallbackToRest = false;
+      }
+    }
+
+    if (!shouldFallbackToRest) {
+      return { published: false };
+    }
+
+    // 2. Fallback to public Firestore REST API for serverless runtimes without Admin JSON
+    try {
+      const projectId = (
+        process.env.FIREBASE_PROJECT_ID ||
+        process.env.VITE_FIREBASE_PROJECT_ID ||
+        firebaseAppletConfig.projectId ||
+        ''
+      ).trim();
+      const dbId = (
+        process.env.FIRESTORE_DATABASE_ID ||
+        firebaseAppletConfig.firestoreDatabaseId ||
+        ''
+      ).trim();
+      const apiKey = (
+        process.env.FIREBASE_WEB_API_KEY ||
+        process.env.FIREBASE_API_KEY ||
+        process.env.VITE_FIREBASE_API_KEY ||
+        firebaseAppletConfig.apiKey ||
+        ''
+      ).trim();
+
+      if (!projectId || !dbId || !apiKey) {
+        return { published: false };
+      }
+
+      const usernameUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/usernames/${encodeURIComponent(cleanHandle)}?key=${encodeURIComponent(apiKey)}`;
+      const usernameRes = await fetch(usernameUrl, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!usernameRes.ok) {
+        return { published: false };
+      }
+
+      const usernameJson: any = await usernameRes.json();
+      const uid =
+        typeof usernameJson?.fields?.uid?.stringValue === 'string'
+          ? usernameJson.fields.uid.stringValue.trim()
+          : '';
+      if (!uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) {
+        return { published: false };
+      }
+
+      const profileUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/public_profiles/${encodeURIComponent(uid)}?key=${encodeURIComponent(apiKey)}`;
+      const profileRes = await fetch(profileUrl, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!profileRes.ok) {
+        return { published: false };
+      }
+
+      const profileJson: any = await profileRes.json();
+      const fields = profileJson?.fields;
+      if (!fields || fields.isPublished?.booleanValue !== true) {
+        return { published: false };
+      }
+
+      const strField = (name: string): string =>
+        typeof fields[name]?.stringValue === 'string' ? fields[name].stringValue : '';
+
+      return {
+        published: true,
+        profile: {
+          handle: cleanHandle,
+          displayName: strField('displayName'),
+          headline: strField('headline'),
+          bio: strField('bio'),
+          bioKa: strField('bioKa'),
+          bioEn: strField('bioEn'),
+          avatarUrl: strField('avatarUrl'),
+          coverUrl: strField('coverUrl'),
+        },
+      };
+    } catch (restErr) {
+      console.warn('[ProfilePreview] REST lookup unavailable for handle:', cleanHandle, restErr);
+      return { published: false };
+    }
+  };
+
+  const injectNoIndexProfileHtml = (baseHtml: string): string => {
+    const notFoundTitle = 'Profile not found | PROTON';
+    const notFoundDesc = 'This public profile does not exist or is not published yet.';
+    let html = baseHtml;
+    html = setHtmlTitleTag(html, notFoundTitle);
+    html = upsertHeadMetaTag(html, 'name', 'robots', 'noindex, nofollow');
+    html = setOrRemoveCanonicalTag(html, null);
+    html = upsertHeadMetaTag(html, 'name', 'description', notFoundDesc);
+    html = upsertHeadMetaTag(html, 'property', 'og:type', 'website');
+    html = removeHeadMetaTag(html, 'property', 'og:url');
+    html = upsertHeadMetaTag(html, 'property', 'og:title', notFoundTitle);
+    html = upsertHeadMetaTag(html, 'property', 'og:description', notFoundDesc);
+    html = upsertHeadMetaTag(html, 'property', 'og:image', DEFAULT_PROFILE_PREVIEW_IMAGE);
+    html = upsertHeadMetaTag(html, 'name', 'twitter:card', 'summary_large_image');
+    html = removeHeadMetaTag(html, 'name', 'twitter:url');
+    html = upsertHeadMetaTag(html, 'name', 'twitter:title', notFoundTitle);
+    html = upsertHeadMetaTag(html, 'name', 'twitter:description', notFoundDesc);
+    html = upsertHeadMetaTag(html, 'name', 'twitter:image', DEFAULT_PROFILE_PREVIEW_IMAGE);
+    return html;
+  };
+
+  const injectPublishedProfileMetaToHtml = (params: {
+    baseHtml: string;
+    profile: PublicProfilePreviewMeta;
+    canonicalUrl: string;
+  }): string => {
+    const { baseHtml, profile, canonicalUrl } = params;
+    const cleanName = cleanProfileSingleLineText(profile.displayName, 80) || `@${profile.handle}`;
+    const cleanHeadline = cleanProfileSingleLineText(profile.headline, 100);
+    const localizedBio = resolveLocalizedPublicBio(
+      {
+        bio: profile.bio,
+        bioKa: profile.bioKa,
+        bioEn: profile.bioEn,
+      },
+      'en'
+    );
+    const cleanBio = cleanProfileSingleLineText(localizedBio.text, 165);
+
+    const title = cleanHeadline
+      ? `${cleanName} (@${profile.handle}) — ${cleanHeadline} | PROTON`
+      : `${cleanName} (@${profile.handle}) | PROTON`;
+    const description =
+      cleanHeadline && cleanBio
+        ? cleanProfileSingleLineText(`${cleanHeadline} — ${cleanBio}`, 170)
+        : cleanHeadline || cleanBio || `Explore @${profile.handle}'s public professional profile on PROTON.`;
+    const safeImage = pickSafeProfileHttpsImage(profile.coverUrl, profile.avatarUrl);
+
+    let html = baseHtml;
+    html = setHtmlTitleTag(html, title);
+    html = upsertHeadMetaTag(html, 'name', 'robots', 'index, follow');
+    html = setOrRemoveCanonicalTag(html, canonicalUrl);
+    html = upsertHeadMetaTag(html, 'name', 'description', description);
+    html = upsertHeadMetaTag(html, 'property', 'og:type', 'profile');
+    html = upsertHeadMetaTag(html, 'property', 'og:url', canonicalUrl);
+    html = upsertHeadMetaTag(html, 'property', 'og:title', title);
+    html = upsertHeadMetaTag(html, 'property', 'og:description', description);
+    html = upsertHeadMetaTag(html, 'property', 'og:image', safeImage);
+    html = upsertHeadMetaTag(html, 'name', 'twitter:card', 'summary_large_image');
+    html = upsertHeadMetaTag(html, 'name', 'twitter:url', canonicalUrl);
+    html = upsertHeadMetaTag(html, 'name', 'twitter:title', title);
+    html = upsertHeadMetaTag(html, 'name', 'twitter:description', description);
+    html = upsertHeadMetaTag(html, 'name', 'twitter:image', safeImage);
+    return html;
+  };
+
+  const handleProfilePreview: express.RequestHandler = async (req, res) => {
+    const rawHandle = typeof req.query.handle === 'string' ? req.query.handle : '';
+    const normalizedHandle = normalizePublicHandle(rawHandle);
+    const baseHtml = loadBaseHtml();
+
+    try {
+      const lookup = await fetchPublicProfilePreview(normalizedHandle);
+      if (!lookup.published) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.status(200).send(injectNoIndexProfileHtml(baseHtml));
+      }
+
+      const rawHost = (req.get('x-forwarded-host') || req.get('host') || '').trim();
+      const host = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ? rawHost : '';
+      const runtimeOrigin = host ? `https://${host}` : undefined;
+      const canonicalOrigin = resolveCanonicalOrigin({
+        configuredOrigin: process.env.PUBLIC_SITE_URL,
+        runtimeOrigin,
+      });
+      const canonicalUrl = `${canonicalOrigin}/u/${encodeURIComponent(lookup.profile.handle)}`;
+
+      const html = injectPublishedProfileMetaToHtml({
+        baseHtml,
+        profile: lookup.profile,
+        canonicalUrl,
+      });
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+      return res.status(200).send(html);
+    } catch (err) {
+      console.error('[ProfilePreview] Error serving profile preview:', err);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.status(200).send(injectNoIndexProfileHtml(baseHtml));
+    }
+  };
+
+  apiRouter.get('/profile-preview', profilePreviewLimiter, handleProfilePreview);
 
   // Mount apiRouter both with and without "/api" prefix for seamless routing
   // whether called as /api/xxx or rewritten directly to /xxx

@@ -322,7 +322,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     };
   }, [profile]);
 
-  // 3. Dynamic SEO metadata (strictly noindex for invalid / not_found / draft; skipped in editor preview)
+  // 3. Dynamic SEO metadata (strictly noindex for invalid / not_found / error / draft; skipped in editor preview)
   useEffect(() => {
     if (isPreviewMode) return;
     if (loadState === 'ready' && profile) {
@@ -331,10 +331,12 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         handle: profile.handle,
         displayName: profile.displayName,
         description: profile.headline || resolvedBio.text,
+        coverUrl: profile.coverUrl,
+        avatarUrl: profile.avatarUrl,
         isIndexable: profile.isPublished === true,
         language,
       });
-    } else if (loadState === 'invalid' || loadState === 'not_found') {
+    } else if (loadState === 'invalid' || loadState === 'not_found' || loadState === 'error') {
       applyPublicProfileSeoMetadataToDom({
         isIndexable: false,
         language,

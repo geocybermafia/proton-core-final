@@ -84,6 +84,7 @@ export const RESERVED_PUBLIC_HANDLES_LIST = [
   'legal',
   'login',
   'logout',
+  'magnifier',
   'market',
   'market-hub',
   'me',

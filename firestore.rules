@@ -67,7 +67,7 @@ service cloud.firestore {
         'explore', 'finance', 'help', 'home',
         'image', 'images', 'index',
         'landing', 'legal', 'login', 'logout',
-        'market', 'market-hub', 'me', 'messages', 'mod', 'moderator',
+        'magnifier', 'market', 'market-hub', 'me', 'messages', 'mod', 'moderator',
         'null', 'official', 'organizer',
         'personas', 'pricing', 'privacy', 'profile', 'profiles', 'proton',
         'reels', 'register', 'root',
@@ -80,7 +80,39 @@ service cloud.firestore {
     function isEmptyOrHttpUrl(val, maxLen) {
       return val is string
         && val.size() <= maxLen
-        && (val == '' || val.matches('^https?://.+'));
+        && (val == '' || val.matches('^https?://[^\\s]+$'));
+    }
+
+    function isEmptyOrValidEmail(val) {
+      return val is string
+        && val.size() <= 120
+        && (val == '' || val.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$'));
+    }
+
+    function isEmptyOrValidPhone(val) {
+      return val is string
+        && val.size() <= 40
+        && (val == '' || val.matches('^\\+?[0-9(][0-9() \\-]{5,38}[0-9]$'));
+    }
+
+    function isEmptyOrValidWhatsapp(val) {
+      return val is string
+        && val.size() <= 40
+        && (
+          val == ''
+          || val.matches('^https?://(wa\\.me|([a-zA-Z0-9\\-]+\\.)?whatsapp\\.com)/[^\\s]+$')
+          || val.matches('^\\+?[0-9(][0-9() \\-]{5,38}[0-9]$')
+        );
+    }
+
+    function isEmptyOrValidTelegram(val) {
+      return val is string
+        && val.size() <= 100
+        && (
+          val == ''
+          || val.matches('^https?://(t\\.me|telegram\\.me)/[^\\s]+$')
+          || val.matches('^@?[a-zA-Z0-9_]{5,32}$')
+        );
     }
 
     function isValidPublicProfileContacts(contacts) {
@@ -95,10 +127,10 @@ service cloud.firestore {
         && (!('facebook' in contacts) || isEmptyOrHttpUrl(contacts.facebook, 300))
         && (!('behance' in contacts) || isEmptyOrHttpUrl(contacts.behance, 300))
         && (!('github' in contacts) || isEmptyOrHttpUrl(contacts.github, 300))
-        && (!('email' in contacts) || (contacts.email is string && contacts.email.size() <= 120))
-        && (!('phone' in contacts) || (contacts.phone is string && contacts.phone.size() <= 40))
-        && (!('whatsapp' in contacts) || (contacts.whatsapp is string && contacts.whatsapp.size() <= 40))
-        && (!('telegram' in contacts) || (contacts.telegram is string && contacts.telegram.size() <= 100));
+        && (!('email' in contacts) || isEmptyOrValidEmail(contacts.email))
+        && (!('phone' in contacts) || isEmptyOrValidPhone(contacts.phone))
+        && (!('whatsapp' in contacts) || isEmptyOrValidWhatsapp(contacts.whatsapp))
+        && (!('telegram' in contacts) || isEmptyOrValidTelegram(contacts.telegram));
     }
 
     function isValidEnabledContacts(enabled) {
@@ -117,6 +149,62 @@ service cloud.firestore {
         && (!('facebook' in enabled) || enabled.facebook is bool)
         && (!('behance' in enabled) || enabled.behance is bool)
         && (!('github' in enabled) || enabled.github is bool);
+    }
+
+    function isValidPublicSkill(skill) {
+      return skill is string
+        && skill.size() >= 1
+        && skill.size() <= 40
+        && !skill.matches('.*[\\r\\n\\t].*')
+        && !skill.matches('^\\s+$');
+    }
+
+    function isValidPublicSkillsList(skills) {
+      return skills is list
+        && skills.size() <= 12
+        && (skills.size() <= 0 || isValidPublicSkill(skills[0]))
+        && (skills.size() <= 1 || isValidPublicSkill(skills[1]))
+        && (skills.size() <= 2 || isValidPublicSkill(skills[2]))
+        && (skills.size() <= 3 || isValidPublicSkill(skills[3]))
+        && (skills.size() <= 4 || isValidPublicSkill(skills[4]))
+        && (skills.size() <= 5 || isValidPublicSkill(skills[5]))
+        && (skills.size() <= 6 || isValidPublicSkill(skills[6]))
+        && (skills.size() <= 7 || isValidPublicSkill(skills[7]))
+        && (skills.size() <= 8 || isValidPublicSkill(skills[8]))
+        && (skills.size() <= 9 || isValidPublicSkill(skills[9]))
+        && (skills.size() <= 10 || isValidPublicSkill(skills[10]))
+        && (skills.size() <= 11 || isValidPublicSkill(skills[11]));
+    }
+
+    function isValidPortfolioItem(item) {
+      return item is map
+        && item.keys().hasOnly([
+          'id', 'title', 'description', 'imageUrl', 'externalUrl', 'projectUrl', 'category'
+        ])
+        && 'id' in item && item.id is string && item.id.size() >= 1 && item.id.size() <= 64 && !item.id.matches('^\\s+$')
+        && 'title' in item && item.title is string && item.title.size() >= 1 && item.title.size() <= 120 && !item.title.matches('^\\s+$')
+        && (!('description' in item) || (item.description is string && item.description.size() <= 500))
+        && (!('category' in item) || (item.category is string && item.category.size() <= 60))
+        && (!('imageUrl' in item) || isEmptyOrHttpUrl(item.imageUrl, 2000))
+        && (!('externalUrl' in item) || isEmptyOrHttpUrl(item.externalUrl, 500))
+        && (!('projectUrl' in item) || isEmptyOrHttpUrl(item.projectUrl, 500));
+    }
+
+    function isValidPortfolioItemsList(items) {
+      return items is list
+        && items.size() <= 12
+        && (items.size() <= 0 || isValidPortfolioItem(items[0]))
+        && (items.size() <= 1 || isValidPortfolioItem(items[1]))
+        && (items.size() <= 2 || isValidPortfolioItem(items[2]))
+        && (items.size() <= 3 || isValidPortfolioItem(items[3]))
+        && (items.size() <= 4 || isValidPortfolioItem(items[4]))
+        && (items.size() <= 5 || isValidPortfolioItem(items[5]))
+        && (items.size() <= 6 || isValidPortfolioItem(items[6]))
+        && (items.size() <= 7 || isValidPortfolioItem(items[7]))
+        && (items.size() <= 8 || isValidPortfolioItem(items[8]))
+        && (items.size() <= 9 || isValidPortfolioItem(items[9]))
+        && (items.size() <= 10 || isValidPortfolioItem(items[10]))
+        && (items.size() <= 11 || isValidPortfolioItem(items[11]));
     }
 
     function isValidPublicProfileData(data, uid) {
@@ -142,8 +230,8 @@ service cloud.firestore {
         && data.location is string && data.location.size() <= 100
         && isEmptyOrHttpUrl(data.avatarUrl, 2000)
         && isEmptyOrHttpUrl(data.coverUrl, 2000)
-        && data.skills is list && data.skills.size() <= 12
-        && data.portfolioItems is list && data.portfolioItems.size() <= 12
+        && isValidPublicSkillsList(data.skills)
+        && isValidPortfolioItemsList(data.portfolioItems)
         && isValidPublicProfileContacts(data.contacts)
         && (!('enabledContacts' in data) || isValidEnabledContacts(data.enabledContacts))
         && data.availability is string && data.availability in ['available', 'busy', 'unavailable']

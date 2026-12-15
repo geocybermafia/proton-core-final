@@ -255,18 +255,18 @@ export function resolveRouteSeoMetadata(params: {
   }
 
   // 5b. Public Professional Profile ('/u/{handle}')
-  //     Valid, non-reserved single-segment handles are public & indexable.
-  //     Invalid / reserved / dotted / multi-segment /u/... URLs fall through to noindex.
+  //     Default to noindex, nofollow before client data load completes so missing,
+  //     unpublished, or failed profiles are never transiently marked index, follow.
+  //     PublicProfileView promotes confirmed published profiles to index, follow.
   if (cleanPath.startsWith('/u/')) {
     const rawHandle = extractPublicHandleFromPathname(cleanPath);
     const validation = rawHandle ? validatePublicHandle(rawHandle) : null;
     if (validation?.valid) {
-      const url = `${cleanOrigin}/u/${validation.normalized}`;
       return {
-        indexable: true,
-        robots: 'index, follow',
-        canonicalUrl: url,
-        ogUrl: url,
+        indexable: false,
+        robots: 'noindex, nofollow',
+        canonicalUrl: null,
+        ogUrl: null,
         title: isKa
           ? `@${validation.normalized} — პროფესიული პროფილი | PROTON`
           : `@${validation.normalized} — Professional Profile | PROTON`,
@@ -387,10 +387,35 @@ export function applyListingSeoMetadataToDom(params: {
   upsertMetaTag('name', 'twitter:url', canonicalUrl);
 }
 
+const DEFAULT_PUBLIC_PROFILE_SEO_IMAGE =
+  'https://images.unsplash.com/photo-1620712943543-bcc4688e7485?auto=format&fit=crop&w=1200&h=630&q=80';
+
+function resolveSafeHttpsSeoImage(
+  ...candidates: Array<string | null | undefined>
+): string {
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    const trimmed = candidate.trim();
+    if (!trimmed || trimmed.length > 2000 || /\s/.test(trimmed)) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:') {
+        return parsed.toString();
+      }
+    } catch {
+      // Ignore malformed URLs and fall back cleanly
+    }
+  }
+  return DEFAULT_PUBLIC_PROFILE_SEO_IMAGE;
+}
+
 export function applyPublicProfileSeoMetadataToDom(params: {
   handle?: string | null;
   displayName?: string | null;
   description?: string | null;
+  imageUrl?: string | null;
+  avatarUrl?: string | null;
+  coverUrl?: string | null;
   isIndexable: boolean;
   language?: 'en' | 'ka';
   baseUrl?: string;
@@ -410,8 +435,11 @@ export function applyPublicProfileSeoMetadataToDom(params: {
     upsertMetaTag('name', 'description', desc);
     upsertMetaTag('property', 'og:title', title);
     upsertMetaTag('property', 'og:description', desc);
+    upsertMetaTag('property', 'og:image', DEFAULT_PUBLIC_PROFILE_SEO_IMAGE);
+    upsertMetaTag('name', 'twitter:card', 'summary_large_image');
     upsertMetaTag('name', 'twitter:title', title);
     upsertMetaTag('name', 'twitter:description', desc);
+    upsertMetaTag('name', 'twitter:image', DEFAULT_PUBLIC_PROFILE_SEO_IMAGE);
     return;
   }
 
@@ -426,6 +454,11 @@ export function applyPublicProfileSeoMetadataToDom(params: {
       ? `იხილეთ @${cleanHandle}-ის საჯარო პროფესიული გვერდი PROTON-ზე.`
       : `Explore @${cleanHandle}'s public professional profile on PROTON.`)
   ).slice(0, 160);
+  const seoImage = resolveSafeHttpsSeoImage(
+    params.imageUrl,
+    params.coverUrl,
+    params.avatarUrl
+  );
 
   document.title = title;
   upsertMetaTag('name', 'robots', 'index, follow');
@@ -434,8 +467,11 @@ export function applyPublicProfileSeoMetadataToDom(params: {
   upsertMetaTag('property', 'og:title', title);
   upsertMetaTag('property', 'og:description', truncatedDesc);
   upsertMetaTag('property', 'og:url', canonicalUrl);
+  upsertMetaTag('property', 'og:image', seoImage);
+  upsertMetaTag('name', 'twitter:card', 'summary_large_image');
   upsertMetaTag('name', 'twitter:title', title);
   upsertMetaTag('name', 'twitter:description', truncatedDesc);
   upsertMetaTag('name', 'twitter:url', canonicalUrl);
+  upsertMetaTag('name', 'twitter:image', seoImage);
 }
 

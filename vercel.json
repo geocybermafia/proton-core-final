@@ -82,6 +82,10 @@
       "destination": "/api?path=/market-preview"
     },
     {
+      "source": "/u/:handle",
+      "destination": "/api?path=/profile-preview&handle=:handle"
+    },
+    {
       "source": "/((?!assets/|api/|robots\\.txt|sitemap\\.xml|.*\\.[\\w]+$).*)",
       "destination": "/index.html"
     }

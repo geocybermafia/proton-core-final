@@ -99,6 +99,7 @@ export const API_ROUTE_SECURITY_POLICY = [
   { method: "GET", path: "/market-preview", access: "public_ssr_metadata", auth: "none", rateLimit: "none" },
   { method: "GET", path: "/market-hub", access: "public_ssr_metadata", auth: "none", rateLimit: "none" },
   { method: "GET", path: "/market-hub/:listingId", access: "public_ssr_metadata", auth: "none", rateLimit: "none" },
+  { method: "GET", path: "/profile-preview", access: "public", auth: "none", rateLimit: "ip" },
 ] as const;
 
 const _adminAuthMap = new Map<string, any>();
