@@ -70,10 +70,11 @@ interface AuthFlowProps {
   onGoogleSignIn: () => void;
   onBack?: () => void;
   language: 'en' | 'ka';
+  initialMode?: 'login' | 'signup';
 }
 
-export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) => {
-  const [isLogin, setIsLogin] = useState(true);
+export const AuthFlow = ({ onGoogleSignIn, onBack, language, initialMode = 'login' }: AuthFlowProps) => {
+  const [isLogin, setIsLogin] = useState(initialMode !== 'signup');
   const [isResetting, setIsResetting] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -92,6 +93,15 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
   useEffect(() => {
     onBackRef.current = onBack;
   }, [onBack]);
+
+  useEffect(() => {
+    setIsLogin(initialMode !== 'signup');
+    setIsResetting(false);
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    setError('');
+    setSuccess('');
+  }, [initialMode]);
 
   useEffect(() => {
     return () => {
@@ -183,6 +193,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
       if (isLogin) {
         beginAuthVisitorLinkIntent('email_password', auth.currentUser?.uid);
         await signInWithEmailAndPassword(auth, email, password);
+        onBackRef.current?.();
       } else {
         await executeEmailSignup({
           register: async () => {
@@ -230,11 +241,12 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-proton-bg p-4 relative">
+    <div className="w-full flex flex-col items-center justify-center relative">
       {onBack && (
-        <button 
+        <button
+          type="button"
           onClick={handleCloseModal}
-          className="absolute top-8 left-8 p-3 rounded-xl bg-proton-card border border-proton-border text-proton-muted hover:text-proton-text transition-all flex items-center gap-2 text-xs font-black uppercase tracking-widest"
+          className="self-start mb-3 px-3 py-2 rounded-xl bg-proton-card border border-proton-border text-proton-muted hover:text-proton-text transition-all flex items-center gap-2 text-xs font-black uppercase tracking-widest cursor-pointer"
         >
           <ChevronLeft size={16} />
           {language === 'ka' ? 'უკან' : 'Back'}
@@ -243,7 +255,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
       <motion.div 
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md bg-proton-card rounded-2xl shadow-xl border border-proton-border p-8"
+        className="w-full max-w-md bg-proton-card rounded-2xl shadow-xl border border-proton-border p-6 sm:p-8"
       >
         <div className="text-center mb-6">
           <div className="w-12 h-12 bg-proton-accent rounded-xl mx-auto flex items-center justify-center text-proton-on-accent mb-4">
@@ -454,6 +466,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language }: AuthFlowProps) =>
             </div>
 
             <button 
+              type="button"
               onClick={onGoogleSignIn}
               className="w-full flex items-center justify-center gap-3 px-4 py-2 bg-proton-bg border border-proton-border rounded-lg text-sm font-medium text-proton-text hover:bg-proton-muted/5 transition-colors shadow-sm"
             >

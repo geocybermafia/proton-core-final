@@ -163,11 +163,11 @@ export function resolveRouteSeoMetadata(params: {
       canonicalUrl: url,
       ogUrl: url,
       title: isKa
-        ? 'PROTON Digital Hub — ციფრული ჰაბი და AI სისტემები'
-        : 'PROTON Digital Hub — Unified Digital Hub & AI Systems',
+        ? 'PROTON Digital Hub — Peer-to-Peer მარკეტი, კლიპები და AI სივრცე'
+        : 'PROTON Digital Hub — Peer-to-Peer Marketplace, Clips & AI Workspace',
       description: isKa
-        ? 'PROTON Digital Hub არის ადამიანებისა და კომპანიებისთვის შექმნილი მრავალფუნქციური ციფრული ჰაბი, სადაც გაერთიანებულია AI ასისტენტები, სამუშაო პროცესები და მარკეტი.'
-        : 'PROTON Digital Hub is a unified workspace combining AI assistants, workflow automation, and a local marketplace for individuals and teams.',
+        ? 'აღმოაჩინეთ განცხადებები, ნახეთ პროდუქტების კლიპები და დაგეგმეთ პროექტები AI ინსტრუმენტებით PROTON Digital Hub-ში — მყიდველებისა და გამყიდველების პირდაპირი კავშირით.'
+        : 'Explore marketplace listings, watch short product clips, and organize projects with AI tools in PROTON Digital Hub — connecting buyers and sellers via direct peer-to-peer communication.',
       preserveListingMeta: false,
       isPublicRoute: true,
     };

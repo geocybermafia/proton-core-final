@@ -1870,6 +1870,11 @@ export default function App() {
     }
   }, [user, isCreativeMode, isSafeMode, navigate, setActiveView, uiMode, viewportWidth, sidebarDisplayMode, setIsSidebarOpen]);
   const [showAuth, setShowAuth] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const openAuthModal = useCallback((mode: 'login' | 'signup' = 'login') => {
+    setAuthMode(mode);
+    setShowAuth(true);
+  }, []);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [showLogs, setShowLogs] = useState(false);
 
@@ -3089,78 +3094,76 @@ export default function App() {
     );
   }
 
-  if (activeView === 'landing') {
-    if (user) {
-      let targetRoute = '/dashboard';
-      try {
-        const lastRoute = sessionStorage.getItem('proton_last_route');
-        if (lastRoute && lastRoute !== '/') {
-          targetRoute = lastRoute;
+  const renderActiveRouteView = () => {
+    if (activeView === 'landing') {
+      if (user) {
+        let targetRoute = '/dashboard';
+        try {
+          const lastRoute = sessionStorage.getItem('proton_last_route');
+          if (lastRoute && lastRoute !== '/') {
+            targetRoute = lastRoute;
+          }
+        } catch (e) {
+          // Fallback for restricted storage environments
         }
-      } catch (e) {
-        // Fallback for restricted storage environments
+        return <Navigate to={targetRoute} replace />;
       }
-      return <Navigate to={targetRoute} replace />;
+
+      return (
+        <LandingPage
+          onGetStarted={() => openAuthModal('signup')}
+          onLogin={() => openAuthModal('login')}
+          onExploreMarket={() => navigate('/market-hub')}
+          onExploreClips={() => navigate('/clips')}
+          language={language}
+          onLanguageChange={handleLanguageChange}
+        />
+      );
+    }
+
+    if (activeView === 'public-profile') {
+      const navState = (location.state as { fromMarketHub?: boolean; returnTo?: string } | null) || null;
+      const safeReturnTo =
+        navState?.returnTo &&
+        typeof navState.returnTo === 'string' &&
+        navState.returnTo.startsWith('/market-hub') &&
+        !navState.returnTo.startsWith('//')
+          ? navState.returnTo
+          : '/market-hub';
+      const cameFromMarket = Boolean(navState?.fromMarketHub);
+
+      return (
+        <ViewErrorBoundary viewName="PublicProfile">
+          <Suspense
+            fallback={
+              <div className="min-h-[100dvh] w-full theme-bg-main bg-proton-bg text-proton-muted flex items-center justify-center">
+                <Loader2 className="w-6 h-6 animate-spin text-proton-accent" />
+              </div>
+            }
+          >
+            <PublicProfileView
+              pathname={location.pathname}
+              language={language}
+              onLanguageChange={handleLanguageChange}
+              currentUid={user?.uid ?? null}
+              cameFromMarket={cameFromMarket}
+              onBackToMarket={() => navigate(safeReturnTo)}
+              onNavigateHome={() => navigate(user ? '/dashboard' : '/')}
+              onOpenMarket={() => navigate('/market-hub')}
+              onOpenListing={(listingId: string) =>
+                navigate(`/market-hub?listingId=${encodeURIComponent(listingId)}`)
+              }
+            />
+          </Suspense>
+        </ViewErrorBoundary>
+      );
     }
 
     return (
-      <LandingPage
-        onGetStarted={() => {
-          navigate('/dashboard');
-        }}
-        onLogin={() => {
-          navigate('/dashboard');
-          setShowAuth(true);
-        }}
-        language={language}
-        onLanguageChange={handleLanguageChange}
-      />
-    );
-  }
-
-  if (activeView === 'public-profile') {
-    const navState = (location.state as { fromMarketHub?: boolean; returnTo?: string } | null) || null;
-    const safeReturnTo =
-      navState?.returnTo &&
-      typeof navState.returnTo === 'string' &&
-      navState.returnTo.startsWith('/market-hub') &&
-      !navState.returnTo.startsWith('//')
-        ? navState.returnTo
-        : '/market-hub';
-    const cameFromMarket = Boolean(navState?.fromMarketHub);
-
-    return (
-      <ViewErrorBoundary viewName="PublicProfile">
-        <Suspense
-          fallback={
-            <div className="min-h-[100dvh] w-full theme-bg-main bg-proton-bg text-proton-muted flex items-center justify-center">
-              <Loader2 className="w-6 h-6 animate-spin text-proton-accent" />
-            </div>
-          }
-        >
-          <PublicProfileView
-            pathname={location.pathname}
-            language={language}
-            onLanguageChange={handleLanguageChange}
-            currentUid={user?.uid ?? null}
-            cameFromMarket={cameFromMarket}
-            onBackToMarket={() => navigate(safeReturnTo)}
-            onNavigateHome={() => navigate(user ? '/dashboard' : '/')}
-            onOpenMarket={() => navigate('/market-hub')}
-            onOpenListing={(listingId: string) =>
-              navigate(`/market-hub?listingId=${encodeURIComponent(listingId)}`)
-            }
-          />
-        </Suspense>
-      </ViewErrorBoundary>
-    );
-  }
-
-  return (
-    <div className={cn(
-      "flex h-full h-[100dvh] overflow-hidden theme-bg-main text-proton-text font-sans relative transition-all duration-700 selection:bg-proton-accent selection:text-proton-bg",
-      uiMode === 'creative' ? "ui-creative" : "ui-business"
-    )}>
+      <div className={cn(
+        "flex h-full h-[100dvh] overflow-hidden theme-bg-main text-proton-text font-sans relative transition-all duration-700 selection:bg-proton-accent selection:text-proton-bg",
+        uiMode === 'creative' ? "ui-creative" : "ui-business"
+      )}>
       {/* HEADLESS BACKGROUND AUTOMATION ENGINE (Active across all application routes) */}
       <AutomationEngine workflows={workflows} />
 
@@ -3204,7 +3207,7 @@ export default function App() {
                   setUiMode('business');
                   setActiveView('dashboard');
                 }}
-                onOpenAuthModal={() => setShowAuth(true)}
+                onOpenAuthModal={() => openAuthModal('login')}
               />
             </Suspense>
           </ViewErrorBoundary>
@@ -4090,7 +4093,7 @@ export default function App() {
                     ) : (
                       <button
                         onClick={() => {
-                          setShowAuth(true);
+                          openAuthModal('login');
                           setIsMobileNavDrawerOpen(false);
                         }}
                         className="w-full min-h-[44px] flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-proton-accent via-blue-500 to-indigo-600 text-proton-bg font-black text-xs uppercase tracking-wider shadow-md hover:brightness-110 transition-all cursor-pointer mt-1"
@@ -4419,7 +4422,7 @@ export default function App() {
                     </button>
                   ) : (
                     <button 
-                      onClick={() => setShowAuth(true)}
+                      onClick={() => openAuthModal('login')}
                       className="px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-gradient-to-r from-proton-accent via-blue-500 to-indigo-600 hover:brightness-110 text-proton-bg font-black text-[10px] sm:text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-md transition-all shrink-0 cursor-pointer"
                       title={language === 'ka' ? 'შესვლა' : 'Sign In'}
                     >
@@ -4723,7 +4726,7 @@ export default function App() {
                         setActiveView={handleViewChange} 
                         user={user} 
                         userProfile={userProfile}
-                        onOpenAuthModal={() => setShowAuth(true)}
+                        onOpenAuthModal={() => openAuthModal('login')}
                       />
                     </Suspense>
                   )}
@@ -4997,13 +5000,22 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {import.meta.env.DEV && <DebugPanel />}
+    </div>
+    );
+  };
+
+  return (
+    <>
+      {renderActiveRouteView()}
+
       <AnimatePresence>
         {showAuth && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[250] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto"
+            className="fixed inset-0 z-[250] bg-black/80 backdrop-blur-xl flex items-start sm:items-center justify-center p-4 overflow-y-auto"
             onClick={() => setShowAuth(false)}
           >
             <motion.div 
@@ -5014,19 +5026,19 @@ export default function App() {
               onClick={(e) => e.stopPropagation()}
             >
               <AuthFlow 
+                key={authMode}
+                initialMode={authMode}
                 onGoogleSignIn={async () => {
                   await handleGoogleSignIn();
                   setShowAuth(false);
                 }} 
                 onBack={() => setShowAuth(false)}
-                language={userProfile.language} 
+                language={language === 'ka' ? 'ka' : 'en'} 
               />
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
-
-      {import.meta.env.DEV && <DebugPanel />}
-    </div>
+    </>
   );
 }

@@ -65,7 +65,7 @@ describe('PROTON — Dynamic Market Listing Link Preview (SEO & Open Graph)', ()
     });
 
     assert.match(html, /images\.unsplash\.com\/photo-1620712943543-bcc4688e7485/);
-    assert.match(html, /PROTON Digital Hub — ციფრული ჰაბი და AI სისტემები/);
+    assert.match(html, /PROTON Digital Hub — Peer-to-Peer Marketplace, Clips &amp;| & PROTON|PROTON Digital Hub — Peer-to-Peer Marketplace, Clips & AI Workspace/);
   });
 
   it('3. Safely escapes HTML special characters to prevent attribute injection / XSS', () => {

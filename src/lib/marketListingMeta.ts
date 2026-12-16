@@ -17,9 +17,9 @@ export interface ListingPreviewMeta {
 
 const DEFAULT_ROBOT_IMAGE =
   'https://images.unsplash.com/photo-1620712943543-bcc4688e7485?auto=format&fit=crop&w=1200&h=630&q=80';
-const DEFAULT_TITLE = 'PROTON Digital Hub — ციფრული ჰაბი და AI სისტემები';
+const DEFAULT_TITLE = 'PROTON Digital Hub — Peer-to-Peer Marketplace, Clips & AI Workspace';
 const DEFAULT_DESC =
-  'PROTON Digital Hub არის ადამიანებისა და კომპანიებისთვის შექმნილი მრავალფუნქციური ციფრული ჰაბი, სადაც გაერთიანებულია AI ასისტენტები, სამუშაო პროცესების ორგანიზატორი და მარკეტი.';
+  'Explore marketplace listings, watch short product clips, and organize projects with AI tools in PROTON Digital Hub — connecting buyers and sellers via direct peer-to-peer communication.';
 
 // In-memory 60-second preview cache to minimize Firestore round-trips for social crawlers
 const PREVIEW_CACHE = new Map<string, { data: ListingPreviewMeta | null; expiresAt: number }>();
@@ -300,6 +300,12 @@ export function injectListingMetaToHtml(params: {
     /<meta\s+property=["']og:type["']\s+content=["'][\s\S]*?["']\s*\/?>/i,
     `<meta property="og:type" content="website" />`
   );
+  if (/<meta\s+property=["']og:site_name["']/i.test(html)) {
+    html = html.replace(
+      /<meta\s+property=["']og:site_name["']\s+content=["'][\s\S]*?["']\s*\/?>/i,
+      `<meta property="og:site_name" content="PROTON Market Hub" />`
+    );
+  }
 
   // Replace Twitter tags
   html = html.replace(
