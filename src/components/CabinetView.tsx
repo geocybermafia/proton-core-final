@@ -7,6 +7,7 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { db, auth, googleProvider, signInWithGoogleRobust } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from '../utils/marketAnalyticsClient';
+import { acquireSignupGate, resolveIsNewGoogleUser, safeEnsureUserAcquisitionRecord } from '../lib/userAcquisition';
 import { useSeller } from '../contexts/SellerContext';
 import { useSellerStats } from '../hooks/useSellerStats';
 import { cn } from '../lib/utils';
@@ -97,9 +98,24 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
   const isUrl = (str: string) => str.startsWith('http') || str.startsWith('data:image');
 
   const handleGoogleSignIn = async () => {
+    const releaseSignupGate = acquireSignupGate();
     try {
       beginAuthVisitorLinkIntent('google_popup', user?.uid);
-      await signInWithGoogleRobust(auth, googleProvider);
+      const result = await signInWithGoogleRobust(auth, googleProvider);
+      if (result?.user) {
+        const isNewUser = resolveIsNewGoogleUser(result);
+        await safeEnsureUserAcquisitionRecord({
+          db,
+          user: result.user,
+          signupMethod: 'google',
+          isNewUser,
+          additionalFields: {
+            uid: result.user.uid,
+            email: result.user.email,
+            displayName: result.user.displayName,
+          },
+        });
+      }
     } catch (err: any) {
       cancelAuthVisitorLinkIntent();
       if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
@@ -107,6 +123,8 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
       } else {
         console.error("Sign in failed:", err);
       }
+    } finally {
+      releaseSignupGate();
     }
   };
 

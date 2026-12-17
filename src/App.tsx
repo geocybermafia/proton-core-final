@@ -10,6 +10,13 @@ import { AutomationEngine } from './components/AutomationEngine';
 import { auth, db, googleProvider, signInWithGoogleRobust } from './firebase';
 import { useAuth } from './contexts/AuthContext';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from './utils/marketAnalyticsClient';
+import {
+  acquireSignupGate,
+  inferSignupMethodFromUser,
+  resolveIsNewGoogleUser,
+  safeEnsureUserAcquisitionRecord,
+  waitForActiveSignupGate,
+} from './lib/userAcquisition';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
 import { doc, getDoc, setDoc, getDocs, collection, deleteDoc, updateDoc, increment, runTransaction, onSnapshot } from 'firebase/firestore';
@@ -2575,6 +2582,8 @@ export default function App() {
     
     async function fetchUserStats() {
       try {
+        // Wait for any active explicit Email/Google signup write to settle before fallback creation
+        await waitForActiveSignupGate();
         const docRef = doc(db, 'users', user!.uid);
         // Try to get from cache first if possible, otherwise use normal getDoc
         const docSnap = await getDoc(docRef);
@@ -2589,7 +2598,7 @@ export default function App() {
             node_id: profile.node_id || `NODE-${user!.uid.slice(0, 5).toUpperCase()}`
           }));
         } else {
-          // Create default profile in Firestore
+          // Safe recovery/initialization if users/{uid} was missing without fabricating attribution
           const defaultProfile = {
             email: user!.email,
             ai_tokens: 5000,
@@ -2600,10 +2609,12 @@ export default function App() {
             preferredCurrency: userProfile.preferredCurrency || 'USD',
             theme: (safeStorage.get('proton_theme') as Theme) || 'enterprise'
           };
-          await setDoc(docRef, sanitizeForFirestore(defaultProfile), { merge: true }).catch(e => {
-            if (e.code !== 'unavailable') {
-              console.warn("Could not create profile, might be offline or permissions issue", e);
-            }
+          await safeEnsureUserAcquisitionRecord({
+            db,
+            user: user!,
+            signupMethod: inferSignupMethodFromUser(user!, 'email'),
+            isNewUser: false,
+            additionalFields: sanitizeForFirestore(defaultProfile),
           });
           setUserStats(prev => ({
             ...prev,
@@ -2749,21 +2760,25 @@ export default function App() {
   }, [tasks]);
 
     const handleGoogleSignIn = async () => {
+    const releaseSignupGate = acquireSignupGate();
     try {
       addLog('info', 'Starting Google Sign-In');
       beginAuthVisitorLinkIntent('google_popup', user?.uid);
       const result = await signInWithGoogleRobust(auth, googleProvider);
       if (result?.user) {
         addLog('info', `Signed in as ${result.user.email}`);
-        const userDocRef = doc(db, 'users', result.user.uid);
-        const userDoc = await trackFirestore(getDoc(userDocRef), 'get', userDocRef.path);
-        if (!userDoc.exists()) {
-          await trackFirestore(setDoc(userDocRef, {
+        const isNewUser = resolveIsNewGoogleUser(result);
+        await safeEnsureUserAcquisitionRecord({
+          db,
+          user: result.user,
+          signupMethod: 'google',
+          isNewUser,
+          additionalFields: {
             uid: result.user.uid,
             email: result.user.email,
-            displayName: result.user.displayName
-          }), 'create', userDocRef.path);
-        }
+            displayName: result.user.displayName,
+          },
+        });
       }
     } catch (error: any) {
       cancelAuthVisitorLinkIntent();
@@ -2772,6 +2787,8 @@ export default function App() {
       } else {
         addLog('error', 'Google Sign-In failed', error);
       }
+    } finally {
+      releaseSignupGate();
     }
   };
   

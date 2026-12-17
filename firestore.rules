@@ -304,14 +304,67 @@ service cloud.firestore {
       ]);
     }
 
+    function isNullableAttrStr(mapObj, key, maxLen) {
+      return !(key in mapObj) || mapObj[key] == null || (mapObj[key] is string && mapObj[key].size() <= maxLen);
+    }
+
+    function isValidAttributionClickIds(clickIds) {
+      return clickIds is map
+        && clickIds.keys().hasOnly(['gclid', 'fbclid', 'ttclid', 'msclkid', 'wbraid', 'gbraid'])
+        && (!('gclid' in clickIds) || (clickIds.gclid is string && clickIds.gclid.size() <= 256))
+        && (!('fbclid' in clickIds) || (clickIds.fbclid is string && clickIds.fbclid.size() <= 256))
+        && (!('ttclid' in clickIds) || (clickIds.ttclid is string && clickIds.ttclid.size() <= 256))
+        && (!('msclkid' in clickIds) || (clickIds.msclkid is string && clickIds.msclkid.size() <= 256))
+        && (!('wbraid' in clickIds) || (clickIds.wbraid is string && clickIds.wbraid.size() <= 256))
+        && (!('gbraid' in clickIds) || (clickIds.gbraid is string && clickIds.gbraid.size() <= 256));
+    }
+
+    function isValidAttributionPayloadOrNull(attr) {
+      return attr == null || (
+        attr is map
+        && attr.keys().hasAll(['landingPath', 'timestamp'])
+        && attr.keys().hasOnly([
+          'source', 'medium', 'campaign', 'content', 'term',
+          'clickIds', 'referrer', 'landingPath', 'timestamp'
+        ])
+        && isNullableAttrStr(attr, 'source', 128)
+        && isNullableAttrStr(attr, 'medium', 128)
+        && isNullableAttrStr(attr, 'campaign', 128)
+        && isNullableAttrStr(attr, 'content', 128)
+        && isNullableAttrStr(attr, 'term', 128)
+        && isNullableAttrStr(attr, 'referrer', 256)
+        && attr.landingPath is string && attr.landingPath.size() >= 1 && attr.landingPath.size() <= 256
+        && attr.timestamp is number && attr.timestamp >= 0
+        && (!('clickIds' in attr) || isValidAttributionClickIds(attr.clickIds))
+      );
+    }
+
+    function hasValidAcquisitionFieldsOnCreate() {
+      return (!('createdAt' in incoming()) || incoming().createdAt is timestamp)
+        && (!('signupMethod' in incoming()) || (incoming().signupMethod is string && incoming().signupMethod in ['email', 'google']))
+        && (!('firstTouchAttribution' in incoming()) || isValidAttributionPayloadOrNull(incoming().firstTouchAttribution))
+        && (!('lastTouchAttribution' in incoming()) || isValidAttributionPayloadOrNull(incoming().lastTouchAttribution));
+    }
+
+    function areAcquisitionFieldsUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'createdAt',
+        'signupMethod',
+        'firstTouchAttribution',
+        'lastTouchAttribution'
+      ]);
+    }
+
     function isSafeUserCreate() {
       return isNotRoleEscalated()
-        && hasNoSecurityPinFieldsOnCreate();
+        && hasNoSecurityPinFieldsOnCreate()
+        && hasValidAcquisitionFieldsOnCreate();
     }
 
     function isSafeUserUpdate() {
       return isRoleUnchanged()
-        && areSecurityPinFieldsUnchanged();
+        && areSecurityPinFieldsUnchanged()
+        && areAcquisitionFieldsUnchanged();
     }
 
     // ======================================================

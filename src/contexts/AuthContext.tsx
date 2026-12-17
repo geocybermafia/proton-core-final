@@ -1,13 +1,13 @@
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { User, onAuthStateChanged, onIdTokenChanged, signOut, getRedirectResult } from 'firebase/auth';
 import { auth, db, initAuthPersistence } from '../firebase';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   PendingGuestLinkContext,
   consumePendingAuthVisitorLinkIntent,
   evaluateGuestToAuthTransition,
   resetMarketAnalyticsSession,
 } from '../utils/marketAnalyticsClient';
+import { resolveIsNewGoogleUser, safeEnsureUserAcquisitionRecord } from '../lib/userAcquisition';
 
 interface AuthContextType {
   user: User | null;
@@ -184,16 +184,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getRedirectResult(auth)
           .then(async (result) => {
             if (result?.user && !isCancelled) {
-              const userDocRef = doc(db, 'users', result.user.uid);
-              const userDoc = await getDoc(userDocRef);
-              if (!userDoc.exists()) {
-                await setDoc(userDocRef, {
+              const isNewUser = resolveIsNewGoogleUser(result);
+              await safeEnsureUserAcquisitionRecord({
+                db,
+                user: result.user,
+                signupMethod: 'google',
+                isNewUser,
+                additionalFields: {
                   uid: result.user.uid,
                   email: result.user.email,
                   displayName: result.user.displayName,
-                  language: 'ka'
-                }, { merge: true });
-              }
+                  language: 'ka',
+                },
+              });
             }
           })
           .catch((redirectErr) => {

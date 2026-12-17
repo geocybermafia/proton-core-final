@@ -38,6 +38,7 @@ import { uploadClipVideo, deleteClipVideoFromStorage } from '../lib/storageUtils
 import { cn } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from '../utils/marketAnalyticsClient';
+import { acquireSignupGate, resolveIsNewGoogleUser, safeEnsureUserAcquisitionRecord } from '../lib/userAcquisition';
 import { useSeller } from '../contexts/SellerContext';
 import { useToast } from './Toast';
 import { Clip, ClipComment, ClipIssue, MarketplaceItem, Order } from '../types';
@@ -1996,10 +1997,23 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
+                    const releaseSignupGate = acquireSignupGate();
                     try {
                       beginAuthVisitorLinkIntent('google_popup', auth.currentUser?.uid);
                       const result = await signInWithGoogleRobust(auth, googleProvider);
-                      if (result) {
+                      if (result?.user) {
+                        const isNewUser = resolveIsNewGoogleUser(result);
+                        await safeEnsureUserAcquisitionRecord({
+                          db,
+                          user: result.user,
+                          signupMethod: 'google',
+                          isNewUser,
+                          additionalFields: {
+                            uid: result.user.uid,
+                            email: result.user.email,
+                            displayName: result.user.displayName,
+                          },
+                        });
                         setShowAuthModalPrompt(false);
                       }
                     } catch (err: any) {
@@ -2010,6 +2024,8 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                         console.warn('Sign in popup error:', err);
                         if (onOpenAuthModal) onOpenAuthModal();
                       }
+                    } finally {
+                      releaseSignupGate();
                     }
                   }}
                   className="w-full min-h-[44px] py-3 px-4 bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent rounded-2xl font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"

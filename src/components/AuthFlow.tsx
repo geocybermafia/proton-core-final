@@ -6,13 +6,13 @@ import {
   sendPasswordResetEmail,
   GoogleAuthProvider
 } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
 import { auth, googleProvider, db } from '../firebase';
 import { translations } from '../translations';
 import { motion } from 'framer-motion';
 import { Zap, Loader2, ChevronLeft, Eye, EyeOff } from 'lucide-react';
 import { trackEvent } from '../utils/analytics';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from '../utils/marketAnalyticsClient';
+import { acquireSignupGate, safeEnsureUserAcquisitionRecord } from '../lib/userAcquisition';
 
 export const EMAIL_REGISTRATION_SUCCESS_DELAY_MS = 1000;
 
@@ -189,27 +189,39 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language, initialMode = 'logi
     }
 
     setLoading(true);
+    const releaseSignupGate = acquireSignupGate();
     try {
       if (isLogin) {
         beginAuthVisitorLinkIntent('email_password', auth.currentUser?.uid);
-        await signInWithEmailAndPassword(auth, email, password);
+        const credential = await signInWithEmailAndPassword(auth, email, password);
+        await safeEnsureUserAcquisitionRecord({
+          db,
+          user: credential.user,
+          signupMethod: 'email',
+          isNewUser: false,
+        });
         onBackRef.current?.();
       } else {
         await executeEmailSignup({
           register: async () => {
             beginAuthVisitorLinkIntent('email_signup', auth.currentUser?.uid);
             const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-            const userDocRef = doc(db, 'users', userCredential.user.uid);
-            await setDoc(userDocRef, {
-              uid: userCredential.user.uid,
-              email: userCredential.user.email,
-              displayName: userCredential.user.email?.split('@')[0] || 'User',
-              agreedToTerms: agreeTerms,
-              subscribedToNews: subscribeNews,
-              agreedToTermsAt: new Date().toISOString(),
-              subscribedToNewsAt: subscribeNews ? new Date().toISOString() : null,
-              language: language
-            }, { merge: true });
+            await safeEnsureUserAcquisitionRecord({
+              db,
+              user: userCredential.user,
+              signupMethod: 'email',
+              isNewUser: true,
+              additionalFields: {
+                uid: userCredential.user.uid,
+                email: userCredential.user.email,
+                displayName: userCredential.user.email?.split('@')[0] || 'User',
+                agreedToTerms: agreeTerms,
+                subscribedToNews: subscribeNews,
+                agreedToTermsAt: new Date().toISOString(),
+                subscribedToNewsAt: subscribeNews ? new Date().toISOString() : null,
+                language: language
+              },
+            });
             trackEvent('sign_up');
           },
           language: currentLang,
@@ -236,6 +248,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language, initialMode = 'logi
       setSuccess('');
       setError(localizeAuthError(err, currentLang));
     } finally {
+      releaseSignupGate();
       setLoading(false);
     }
   };

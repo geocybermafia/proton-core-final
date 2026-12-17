@@ -9,6 +9,10 @@
         "email": { "type": "string" },
         "displayName": { "type": "string" },
         "language": { "type": "string", "enum": ["en", "ka"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "signupMethod": { "type": "string", "enum": ["email", "google"] },
+        "firstTouchAttribution": { "type": "object" },
+        "lastTouchAttribution": { "type": "object" },
         "theme": { "type": "string", "enum": ["auto", "enterprise", "proton", "light", "vibrant", "midnight", "titanium", "forest", "sunset", "rose"] },
         "themeSchedule": {
           "type": "object",
