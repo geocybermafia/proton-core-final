@@ -8,6 +8,7 @@ import { db, auth, googleProvider, signInWithGoogleRobust } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from '../utils/marketAnalyticsClient';
 import { acquireSignupGate, resolveIsNewGoogleUser, safeEnsureUserAcquisitionRecord } from '../lib/userAcquisition';
+import { trackLoginSuccess, trackSignUpSuccess } from '../utils/analytics';
 import { useSeller } from '../contexts/SellerContext';
 import { useSellerStats } from '../hooks/useSellerStats';
 import { cn } from '../lib/utils';
@@ -115,6 +116,11 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
             displayName: result.user.displayName,
           },
         });
+        if (isNewUser) {
+          trackSignUpSuccess('google');
+        } else {
+          trackLoginSuccess('google', result.user.uid);
+        }
       }
     } catch (err: any) {
       cancelAuthVisitorLinkIntent();

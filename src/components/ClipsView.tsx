@@ -39,6 +39,7 @@ import { cn } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from '../utils/marketAnalyticsClient';
 import { acquireSignupGate, resolveIsNewGoogleUser, safeEnsureUserAcquisitionRecord } from '../lib/userAcquisition';
+import { trackLoginSuccess, trackSignUpSuccess } from '../utils/analytics';
 import { useSeller } from '../contexts/SellerContext';
 import { useToast } from './Toast';
 import { Clip, ClipComment, ClipIssue, MarketplaceItem, Order } from '../types';
@@ -2014,6 +2015,11 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                             displayName: result.user.displayName,
                           },
                         });
+                        if (isNewUser) {
+                          trackSignUpSuccess('google');
+                        } else {
+                          trackLoginSuccess('google', result.user.uid);
+                        }
                         setShowAuthModalPrompt(false);
                       }
                     } catch (err: any) {
@@ -2092,7 +2098,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                     <span>{language === 'ka' ? 'Shoppable ვიდეოები' : 'In-Video Instant Checkout'}</span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">
-                    {language === 'ka' ? 'პირდაპირი შეძენა ვიდეოდან 0% საკომისიოთი და უსაფრთხო დეპონირებით.' : 'Buy artisan products directly from reels with zero fees and escrow security.'}
+                    {language === 'ka' ? 'დაუკავშირდი გამყიდველს პირდაპირ. გადახდისა და მიწოდების პირობები მომხმარებლებს შორის თანხმდება.' : 'Connect directly with sellers. Payment and delivery arrangements are agreed between users.'}
                   </p>
                 </div>
 

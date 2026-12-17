@@ -16,12 +16,14 @@ import { translations } from '../translations';
 import { LegalView } from './LegalView';
 import { LANDING_CONTENT } from './landing/landingContent';
 import { LandingProductPreview, PreviewTab } from './landing/LandingProductPreview';
+import { trackCtaClick } from '../utils/analytics';
 
 interface LandingPageProps {
   onGetStarted: () => void;
   onLogin: () => void;
   onExploreMarket?: () => void;
   onExploreClips?: () => void;
+  onOpenCookieSettings?: () => void;
   language: 'en' | 'ka';
   onLanguageChange: (lang: 'en' | 'ka') => void;
 }
@@ -31,6 +33,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onLogin,
   onExploreMarket,
   onExploreClips,
+  onOpenCookieSettings,
   language,
   onLanguageChange,
 }) => {
@@ -65,16 +68,62 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [legalModalType, mobileMenuOpen]);
 
-  const handleAction = (target?: 'market' | 'clips' | 'signup') => {
+  const triggerSignUpCta = (ctaLocation: string, ctaName: string) => {
+    trackCtaClick({
+      target: 'signup',
+      ctaName,
+      ctaLocation,
+      destination: 'auth_signup',
+    });
+    onGetStarted();
+  };
+
+  const triggerLoginCta = (ctaLocation: string, ctaName: string) => {
+    trackCtaClick({
+      target: 'login',
+      ctaName,
+      ctaLocation,
+      destination: 'auth_login',
+    });
+    onLogin();
+  };
+
+  const triggerMarketCta = (ctaLocation: string, ctaName: string) => {
+    if (!onExploreMarket) return;
+    trackCtaClick({
+      target: 'market',
+      ctaName,
+      ctaLocation,
+      destination: '/market-hub',
+    });
+    onExploreMarket();
+  };
+
+  const triggerClipsCta = (ctaLocation: string, ctaName: string) => {
+    if (!onExploreClips) return;
+    trackCtaClick({
+      target: 'clips',
+      ctaName,
+      ctaLocation,
+      destination: '/clips',
+    });
+    onExploreClips();
+  };
+
+  const handleAction = (
+    target?: 'market' | 'clips' | 'signup',
+    ctaLocation: string = 'landing_section',
+    ctaName: string = 'section_cta'
+  ) => {
     if (target === 'market' && onExploreMarket) {
-      onExploreMarket();
+      triggerMarketCta(ctaLocation, ctaName);
       return;
     }
     if (target === 'clips' && onExploreClips) {
-      onExploreClips();
+      triggerClipsCta(ctaLocation, ctaName);
       return;
     }
-    onGetStarted();
+    triggerSignUpCta(ctaLocation, ctaName);
   };
 
   const scrollToSection = (sectionId: string) => {
@@ -182,7 +231,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               id="nav-login-btn"
               type="button"
-              onClick={onLogin}
+              onClick={() => triggerLoginCta('navbar', copy.nav.signIn)}
               className="hidden sm:inline-flex items-center px-3 py-2 text-sm font-medium text-[#334155] hover:text-[#0F172A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {copy.nav.signIn}
@@ -191,7 +240,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               id="nav-start-btn"
               type="button"
-              onClick={onGetStarted}
+              onClick={() => triggerSignUpCta('navbar', copy.nav.joinFree)}
               className="inline-flex items-center justify-center px-3 sm:px-4 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
               <span className="sm:hidden">
@@ -241,7 +290,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
-                  onLogin();
+                  triggerLoginCta('mobile_menu', copy.nav.signIn);
                 }}
                 className="flex-1 px-4 py-2.5 rounded-lg border border-[#CBD5E1] bg-white text-sm font-semibold text-[#0F172A] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
               >
@@ -251,7 +300,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
-                  onGetStarted();
+                  triggerSignUpCta('mobile_menu', copy.nav.joinFree);
                 }}
                 className="flex-1 px-4 py-2.5 rounded-lg bg-[#1D4ED8] text-sm font-semibold text-white hover:bg-[#1E40AF] transition-colors cursor-pointer"
               >
@@ -290,7 +339,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     id="hero-cta-btn"
                     type="button"
-                    onClick={onGetStarted}
+                    onClick={() => triggerSignUpCta('hero', copy.hero.primaryCta)}
                     className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors cursor-pointer shadow-sm whitespace-nowrap"
                   >
                     <span>{copy.hero.primaryCta}</span>
@@ -301,7 +350,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <button
                       id="hero-market-cta-btn"
                       type="button"
-                      onClick={onExploreMarket}
+                      onClick={() => triggerMarketCta('hero', copy.hero.secondaryCta)}
                       className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white hover:bg-[#F1F5F9] text-[#0F172A] border border-[#CBD5E1] text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <ShoppingBag className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
@@ -313,7 +362,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <button
                       id="hero-clips-cta-btn"
                       type="button"
-                      onClick={onExploreClips}
+                      onClick={() => triggerClipsCta('hero', copy.hero.tertiaryCta)}
                       className="inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2.5 text-sm font-semibold text-[#1D4ED8] hover:text-[#1E40AF] transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Video className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -332,9 +381,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   copy={copy.preview}
                   activeTab={heroPreviewTab}
                   onTabChange={setHeroPreviewTab}
-                  onExploreMarket={onExploreMarket}
-                  onExploreClips={onExploreClips}
-                  onSignUp={onGetStarted}
+                  onExploreMarket={
+                    onExploreMarket
+                      ? () => triggerMarketCta('hero_preview', copy.preview.marketAction)
+                      : undefined
+                  }
+                  onExploreClips={
+                    onExploreClips
+                      ? () => triggerClipsCta('hero_preview', copy.preview.clipsAction)
+                      : undefined
+                  }
+                  onSignUp={() => triggerSignUpCta('hero_preview', copy.preview.chatAction)}
                   variant="hero"
                 />
               </div>
@@ -399,7 +456,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <div className="mt-6 pt-5 border-t border-[#E2E8F0]">
                         <button
                           type="button"
-                          onClick={() => handleAction(item.actionTarget)}
+                          onClick={() => handleAction(item.actionTarget, 'capabilities_card_01', item.actionLabel)}
                           className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D4ED8] hover:text-[#1E40AF] transition-colors cursor-pointer"
                         >
                           <span>{item.actionLabel}</span>
@@ -437,7 +494,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <div className="mt-6 pt-5 border-t border-[#DCE3EE]">
                         <button
                           type="button"
-                          onClick={() => handleAction(item.actionTarget)}
+                          onClick={() => handleAction(item.actionTarget, 'capabilities_card_02', item.actionLabel)}
                           className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D4ED8] hover:text-[#1E40AF] transition-colors cursor-pointer"
                         >
                           <span>{item.actionLabel}</span>
@@ -473,7 +530,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <div className="mt-6 pt-4 border-t border-[#F1F5F9]">
                         <button
                           type="button"
-                          onClick={() => handleAction(item.actionTarget)}
+                          onClick={() => handleAction(item.actionTarget, 'capabilities_card_03', item.actionLabel)}
                           className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D4ED8] hover:text-[#1E40AF] transition-colors cursor-pointer"
                         >
                           <span>{item.actionLabel}</span>
@@ -509,7 +566,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <div className="mt-6 pt-4 border-t border-[#F1F5F9]">
                         <button
                           type="button"
-                          onClick={() => handleAction(item.actionTarget)}
+                          onClick={() => handleAction(item.actionTarget, 'capabilities_card_04', item.actionLabel)}
                           className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D4ED8] hover:text-[#1E40AF] transition-colors cursor-pointer"
                         >
                           <span>{item.actionLabel}</span>
@@ -547,7 +604,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <div className="mt-6 pt-4 border-t border-white/15">
                         <button
                           type="button"
-                          onClick={() => handleAction(item.actionTarget)}
+                          onClick={() => handleAction(item.actionTarget, 'capabilities_card_05', item.actionLabel)}
                           className="inline-flex items-center gap-2 text-sm font-semibold text-[#93C5FD] hover:text-white transition-colors cursor-pointer"
                         >
                           <span>{item.actionLabel}</span>
@@ -584,7 +641,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <div className="shrink-0">
                         <button
                           type="button"
-                          onClick={() => handleAction(item.actionTarget)}
+                          onClick={() => handleAction(item.actionTarget, 'capabilities_card_06', item.actionLabel)}
                           className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white hover:bg-[#F8FAFC] text-[#1D4ED8] border border-[#BFDBFE] text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
                         >
                           <MessageSquare className="w-4 h-4" aria-hidden="true" />
@@ -641,7 +698,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <div className="mt-8 pt-5 border-t border-[#F1F5F9]">
                     <button
                       type="button"
-                      onClick={() => handleAction(col.actionTarget)}
+                      onClick={() => handleAction(col.actionTarget, 'audiences', col.actionLabel)}
                       className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D4ED8] hover:text-[#1E40AF] transition-colors cursor-pointer"
                     >
                       <span>{col.actionLabel}</span>
@@ -724,7 +781,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div className="pt-2 px-1">
                   <button
                     type="button"
-                    onClick={() => handleAction(activeSurface.actionTarget)}
+                    onClick={() => handleAction(activeSurface.actionTarget, 'explore_section', activeSurface.actionLabel)}
                     className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors cursor-pointer"
                   >
                     <span>{activeSurface.actionLabel}</span>
@@ -739,9 +796,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   copy={copy.preview}
                   activeTab={platformTab}
                   onTabChange={setPlatformTab}
-                  onExploreMarket={onExploreMarket}
-                  onExploreClips={onExploreClips}
-                  onSignUp={onGetStarted}
+                  onExploreMarket={
+                    onExploreMarket
+                      ? () => triggerMarketCta('explore_preview', copy.preview.marketAction)
+                      : undefined
+                  }
+                  onExploreClips={
+                    onExploreClips
+                      ? () => triggerClipsCta('explore_preview', copy.preview.clipsAction)
+                      : undefined
+                  }
+                  onSignUp={() => triggerSignUpCta('explore_preview', copy.preview.chatAction)}
                   variant="platform"
                 />
               </div>
@@ -876,7 +941,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   id="bottom-cta-btn"
                   type="button"
-                  onClick={onGetStarted}
+                  onClick={() => triggerSignUpCta('final_cta', copy.finalCta.primaryCta)}
                   className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors cursor-pointer shadow-sm whitespace-nowrap"
                 >
                   <span>{copy.finalCta.primaryCta}</span>
@@ -887,7 +952,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     id="bottom-market-cta-btn"
                     type="button"
-                    onClick={onExploreMarket}
+                    onClick={() => triggerMarketCta('final_cta', copy.finalCta.secondaryCta)}
                     className="inline-flex items-center justify-center px-5 py-3.5 rounded-xl bg-white hover:bg-[#F8FAFC] text-[#0F172A] border border-[#BFDBFE] text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {copy.finalCta.secondaryCta}
@@ -932,7 +997,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               {onExploreMarket && (
                 <button
                   type="button"
-                  onClick={onExploreMarket}
+                  onClick={() => triggerMarketCta('footer', copy.footer.marketHub)}
                   className="hover:text-[#0F172A] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {copy.footer.marketHub}
@@ -942,7 +1007,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               {onExploreClips && (
                 <button
                   type="button"
-                  onClick={onExploreClips}
+                  onClick={() => triggerClipsCta('footer', copy.footer.clips)}
                   className="hover:text-[#0F172A] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {copy.footer.clips}
@@ -951,7 +1016,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <button
                 type="button"
-                onClick={onLogin}
+                onClick={() => triggerLoginCta('footer', copy.footer.signIn)}
                 className="hover:text-[#0F172A] transition-colors cursor-pointer whitespace-nowrap"
               >
                 {copy.footer.signIn}
@@ -959,7 +1024,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <button
                 type="button"
-                onClick={onGetStarted}
+                onClick={() => triggerSignUpCta('footer', copy.footer.joinFree)}
                 className="font-medium text-[#1D4ED8] hover:text-[#1E40AF] transition-colors cursor-pointer whitespace-nowrap"
               >
                 {copy.footer.joinFree}
@@ -980,6 +1045,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               >
                 {copy.footer.terms}
               </button>
+
+              {onOpenCookieSettings && (
+                <button
+                  type="button"
+                  id="footer-cookie-settings-btn"
+                  onClick={onOpenCookieSettings}
+                  className="hover:text-[#0F172A] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {currentLang === 'ka' ? 'Cookie პარამეტრები' : 'Cookie Preferences'}
+                </button>
+              )}
             </nav>
           </div>
 

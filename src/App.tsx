@@ -37,6 +37,9 @@ import { HeaderQuickSearch } from './components/HeaderQuickSearch';
 import { NotificationCenter } from './components/NotificationCenter';
 import { PullToRefreshIndicator } from './components/PullToRefreshIndicator';
 import { AuthFlow } from './components/AuthFlow';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { LegalView } from './components/LegalView';
+import { trackLoginSuccess, trackPageView, trackSignUpSuccess } from './utils/analytics';
 import { DashboardView } from './components/DashboardView';
 import { useSystemHealth } from './hooks/useSystemHealth';
 import { useFocusTimer } from './hooks/useFocusTimer';
@@ -1458,13 +1461,18 @@ export default function App() {
     }
   }, [activeView]);
 
-  // Route-based SEO, canonical URL, and dynamic meta robots updates
+  // Route-based SEO, canonical URL, dynamic meta robots, and consent-gated GA4 SPA pageview updates
   useEffect(() => {
-    applyRouteSeoMetadataToDom({
+    const seo = applyRouteSeoMetadataToDom({
       pathname: location.pathname,
       search: location.search,
       language: language === 'ka' ? 'ka' : 'en',
       baseUrl: getClientCanonicalBaseUrl(),
+    });
+    trackPageView({
+      pathname: location.pathname,
+      search: location.search,
+      title: seo?.title || (typeof document !== 'undefined' ? document.title : undefined),
     });
   }, [location.pathname, location.search, language]);
 
@@ -1878,6 +1886,8 @@ export default function App() {
   }, [user, isCreativeMode, isSafeMode, navigate, setActiveView, uiMode, viewportWidth, sidebarDisplayMode, setIsSidebarOpen]);
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [cookieBannerPrivacyOpen, setCookieBannerPrivacyOpen] = useState(false);
+  const [cookiePreferencesOpen, setCookiePreferencesOpen] = useState(false);
   const openAuthModal = useCallback((mode: 'login' | 'signup' = 'login') => {
     setAuthMode(mode);
     setShowAuth(true);
@@ -2779,6 +2789,11 @@ export default function App() {
             displayName: result.user.displayName,
           },
         });
+        if (isNewUser) {
+          trackSignUpSuccess('google');
+        } else {
+          trackLoginSuccess('google', result.user.uid);
+        }
       }
     } catch (error: any) {
       cancelAuthVisitorLinkIntent();
@@ -3132,6 +3147,7 @@ export default function App() {
           onLogin={() => openAuthModal('login')}
           onExploreMarket={() => navigate('/market-hub')}
           onExploreClips={() => navigate('/clips')}
+          onOpenCookieSettings={() => setCookiePreferencesOpen(true)}
           language={language}
           onLanguageChange={handleLanguageChange}
         />
@@ -5056,6 +5072,41 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <CookieConsentBanner
+        language={language === 'ka' ? 'ka' : 'en'}
+        onOpenPrivacyPolicy={() => setCookieBannerPrivacyOpen(true)}
+        forceOpen={cookiePreferencesOpen}
+        onCloseForceOpen={() => setCookiePreferencesOpen(false)}
+      />
+
+      {cookieBannerPrivacyOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.market.legal.privacy_policy}
+          className="fixed inset-0 z-[260] bg-[#0F172A]/60 backdrop-blur-xs overflow-y-auto p-4"
+          onClick={() => setCookieBannerPrivacyOpen(false)}
+        >
+          <div
+            className="max-w-4xl mx-auto my-8 rounded-2xl bg-[#FAFAFA] border border-[#E2E8F0] shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <LegalView
+              type="privacy"
+              language={language === 'ka' ? 'ka' : 'en'}
+              t={t}
+              currentTheme={{
+                card: 'bg-white border-[#E2E8F0]',
+                text: 'text-[#0F172A]',
+                muted: 'text-[#475569]',
+                accent: 'text-[#1D4ED8]',
+              }}
+              onBack={() => setCookieBannerPrivacyOpen(false)}
+            />
+          </div>
+        </div>
+      )}
     </>
   );
 }

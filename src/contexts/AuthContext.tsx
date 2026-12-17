@@ -8,6 +8,7 @@ import {
   resetMarketAnalyticsSession,
 } from '../utils/marketAnalyticsClient';
 import { resolveIsNewGoogleUser, safeEnsureUserAcquisitionRecord } from '../lib/userAcquisition';
+import { trackLoginSuccess, trackSignUpSuccess } from '../utils/analytics';
 
 interface AuthContextType {
   user: User | null;
@@ -197,6 +198,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   language: 'ka',
                 },
               });
+              if (isNewUser) {
+                trackSignUpSuccess('google');
+              } else {
+                trackLoginSuccess('google', result.user.uid);
+              }
             }
           })
           .catch((redirectErr) => {

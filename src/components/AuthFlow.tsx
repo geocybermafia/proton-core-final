@@ -10,7 +10,11 @@ import { auth, googleProvider, db } from '../firebase';
 import { translations } from '../translations';
 import { motion } from 'framer-motion';
 import { Zap, Loader2, ChevronLeft, Eye, EyeOff } from 'lucide-react';
-import { trackEvent } from '../utils/analytics';
+import {
+  trackLoginSuccess,
+  trackRegistrationStarted,
+  trackSignUpSuccess,
+} from '../utils/analytics';
 import { beginAuthVisitorLinkIntent, cancelAuthVisitorLinkIntent } from '../utils/marketAnalyticsClient';
 import { acquireSignupGate, safeEnsureUserAcquisitionRecord } from '../lib/userAcquisition';
 
@@ -89,6 +93,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language, initialMode = 'logi
   const [success, setSuccess] = useState('');
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onBackRef = useRef(onBack);
+  const hasTrackedRegStartRef = useRef(false);
 
   useEffect(() => {
     onBackRef.current = onBack;
@@ -101,7 +106,17 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language, initialMode = 'logi
     setShowConfirmPassword(false);
     setError('');
     setSuccess('');
+    hasTrackedRegStartRef.current = false;
   }, [initialMode]);
+
+  useEffect(() => {
+    if (!isLogin && !isResetting && !hasTrackedRegStartRef.current) {
+      hasTrackedRegStartRef.current = true;
+      trackRegistrationStarted(initialMode === 'signup' ? 'signup_modal' : 'signup_tab');
+    } else if (isLogin) {
+      hasTrackedRegStartRef.current = false;
+    }
+  }, [isLogin, isResetting, initialMode]);
 
   useEffect(() => {
     return () => {
@@ -200,6 +215,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language, initialMode = 'logi
           signupMethod: 'email',
           isNewUser: false,
         });
+        trackLoginSuccess('email', credential.user.uid);
         onBackRef.current?.();
       } else {
         await executeEmailSignup({
@@ -222,7 +238,7 @@ export const AuthFlow = ({ onGoogleSignIn, onBack, language, initialMode = 'logi
                 language: language
               },
             });
-            trackEvent('sign_up');
+            trackSignUpSuccess('email');
           },
           language: currentLang,
           onSuccess: (message) => {
