@@ -16,6 +16,7 @@ import { BrowserRouter } from 'react-router-dom';
 
 import { isChunkLoadError, clearAllChunkRetryFlags } from './lib/lazyWithRetry';
 import { initGA } from './utils/analytics';
+import { captureAttribution } from './utils/attribution';
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
   constructor(props: any) {
@@ -143,6 +144,7 @@ function Root() {
   );
 }
 
+captureAttribution();
 initGA();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
