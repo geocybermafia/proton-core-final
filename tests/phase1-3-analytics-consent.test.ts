@@ -378,14 +378,14 @@ test('Privacy Policy and ClipsView escrow copy are truthful and aligned with PRO
   const kaPrivacy = translations.ka.market.legal.privacy_content;
 
   assert.equal(/billing address|shipping address|payment information/i.test(enPrivacy), false);
-  assert.match(enPrivacy, /peer-to-peer/i);
-  assert.match(enPrivacy, /Consent Mode v2/i);
-  assert.match(enPrivacy, /attribution/i);
+  assert.match(enPrivacy, /Peer-to-Peer/);
+  assert.match(enPrivacy, /Cookie Preferences/);
+  assert.match(enPrivacy, /only with your consent/i);
 
   assert.equal(/გადახდის მისამართ|მიწოდების მისამართ|გადახდის ინფორმაციას/i.test(kaPrivacy), false);
   assert.match(kaPrivacy, /Peer-to-Peer/);
-  assert.match(kaPrivacy, /Consent Mode v2/);
-  assert.match(kaPrivacy, /ატრიბუციის/);
+  assert.match(kaPrivacy, /Cookie პარამეტრებიდან/);
+  assert.match(kaPrivacy, /მხოლოდ თქვენი თანხმობით/);
 
   const clipsSource = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/ClipsView.tsx'),

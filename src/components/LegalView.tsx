@@ -44,7 +44,7 @@ export function LegalView({ type, language, t, currentTheme, onBack }: LegalView
         </div>
 
         <div className="space-y-8 leading-relaxed">
-          <p className={cn("text-lg font-medium opacity-90", currentTheme.muted)}>
+          <p className={cn("text-lg font-medium opacity-90 whitespace-pre-line", currentTheme.muted)}>
             {content}
           </p>
           <div className="pt-8 border-t border-proton-border">
@@ -52,11 +52,21 @@ export function LegalView({ type, language, t, currentTheme, onBack }: LegalView
               {language === 'ka' ? 'ბოლო განახლება' : 'Last Updated'}
             </h3>
             <p className={cn("text-xs font-bold", currentTheme.muted)}>
-              {new Date().toLocaleDateString(language === 'ka' ? 'ka-GE' : 'en-US', {
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric'
-              })}
+              {(() => {
+                const now = new Date();
+                if (language === 'ka') {
+                  const kaMonths = [
+                    'იანვარი', 'თებერვალი', 'მარტი', 'აპრილი', 'მაისი', 'ივნისი',
+                    'ივლისი', 'აგვისტო', 'სექტემბერი', 'ოქტომბერი', 'ნოემბერი', 'დეკემბერი'
+                  ];
+                  return `${now.getDate()} ${kaMonths[now.getMonth()]}, ${now.getFullYear()}`;
+                }
+                return now.toLocaleDateString('en-US', {
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric'
+                });
+              })()}
             </p>
           </div>
         </div>
