@@ -124,6 +124,17 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from './lib/utils';
 import { safeStorage } from './lib/safeStorage';
 import { applyRouteSeoMetadataToDom, getClientCanonicalBaseUrl, resolveLegacyPublicRedirect } from './lib/seo';
+import {
+  clearPendingAuthRedirect,
+  consumePendingAuthRedirect,
+  evaluateRouteAccess,
+  isProtectedRoutePathname,
+  peekPendingAuthRedirect,
+  resolveHomeNavigationTarget,
+  resolvePostAuthTarget,
+  savePendingAuthRedirect,
+  shouldPersistLastRoute,
+} from './lib/routeGuard';
 import { taskSyncService } from './lib/taskSyncService';
 import { projectSyncService } from './lib/projectSyncService';
 import { translations } from './translations';
@@ -1135,6 +1146,7 @@ const MobileNavItem = React.memo(({ id, icon: Icon, label, isActive, onClick }: 
 MobileNavItem.displayName = 'MobileNavItem';
 
 interface MobileBottomNavProps {
+  isAuthenticated?: boolean;
   isMobileNavVisible: boolean;
   isMobileControlOpen: boolean;
   activeView: View;
@@ -1146,6 +1158,7 @@ interface MobileBottomNavProps {
 }
 
 const MobileBottomNav = React.memo(({
+  isAuthenticated = true,
   isMobileNavVisible,
   isMobileControlOpen,
   activeView,
@@ -1180,6 +1193,10 @@ const MobileBottomNav = React.memo(({
       handleViewChange(id as View);
     }
   }, [setIsMobileControlOpen, handleViewChange]);
+
+  if (!isAuthenticated) {
+    return null;
+  }
 
   const isVisible = !isSuppressedByOverlay && (isMobileNavVisible || isMobileControlOpen || activeView === 'clips' || activeView === 'personas' || (activeView as string) === 'market-hub' || (activeView as string) === 'translator');
 
@@ -1302,6 +1319,16 @@ export default function App() {
       }
     };
 
+    if (!user) {
+      const candidateView: View = targetView || (newMode === 'market' ? 'market-hub' : newMode === 'creative' ? 'creative-studio' : 'dashboard');
+      const candidatePath = getViewPath(candidateView);
+      if (isProtectedRoutePathname(candidatePath)) {
+        savePendingAuthRedirect(candidatePath);
+        openAuthModal('login');
+        return;
+      }
+    }
+
     if (newMode === uiMode) {
       if (targetView) {
         navigate(getViewPath(targetView));
@@ -1408,34 +1435,97 @@ export default function App() {
       navigate(legacyTarget, { replace: true });
       return;
     }
-    if (location.pathname.startsWith('/finance')) {
+    if (authInitialized && user && location.pathname.startsWith('/finance')) {
       navigate('/dashboard', { replace: true });
     }
-  }, [location.pathname, location.search, location.hash, navigate]);
+  }, [authInitialized, user, location.pathname, location.search, location.hash, navigate]);
 
-  // Route Persistence: Save last valid non-root route to sessionStorage
+  // Route Persistence: Save last valid non-root route to sessionStorage for authenticated users only
   useEffect(() => {
-    if (location.pathname && location.pathname !== '/') {
+    if (!authInitialized) return;
+    if (shouldPersistLastRoute(location.pathname, Boolean(user))) {
       try {
         sessionStorage.setItem('proton_last_route', location.pathname);
       } catch (e) {
         // Fallback for sandboxed storage environments
       }
     }
-  }, [location.pathname]);
+  }, [authInitialized, user, location.pathname]);
 
-  // Restore route for authenticated users if starting at root '/'
-  useEffect(() => {
-    if (authInitialized && user && location.pathname === '/') {
-      try {
-        const lastRoute = sessionStorage.getItem('proton_last_route');
-        const targetRoute = (lastRoute && lastRoute !== '/') ? lastRoute : '/dashboard';
-        navigate(targetRoute, { replace: true });
-      } catch (e) {
-        navigate('/dashboard', { replace: true });
-      }
+  const justSignedOutRef = useRef(false);
+
+  const [showAuth, setShowAuth] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const openAuthModal = useCallback((mode: 'login' | 'signup' = 'login') => {
+    setAuthMode(mode);
+    setShowAuth(true);
+  }, []);
+  const closeAuthModal = useCallback(() => {
+    if (!user && !auth.currentUser) {
+      clearPendingAuthRedirect();
     }
-  }, [authInitialized, user, location.pathname, navigate]);
+    setShowAuth(false);
+  }, [user]);
+
+  const routeAccess = useMemo(
+    () =>
+      evaluateRouteAccess({
+        pathname: location.pathname,
+        search: location.search,
+        hash: location.hash,
+        authInitialized,
+        isAuthenticated: Boolean(user),
+      }),
+    [location.pathname, location.search, location.hash, authInitialized, user]
+  );
+
+  // Enforce Auth Guard, preserve intended URL across login, and restore post-auth destination
+  useEffect(() => {
+    if (!authInitialized) return;
+
+    if (user) {
+      justSignedOutRef.current = false;
+      const pendingTarget = consumePendingAuthRedirect();
+      if (pendingTarget) {
+        navigate(pendingTarget, { replace: true });
+        return;
+      }
+
+      if (location.pathname === '/') {
+        let lastRoute: string | null = null;
+        try {
+          lastRoute = sessionStorage.getItem('proton_last_route');
+        } catch (e) {
+          lastRoute = null;
+        }
+        const targetRoute = resolvePostAuthTarget({ lastRoute });
+        navigate(targetRoute, { replace: true });
+      }
+      return;
+    }
+
+    if (routeAccess.status === 'redirect_auth') {
+      if (justSignedOutRef.current) {
+        justSignedOutRef.current = false;
+        clearPendingAuthRedirect();
+        navigate('/', { replace: true });
+        return;
+      }
+      if (routeAccess.intendedUrl) {
+        savePendingAuthRedirect(routeAccess.intendedUrl);
+      }
+      openAuthModal('login');
+      navigate('/', { replace: true });
+    }
+  }, [
+    authInitialized,
+    user,
+    location.pathname,
+    routeAccess.status,
+    routeAccess.intendedUrl,
+    navigate,
+    openAuthModal,
+  ]);
 
   // Scroll main container & window to top on view changes with layout safety and multi-stage timing
   useEffect(() => {
@@ -1846,7 +1936,19 @@ export default function App() {
 
   const handleViewChange = React.useCallback((view: View, personaId?: string) => {
     if (view === 'finance') {
+      if (!user) {
+        savePendingAuthRedirect('/dashboard');
+        openAuthModal('login');
+        return;
+      }
       setActiveView('dashboard');
+      return;
+    }
+
+    const targetPath = getPathnameFromView(view);
+    if (!user && isProtectedRoutePathname(targetPath)) {
+      savePendingAuthRedirect(targetPath);
+      openAuthModal('login');
       return;
     }
 
@@ -1883,15 +1985,9 @@ export default function App() {
     } else if (sidebarDisplayMode === 'hover') {
       setIsSidebarHovered(false);
     }
-  }, [user, isCreativeMode, isSafeMode, navigate, setActiveView, uiMode, viewportWidth, sidebarDisplayMode, setIsSidebarOpen]);
-  const [showAuth, setShowAuth] = useState(false);
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  }, [user, isCreativeMode, isSafeMode, navigate, setActiveView, getPathnameFromView, openAuthModal, uiMode, viewportWidth, sidebarDisplayMode, setIsSidebarOpen]);
   const [cookieBannerPrivacyOpen, setCookieBannerPrivacyOpen] = useState(false);
   const [cookiePreferencesOpen, setCookiePreferencesOpen] = useState(false);
-  const openAuthModal = useCallback((mode: 'login' | 'signup' = 'login') => {
-    setAuthMode(mode);
-    setShowAuth(true);
-  }, []);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [showLogs, setShowLogs] = useState(false);
 
@@ -2810,10 +2906,19 @@ export default function App() {
   const handleSignOut = async () => {
     try {
       addLog('info', 'User signing out');
+      justSignedOutRef.current = true;
+      clearPendingAuthRedirect();
+      try {
+        sessionStorage.removeItem('proton_last_route');
+      } catch {
+        // Ignore storage errors
+      }
       safeStorage.remove('user-profile');
       safeStorage.remove('proton_ai_settings');
       await logout();
+      navigate('/', { replace: true });
     } catch (e) {
+      justSignedOutRef.current = false;
       addLog('error', 'Sign out error', e);
     }
   };
@@ -3127,17 +3232,22 @@ export default function App() {
   }
 
   const renderActiveRouteView = () => {
+    if (routeAccess.status === 'redirect_auth') {
+      return <Navigate to={routeAccess.redirectTo || '/'} replace />;
+    }
+
     if (activeView === 'landing') {
       if (user) {
-        let targetRoute = '/dashboard';
+        let lastRoute: string | null = null;
         try {
-          const lastRoute = sessionStorage.getItem('proton_last_route');
-          if (lastRoute && lastRoute !== '/') {
-            targetRoute = lastRoute;
-          }
+          lastRoute = sessionStorage.getItem('proton_last_route');
         } catch (e) {
-          // Fallback for restricted storage environments
+          lastRoute = null;
         }
+        const targetRoute = resolvePostAuthTarget({
+          pendingAuthRedirect: peekPendingAuthRedirect(),
+          lastRoute,
+        });
         return <Navigate to={targetRoute} replace />;
       }
 
@@ -3197,11 +3307,11 @@ export default function App() {
         "flex h-full h-[100dvh] overflow-hidden theme-bg-main text-proton-text font-sans relative transition-all duration-700 selection:bg-proton-accent selection:text-proton-bg",
         uiMode === 'creative' ? "ui-creative" : "ui-business"
       )}>
-      {/* HEADLESS BACKGROUND AUTOMATION ENGINE (Active across all application routes) */}
-      <AutomationEngine workflows={workflows} />
+      {/* HEADLESS BACKGROUND AUTOMATION ENGINE (Authenticated users only) */}
+      {user && <AutomationEngine workflows={workflows} />}
 
       {/* PERSISTENT FULLSCREEN ROUTING LAYER (State Caching & Zero-Latency Switching) */}
-      {((activeView as string) === 'market-hub' || (activeView as string) === 'market' || hasVisitedMarketHub) && (
+      {((activeView as string) === 'market-hub' || (activeView as string) === 'market' || (Boolean(user) && hasVisitedMarketHub)) && (
         <div 
           className={cn(
             "fixed inset-0 bg-proton-bg overflow-auto",
@@ -3215,6 +3325,10 @@ export default function App() {
             viewName="Market Hub" 
             language={userProfile.language}
             onBack={() => {
+              if (!user) {
+                navigate(resolveHomeNavigationTarget(false));
+                return;
+              }
               setUiMode('business');
               setActiveView('dashboard');
             }}
@@ -3237,6 +3351,10 @@ export default function App() {
                 isAdmin={isAdmin}
                 onMobileOverlayChange={setIsMarketOverlayOpen}
                 onBack={() => {
+                  if (!user) {
+                    navigate(resolveHomeNavigationTarget(false));
+                    return;
+                  }
                   setUiMode('business');
                   setActiveView('dashboard');
                 }}
@@ -3247,7 +3365,7 @@ export default function App() {
         </div>
       )}
 
-      {((activeView as string) === 'translator' || hasVisitedTranslator) && (
+      {(Boolean(user) && ((activeView as string) === 'translator' || hasVisitedTranslator)) && (
         <div 
           style={{ contain: 'strict', transform: 'translateZ(0)', willChange: 'transform' }}
           className={cn("fixed inset-0 z-[45] md:z-[100] bg-proton-bg overflow-auto", (activeView as string) === 'translator' ? "block" : "hidden")}
@@ -3280,8 +3398,10 @@ export default function App() {
               )}
             </AnimatePresence>
 
-            {/* Desktop Sidebar (hidden on mobile to prevent navigation duplication) */}
+            {/* Desktop Sidebar (Authenticated users only; hidden on mobile) */}
+            {user && (
             <motion.aside 
+              data-testid="workspace-sidebar"
               initial={false}
               animate={{ 
                 width: isEffectiveExpanded ? 280 : 80,
@@ -3725,7 +3845,13 @@ export default function App() {
                 <div className={cn(
                   "p-1.5 rounded-3xl bg-proton-bg/40 border border-proton-border/50 group cursor-pointer transition-all duration-500 hover:border-proton-accent/30 overflow-hidden shadow-sm w-full",
                   !isEffectiveExpanded && "md:rounded-2xl"
-                )} onClick={() => handleViewChange('profile')}>
+                )} onClick={() => {
+                  if (!user) {
+                    openAuthModal('login');
+                    return;
+                  }
+                  handleViewChange('profile');
+                }}>
                   <div className={cn("flex items-center", isEffectiveExpanded ? "gap-3" : "justify-center")}>
                     <div className="w-10 h-10 rounded-2xl bg-proton-accent flex items-center justify-center text-proton-bg font-bold shadow-xl group-hover:scale-105 transition-all overflow-hidden shrink-0 border border-white/10">
                       {userProfile.avatar ? (
@@ -3757,10 +3883,11 @@ export default function App() {
                 </div>
               </div>
             </motion.aside>
+            )}
 
-      {/* Mobile Control Hub Menu Popover */}
+      {/* Mobile Control Hub Menu Popover (Authenticated users only) */}
       <AnimatePresence>
-        {isMobileControlOpen && (
+        {user && isMobileControlOpen && (
           <>
             {/* Backdrop to close */}
             <motion.div
@@ -3862,9 +3989,9 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Mobile Slide-out Navigation Drawer Overlay */}
+      {/* Mobile Slide-out Navigation Drawer Overlay (Authenticated users only) */}
       <AnimatePresence>
-        {isMobileNavDrawerOpen && (
+        {user && isMobileNavDrawerOpen && (
           <>
             {/* Backdrop */}
             <motion.div
@@ -4149,22 +4276,25 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Bottom Nav (Mobile Only) */}
-      <MobileBottomNav
-        isMobileNavVisible={isMobileNavVisible}
-        isMobileControlOpen={isMobileControlOpen}
-        activeView={activeView}
-        currentPath={location.pathname}
-        language={language}
-        setIsMobileControlOpen={setIsMobileControlOpen}
-        handleViewChange={handleViewChange}
-        isSuppressedByOverlay={activeView === 'magnifier' || (((activeView as string) === 'market-hub' || (activeView as string) === 'market') && isMarketOverlayOpen)}
-      />
+      {/* Bottom Nav (Mobile Only, Authenticated users only) */}
+      {user && (
+        <MobileBottomNav
+          isAuthenticated={true}
+          isMobileNavVisible={isMobileNavVisible}
+          isMobileControlOpen={isMobileControlOpen}
+          activeView={activeView}
+          currentPath={location.pathname}
+          language={language}
+          setIsMobileControlOpen={setIsMobileControlOpen}
+          handleViewChange={handleViewChange}
+          isSuppressedByOverlay={activeView === 'magnifier' || (((activeView as string) === 'market-hub' || (activeView as string) === 'market') && isMarketOverlayOpen)}
+        />
+      )}
 
       <main className="flex-1 min-w-0 min-h-0 h-full flex flex-col relative bg-proton-bg w-full overflow-hidden">
         {/* Dynamic Header */}
         <header className="h-14 md:h-16 shrink-0 border-b border-proton-border flex items-center justify-between px-2.5 sm:px-4 md:px-3 lg:px-8 gap-x-2 md:gap-x-2.5 lg:gap-x-6 flex-nowrap z-40 bg-proton-card/90 sticky top-0 backdrop-blur-md overflow-hidden lg:overflow-visible">
-          {isMobileSearchOpen ? (
+          {user && isMobileSearchOpen ? (
             <div className="flex lg:hidden items-center gap-2 w-full h-full animate-in fade-in duration-150">
               <div className="flex-1 min-w-0">
                 <HeaderQuickSearch 
@@ -4191,90 +4321,105 @@ export default function App() {
             </div>
           ) : (
             <>
-              {/* Left Section: Sidebar Toggle & Back to Dashboard */}
+              {/* Left Section: Sidebar Toggle (auth only) & Back to Home/Dashboard */}
               <div className="flex items-center gap-1.5 md:gap-2 lg:gap-3 shrink-0 min-w-0">
-                {/* Desktop-only Sidebar Toggle */}
-                <button 
-                  type="button"
-                  onClick={() => {
-                    if (sidebarDisplayMode === 'expanded') {
-                      setSidebarDisplayMode('compact');
-                    } else if (sidebarDisplayMode === 'compact') {
-                      setSidebarDisplayMode('expanded');
-                    } else {
-                      setSidebarDisplayMode('expanded');
-                    }
-                    setIsSidebarHovered(false);
-                  }}
-                  className="hidden md:flex w-9 sm:w-10 h-9 sm:h-10 min-w-[36px] sm:min-w-[40px] md:w-9 md:h-9 md:min-w-[36px] lg:w-10 lg:h-10 lg:min-w-[40px] rounded-xl bg-proton-bg border border-proton-border items-center justify-center text-proton-muted hover:text-proton-accent hover:border-proton-accent/30 transition-all duration-300 shrink-0 relative group shadow-sm hover:shadow-[0_0_12px_rgba(0,242,255,0.15)] cursor-pointer"
-                  title={isEffectiveExpanded ? (language === 'ka' ? 'აკეცვა (ხატულები)' : 'Collapse to Icons') : (language === 'ka' ? 'გაშლა (სრული)' : 'Expand to Full')}
-                  aria-label={language === 'ka' ? 'გვერდითი მენიუს გადართვა' : 'Toggle sidebar'}
-                >
-                  <Grid size={16} className={cn("transition-transform duration-500 sm:w-[18px] sm:h-[18px]", isEffectiveExpanded ? "rotate-90 text-proton-accent" : "rotate-0 text-proton-muted group-hover:text-proton-accent")} />
-                </button>
+                {/* Desktop-only Sidebar Toggle (Authenticated users only) */}
+                {user && (
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      if (sidebarDisplayMode === 'expanded') {
+                        setSidebarDisplayMode('compact');
+                      } else if (sidebarDisplayMode === 'compact') {
+                        setSidebarDisplayMode('expanded');
+                      } else {
+                        setSidebarDisplayMode('expanded');
+                      }
+                      setIsSidebarHovered(false);
+                    }}
+                    className="hidden md:flex w-9 sm:w-10 h-9 sm:h-10 min-w-[36px] sm:min-w-[40px] md:w-9 md:h-9 md:min-w-[36px] lg:w-10 lg:h-10 lg:min-w-[40px] rounded-xl bg-proton-bg border border-proton-border items-center justify-center text-proton-muted hover:text-proton-accent hover:border-proton-accent/30 transition-all duration-300 shrink-0 relative group shadow-sm hover:shadow-[0_0_12px_rgba(0,242,255,0.15)] cursor-pointer"
+                    title={isEffectiveExpanded ? (language === 'ka' ? 'აკეცვა (ხატულები)' : 'Collapse to Icons') : (language === 'ka' ? 'გაშლა (სრული)' : 'Expand to Full')}
+                    aria-label={language === 'ka' ? 'გვერდითი მენიუს გადართვა' : 'Toggle sidebar'}
+                  >
+                    <Grid size={16} className={cn("transition-transform duration-500 sm:w-[18px] sm:h-[18px]", isEffectiveExpanded ? "rotate-90 text-proton-accent" : "rotate-0 text-proton-muted group-hover:text-proton-accent")} />
+                  </button>
+                )}
 
                 {/* Mobile: Compact brand badge on Dashboard, Back button on other views */}
-                {activeView === 'dashboard' ? (
+                {user && activeView === 'dashboard' ? (
                   <div className="flex md:hidden items-center justify-center w-9 h-9 rounded-xl bg-proton-accent/10 border border-proton-accent/20 text-proton-accent font-black font-mono text-xs select-none">
                     P
                   </div>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => {
+                      if (!user) {
+                        navigate(resolveHomeNavigationTarget(false));
+                        return;
+                      }
                       setUiMode('business');
                       handleViewChange('dashboard');
                     }}
                     className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 min-h-[44px] min-w-[44px] h-11 py-2 rounded-xl bg-proton-accent/10 border border-proton-accent/20 hover:bg-proton-accent/20 text-proton-accent hover:text-white text-[9px] sm:text-xs font-black font-mono uppercase tracking-wider transition-all duration-300 shadow-sm shrink-0 cursor-pointer"
-                    title={language === 'ka' ? 'მთავარ გვერდზე დაბრუნება' : 'Back to Dashboard'}
-                    aria-label={language === 'ka' ? 'მთავარ გვერდზე დაბრუნება' : 'Back to dashboard'}
+                    title={user ? (language === 'ka' ? 'მთავარ გვერდზე დაბრუნება' : 'Back to Dashboard') : (language === 'ka' ? 'მთავარ გვერდზე დაბრუნება' : 'Back to Home')}
+                    aria-label={user ? (language === 'ka' ? 'მთავარ გვერდზე დაბრუნება' : 'Back to dashboard') : (language === 'ka' ? 'მთავარ გვერდზე დაბრუნება' : 'Back to home')}
                   >
                     <ArrowLeft size={14} className="stroke-[2.5]" />
                     <span className="hidden xs:inline">{language === 'ka' ? 'მთავარი' : 'Home'}</span>
                   </button>
                 )}
                 
-                {/* Desktop-only status indicators */}
-                <div className="hidden md:flex flex-col select-none min-w-0">
-                  <div className="flex items-center gap-1.5 md:gap-2">
-                    <div className={cn(
-                      "w-1.5 h-1.5 rounded-full animate-pulse shrink-0",
-                      systemHealth.status === 'optimal'
-                        ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
-                        : systemHealth.status === 'degraded'
-                          ? "bg-amber-400 shadow-[0_0_8px_#fbbf24]"
-                          : "bg-rose-500 shadow-[0_0_8px_#f43f5e]"
-                    )} />
-                    <span className="text-[10px] sm:text-xs font-black tracking-widest text-proton-text uppercase font-mono truncate hidden lg:inline">
-                      PROTON // {
-                        activeView === 'dashboard'
-                          ? (language === 'ka' ? 'მთავარი' : 'HOME')
-                          : uiMode === 'business' 
-                            ? (language === 'ka' ? 'ბიზნესი' : 'BUSINESS') 
-                            : uiMode === 'creative' 
-                              ? (language === 'ka' ? 'კრეატივი' : 'CREATIVE') 
-                              : (language === 'ka' ? 'მარკეტი' : 'MARKET')
-                      }
+                {/* Desktop-only status indicators (Authenticated users) or Public brand label (Guests) */}
+                {user ? (
+                  <div className="hidden md:flex flex-col select-none min-w-0">
+                    <div className="flex items-center gap-1.5 md:gap-2">
+                      <div className={cn(
+                        "w-1.5 h-1.5 rounded-full animate-pulse shrink-0",
+                        systemHealth.status === 'optimal'
+                          ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                          : systemHealth.status === 'degraded'
+                            ? "bg-amber-400 shadow-[0_0_8px_#fbbf24]"
+                            : "bg-rose-500 shadow-[0_0_8px_#f43f5e]"
+                      )} />
+                      <span className="text-[10px] sm:text-xs font-black tracking-widest text-proton-text uppercase font-mono truncate hidden lg:inline">
+                        PROTON // {
+                          activeView === 'dashboard'
+                            ? (language === 'ka' ? 'მთავარი' : 'HOME')
+                            : uiMode === 'business' 
+                              ? (language === 'ka' ? 'ბიზნესი' : 'BUSINESS') 
+                              : uiMode === 'creative' 
+                                ? (language === 'ka' ? 'კრეატივი' : 'CREATIVE') 
+                                : (language === 'ka' ? 'მარკეტი' : 'MARKET')
+                        }
+                      </span>
+                      <SystemStatusBadge
+                        status={systemHealth.status}
+                        latency={systemHealth.latency}
+                        lastChecked={systemHealth.lastChecked}
+                        language={language}
+                        onClick={() => systemHealth.checkHealth()}
+                      />
+                    </div>
+                    <span className="hidden xl:block text-[8px] sm:text-[9px] font-mono text-proton-muted/80 mt-0.5 uppercase tracking-wide truncate max-w-[200px]">
+                      {activeView === 'dashboard' ? (
+                        language === 'ka' ? 'პერსონალური სამუშაო სივრცე' : 'Personal Workspace'
+                      ) : uiMode === 'business' ? (
+                        language === 'ka' ? 'ავტომატიზაცია და AI ასისტენტები' : 'Automation & AI Assistants Active'
+                      ) : uiMode === 'creative' ? (
+                        language === 'ka' ? 'კრეატიული სტუდია და ლოკალიზაცია' : 'Creative Studio & Localization'
+                      ) : (
+                        language === 'ka' ? 'მარკეტი & ვაჭრობა' : 'Marketplace & Orders'
+                      )}
                     </span>
-                    <SystemStatusBadge
-                      status={systemHealth.status}
-                      latency={systemHealth.latency}
-                      lastChecked={systemHealth.lastChecked}
-                      language={language}
-                      onClick={() => systemHealth.checkHealth()}
-                    />
                   </div>
-                  <span className="hidden xl:block text-[8px] sm:text-[9px] font-mono text-proton-muted/80 mt-0.5 uppercase tracking-wide truncate max-w-[200px]">
-                    {activeView === 'dashboard' ? (
-                      language === 'ka' ? 'პერსონალური სამუშაო სივრცე' : 'Personal Workspace'
-                    ) : uiMode === 'business' ? (
-                      language === 'ka' ? 'ავტომატიზაცია და AI ასისტენტები' : 'Automation & AI Assistants Active'
-                    ) : uiMode === 'creative' ? (
-                      language === 'ka' ? 'კრეატიული სტუდია და ლოკალიზაცია' : 'Creative Studio & Localization'
-                    ) : (
-                      language === 'ka' ? 'მარკეტი & ვაჭრობა' : 'Marketplace & Orders'
-                    )}
-                  </span>
-                </div>
+                ) : (
+                  <div className="hidden md:flex items-center gap-2 select-none min-w-0">
+                    <span className="text-xs font-black tracking-widest text-proton-text uppercase font-mono truncate">
+                      PROTON // {activeView === 'clips' ? (language === 'ka' ? 'კლიპები' : 'CLIPS') : (language === 'ka' ? 'მარკეტი' : 'MARKET')}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Center Section: Page Title on Mobile & Tablet, Quick Command Search Bar on Desktop */}
@@ -4321,85 +4466,94 @@ export default function App() {
                   </span>
                 </div>
 
-                {/* Desktop Search Bar */}
-                <div className="hidden lg:flex items-center justify-center w-full max-w-xs xl:max-w-md min-w-0">
-                  <HeaderQuickSearch 
-                    language={userProfile.language}
-                    setActiveView={handleViewChange}
-                    setUiMode={handleModeChange}
-                  />
-                </div>
+                {/* Desktop Search Bar & Workspace Shortcuts (Authenticated users only) */}
+                {user && (
+                  <>
+                    <div className="hidden lg:flex items-center justify-center w-full max-w-xs xl:max-w-md min-w-0">
+                      <HeaderQuickSearch 
+                        language={userProfile.language}
+                        setActiveView={handleViewChange}
+                        setUiMode={handleModeChange}
+                      />
+                    </div>
 
-                {/* Desktop sub-navigation shortcuts */}
-                <nav className="hidden xl:flex items-center justify-center gap-2 lg:gap-3 shrink-0 ml-3">
-                  {(uiMode === 'business' ? [
-                    { id: 'business-hub', label: language === 'ka' ? 'ბიზნეს ჰაბი' : 'Business Hub', icon: Briefcase },
-                    { id: 'blueprints', label: t.sidebar.blueprints, icon: WorkflowIcon },
-                    { id: 'magnifier', label: t.sidebar.magnifier, icon: ZoomIn },
-                    ...(userProfile.showCommercialHub ? [{ id: 'commercial', icon: TrendingUp, label: t.sidebar.commercial }] : []),
-                  ] : uiMode === 'creative' ? [
-                    { id: 'creative-studio', label: language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio', icon: Palette },
-                    { id: 'image', label: t.sidebar.image, icon: ImageIcon },
-                    { id: 'translator', label: t.sidebar.translator, icon: Languages },
-                    { id: 'copywriting', label: language === 'ka' ? 'კოპირაიტინგის სტუდია' : 'Copywriting Studio', icon: FileText },
-                  ] : [
-                    { id: 'market-hub', label: t.sidebar.market, icon: ShoppingBag },
-                    { id: 'clips', label: language === 'ka' ? 'PROTON კლიპები' : 'PROTON Clips', icon: Video },
-                  ]).map((link) => (
-                    <button
-                      key={link.id}
-                      onClick={() => handleViewChange(link.id as any)}
-                      title={link.label}
-                      className={cn(
-                        "p-2 rounded-lg transition-all flex items-center justify-center shrink-0 cursor-pointer",
-                        activeView === link.id ? "bg-proton-accent/10 text-proton-accent shadow-[0_0_15px_rgba(0,242,255,0.1)]" : "text-proton-muted hover:text-proton-text hover:bg-proton-accent/5"
-                      )}
-                    >
-                      <link.icon size={16} />
-                    </button>
-                  ))}
-                </nav>
+                    <nav className="hidden xl:flex items-center justify-center gap-2 lg:gap-3 shrink-0 ml-3">
+                      {(uiMode === 'business' ? [
+                        { id: 'business-hub', label: language === 'ka' ? 'ბიზნეს ჰაბი' : 'Business Hub', icon: Briefcase },
+                        { id: 'blueprints', label: t.sidebar.blueprints, icon: WorkflowIcon },
+                        { id: 'magnifier', label: t.sidebar.magnifier, icon: ZoomIn },
+                        ...(userProfile.showCommercialHub ? [{ id: 'commercial', icon: TrendingUp, label: t.sidebar.commercial }] : []),
+                      ] : uiMode === 'creative' ? [
+                        { id: 'creative-studio', label: language === 'ka' ? 'კრეატიული სტუდია' : 'Creative Studio', icon: Palette },
+                        { id: 'image', label: t.sidebar.image, icon: ImageIcon },
+                        { id: 'translator', label: t.sidebar.translator, icon: Languages },
+                        { id: 'copywriting', label: language === 'ka' ? 'კოპირაიტინგის სტუდია' : 'Copywriting Studio', icon: FileText },
+                      ] : [
+                        { id: 'market-hub', label: t.sidebar.market, icon: ShoppingBag },
+                        { id: 'clips', label: language === 'ka' ? 'PROTON კლიპები' : 'PROTON Clips', icon: Video },
+                      ]).map((link) => (
+                        <button
+                          key={link.id}
+                          onClick={() => handleViewChange(link.id as any)}
+                          title={link.label}
+                          className={cn(
+                            "p-2 rounded-lg transition-all flex items-center justify-center shrink-0 cursor-pointer",
+                            activeView === link.id ? "bg-proton-accent/10 text-proton-accent shadow-[0_0_15px_rgba(0,242,255,0.1)]" : "text-proton-muted hover:text-proton-text hover:bg-proton-accent/5"
+                          )}
+                        >
+                          <link.icon size={16} />
+                        </button>
+                      ))}
+                    </nav>
+                  </>
+                )}
               </div>
               
-              {/* Right Section: Mobile Search & Menu Triggers | Desktop System Controls */}
+              {/* Right Section: Mobile Search & Menu Triggers (auth only) | Language & Auth Controls */}
               <div className="flex items-center justify-end gap-1.5 md:gap-2 lg:gap-3 shrink-0">
-                {/* Mobile & Tablet Search Button */}
-                <button
-                  onClick={() => setIsMobileSearchOpen(true)}
-                  className="lg:hidden w-11 h-11 min-w-[44px] min-h-[44px] md:w-9 md:h-9 md:min-w-[36px] md:min-h-[36px] rounded-xl bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-accent flex items-center justify-center shrink-0 transition-all cursor-pointer"
-                  title={language === 'ka' ? 'ძიება' : 'Search'}
-                  aria-label={language === 'ka' ? 'ძიების გახსნა' : 'Open search'}
-                >
-                  <Search size={18} className="md:w-4 md:h-4" />
-                </button>
+                {user && (
+                  <>
+                    {/* Mobile & Tablet Search Button */}
+                    <button
+                      onClick={() => setIsMobileSearchOpen(true)}
+                      className="lg:hidden w-11 h-11 min-w-[44px] min-h-[44px] md:w-9 md:h-9 md:min-w-[36px] md:min-h-[36px] rounded-xl bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-accent flex items-center justify-center shrink-0 transition-all cursor-pointer"
+                      title={language === 'ka' ? 'ძიება' : 'Search'}
+                      aria-label={language === 'ka' ? 'ძიების გახსნა' : 'Open search'}
+                    >
+                      <Search size={18} className="md:w-4 md:h-4" />
+                    </button>
 
-                {/* Mobile-only Hamburger Menu Drawer Trigger */}
-                <button
-                  onClick={() => setIsMobileNavDrawerOpen(prev => !prev)}
-                  className={cn(
-                    "md:hidden w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border transition-all shrink-0 flex items-center justify-center cursor-pointer",
-                    isMobileNavDrawerOpen 
-                      ? "bg-proton-accent/15 border-proton-accent/40 text-proton-accent" 
-                      : "bg-proton-bg border-proton-border text-proton-muted hover:text-proton-accent"
+                    {/* Mobile-only Hamburger Menu Drawer Trigger */}
+                    <button
+                      onClick={() => setIsMobileNavDrawerOpen(prev => !prev)}
+                      className={cn(
+                        "md:hidden w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border transition-all shrink-0 flex items-center justify-center cursor-pointer",
+                        isMobileNavDrawerOpen 
+                          ? "bg-proton-accent/15 border-proton-accent/40 text-proton-accent" 
+                          : "bg-proton-bg border-proton-border text-proton-muted hover:text-proton-accent"
+                      )}
+                      title={isMobileNavDrawerOpen ? (language === 'ka' ? 'მენიუს დახურვა' : 'Close Menu') : (language === 'ka' ? 'მენიუს გახსნა' : 'Open Menu')}
+                      aria-label={isMobileNavDrawerOpen ? (language === 'ka' ? 'მენიუს დახურვა' : 'Close navigation menu') : (language === 'ka' ? 'მენიუს გახსნა' : 'Open navigation menu')}
+                      aria-expanded={isMobileNavDrawerOpen}
+                      aria-controls="mobile-nav-drawer"
+                    >
+                      {isMobileNavDrawerOpen ? <X size={18} /> : <Menu size={18} />}
+                    </button>
+                  </>
+                )}
+
+                {/* System / Guest Controls */}
+                <div className={cn("items-center gap-1.5 md:gap-2 lg:gap-3 shrink-0", user ? "hidden md:flex" : "flex")}>
+                  {/* Notification Center Hub (Authenticated users only) */}
+                  {user && (
+                    <NotificationCenter 
+                      language={userProfile.language}
+                      activeView={activeView}
+                      setActiveView={handleViewChange}
+                      showToast={showToast}
+                      notificationsEnabled={userProfile.notifications !== false && userProfile.notificationsEnabled !== false}
+                    />
                   )}
-                  title={isMobileNavDrawerOpen ? (language === 'ka' ? 'მენიუს დახურვა' : 'Close Menu') : (language === 'ka' ? 'მენიუს გახსნა' : 'Open Menu')}
-                  aria-label={isMobileNavDrawerOpen ? (language === 'ka' ? 'მენიუს დახურვა' : 'Close navigation menu') : (language === 'ka' ? 'მენიუს გახსნა' : 'Open navigation menu')}
-                  aria-expanded={isMobileNavDrawerOpen}
-                  aria-controls="mobile-nav-drawer"
-                >
-                  {isMobileNavDrawerOpen ? <X size={18} /> : <Menu size={18} />}
-                </button>
-
-                {/* Desktop-only System Controls */}
-                <div className="hidden md:flex items-center gap-1.5 md:gap-2 lg:gap-3 shrink-0">
-                  {/* Notification Center Hub */}
-                  <NotificationCenter 
-                    language={userProfile.language}
-                    activeView={activeView}
-                    setActiveView={handleViewChange}
-                    showToast={showToast}
-                    notificationsEnabled={userProfile.notifications !== false && userProfile.notificationsEnabled !== false}
-                  />
 
                   {/* Elegant Compact Language Selector for 1-click accessibility */}
                   <div className="flex bg-proton-bg/80 border border-proton-border/80 rounded-lg p-0.5 shrink-0 select-none shadow-sm backdrop-blur-subtle">
@@ -4455,12 +4609,13 @@ export default function App() {
                     </button>
                   ) : (
                     <button 
+                      type="button"
                       onClick={() => openAuthModal('login')}
                       className="px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-gradient-to-r from-proton-accent via-blue-500 to-indigo-600 hover:brightness-110 text-proton-bg font-black text-[10px] sm:text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-md transition-all shrink-0 cursor-pointer"
                       title={language === 'ka' ? 'შესვლა' : 'Sign In'}
                     >
                       <LogIn size={14} />
-                      <span className="hidden xs:inline md:hidden lg:inline">{language === 'ka' ? 'შესვლა' : 'Sign In'}</span>
+                      <span>{language === 'ka' ? 'შესვლა' : 'Sign In'}</span>
                     </button>
                   )}
                 </div>
@@ -4491,7 +4646,10 @@ export default function App() {
               activeView === 'magnifier'
                 ? "h-full w-full flex-1 flex flex-col min-h-0 overflow-hidden max-w-none p-0 pb-[env(safe-area-inset-bottom,0px)] md:pb-0"
                 : (activeView === 'personas' || activeView === 'clips')
-                  ? "h-full w-full flex-1 flex flex-col min-h-0 overflow-hidden max-w-none p-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0" 
+                  ? cn(
+                      "h-full w-full flex-1 flex flex-col min-h-0 overflow-hidden max-w-none p-0 md:pb-0",
+                      user ? "pb-[calc(4rem+env(safe-area-inset-bottom,0px))]" : "pb-[env(safe-area-inset-bottom,0px)]"
+                    )
                   : "max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-10 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-12"
             )}
           >
@@ -4511,7 +4669,13 @@ export default function App() {
                 <ViewErrorBoundary 
                   viewName={String(activeView)} 
                   language={userProfile.language}
-                  onBack={() => setActiveView('dashboard')}
+                  onBack={() => {
+                    if (!user) {
+                      navigate(resolveHomeNavigationTarget(false));
+                      return;
+                    }
+                    setActiveView('dashboard');
+                  }}
                 >
                   {activeView === 'dashboard' && (
                     <DashboardView 
@@ -5049,7 +5213,7 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-[250] bg-black/80 backdrop-blur-xl flex items-start sm:items-center justify-center p-4 overflow-y-auto"
-            onClick={() => setShowAuth(false)}
+            onClick={closeAuthModal}
           >
             <motion.div 
               initial={{ scale: 0.95, opacity: 0 }}
@@ -5063,9 +5227,9 @@ export default function App() {
                 initialMode={authMode}
                 onGoogleSignIn={async () => {
                   await handleGoogleSignIn();
-                  setShowAuth(false);
+                  closeAuthModal();
                 }} 
-                onBack={() => setShowAuth(false)}
+                onBack={closeAuthModal}
                 language={language === 'ka' ? 'ka' : 'en'} 
               />
             </motion.div>

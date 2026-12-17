@@ -6200,7 +6200,11 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
                 type="button"
                 onClick={onBack}
                 className="relative p-2 md:px-3 md:py-2 bg-proton-bg hover:bg-proton-accent/10 border border-proton-border hover:border-proton-accent/40 text-proton-text hover:text-proton-accent font-black rounded-xl text-[10px] sm:text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:scale-[1.02] active:scale-[0.98] shrink-0 whitespace-nowrap"
-                title={language === 'ka' ? 'მთავარზე დაბრუნება' : 'Return to Dashboard'}
+                title={
+                  user
+                    ? (language === 'ka' ? 'მთავარზე დაბრუნება' : 'Return to Dashboard')
+                    : (language === 'ka' ? 'მთავარ გვერდზე დაბრუნება' : 'Return to Home')
+                }
               >
                 <LayoutDashboard size={14} className="text-proton-accent" />
                 <span className="hidden lg:inline">{language === 'ka' ? 'მთავარი' : 'Home'}</span>
