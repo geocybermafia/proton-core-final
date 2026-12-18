@@ -34,6 +34,13 @@ export interface ClipStoreDrawerProps {
   checkoutClip: Clip | null;
   checkoutQuantity: number;
   checkoutDeliveryNotes: string;
+  checkoutShippingDetails: {
+    recipientName: string;
+    phone: string;
+    city: string;
+    address: string;
+    notes: string;
+  };
   checkoutPaymentMethod: 'proton_pay' | 'card' | 'crypto';
   isCheckingOut: boolean;
   checkoutSuccessOrder: Order | null;
@@ -41,6 +48,7 @@ export interface ClipStoreDrawerProps {
   onCloseCheckout: () => void;
   onChangeQuantity: (updater: (prev: number) => number) => void;
   onChangeDeliveryNotes: (notes: string) => void;
+  onChangeCheckoutShippingDetails: (details: { recipientName: string; phone: string; city: string; address: string; notes: string }) => void;
   onChangePaymentMethod: (method: 'proton_pay' | 'card' | 'crypto') => void;
   onSubmitCheckout: () => void;
   onContinueWatchingAfterCheckout: () => void;
@@ -61,12 +69,14 @@ export function ClipStoreDrawer({
   checkoutClip,
   checkoutQuantity,
   checkoutDeliveryNotes,
+  checkoutShippingDetails,
   isCheckingOut,
   checkoutSuccessOrder,
   language,
   onCloseCheckout,
   onChangeQuantity,
   onChangeDeliveryNotes,
+  onChangeCheckoutShippingDetails,
   onSubmitCheckout,
   onContinueWatchingAfterCheckout,
 }: ClipStoreDrawerProps) {
@@ -449,6 +459,45 @@ export function ClipStoreDrawer({
                       >
                         <Plus size={14} />
                       </motion.button>
+                    </div>
+                  </div>
+
+                  {/* Recipient & Delivery Details Inputs */}
+                  <div className="space-y-2.5">
+                    <label className="block text-[11px] font-semibold text-zinc-300">
+                      {language === 'ka' ? 'მიმღების მიწოდების დეტალები:' : 'Delivery & Recipient Details:'}
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={checkoutShippingDetails.recipientName}
+                        onChange={(e) => onChangeCheckoutShippingDetails({ ...checkoutShippingDetails, recipientName: e.target.value })}
+                        placeholder={language === 'ka' ? 'მიმღების სახელი' : 'Recipient Name'}
+                        className="w-full bg-white/[0.05] border border-white/[0.1] focus:border-proton-accent/60 outline-none rounded-xl px-3 py-2 text-xs text-white placeholder:text-zinc-500 transition-colors"
+                      />
+                      <input
+                        type="text"
+                        value={checkoutShippingDetails.phone}
+                        onChange={(e) => onChangeCheckoutShippingDetails({ ...checkoutShippingDetails, phone: e.target.value })}
+                        placeholder={language === 'ka' ? 'ტელეფონის ნომერი' : 'Phone Number'}
+                        className="w-full bg-white/[0.05] border border-white/[0.1] focus:border-proton-accent/60 outline-none rounded-xl px-3 py-2 text-xs text-white placeholder:text-zinc-500 transition-colors"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={checkoutShippingDetails.city}
+                        onChange={(e) => onChangeCheckoutShippingDetails({ ...checkoutShippingDetails, city: e.target.value })}
+                        placeholder={language === 'ka' ? 'ქალაქი / რეგიონი' : 'City / Region'}
+                        className="w-full bg-white/[0.05] border border-white/[0.1] focus:border-proton-accent/60 outline-none rounded-xl px-3 py-2 text-xs text-white placeholder:text-zinc-500 transition-colors"
+                      />
+                      <input
+                        type="text"
+                        value={checkoutShippingDetails.address}
+                        onChange={(e) => onChangeCheckoutShippingDetails({ ...checkoutShippingDetails, address: e.target.value })}
+                        placeholder={language === 'ka' ? 'ზუსტი მისამართი' : 'Delivery Address'}
+                        className="w-full bg-white/[0.05] border border-white/[0.1] focus:border-proton-accent/60 outline-none rounded-xl px-3 py-2 text-xs text-white placeholder:text-zinc-500 transition-colors"
+                      />
                     </div>
                   </div>
 

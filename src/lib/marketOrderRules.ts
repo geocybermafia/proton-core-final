@@ -25,9 +25,10 @@ export type OrderRejectionCode =
   | 'MISSING_SELLER';
 
 export type ListingLockUpdatePayload = {
-  status: 'reserved' | 'sold';
+  status: 'reserved' | 'sold' | 'active';
   isSold?: boolean;
-  activeOrderId: string;
+  activeOrderId?: string;
+  stock?: number;
 };
 
 export interface OrderValidationSuccess {
@@ -37,7 +38,7 @@ export interface OrderValidationSuccess {
   initialOrderStatus: 'booked' | 'pending';
   requiresShipping: boolean;
   requiresAtomicListingLock: boolean;
-  buildListingLockUpdate: (orderId: string) => ListingLockUpdatePayload | null;
+  buildListingLockUpdate: (orderId: string, quantity?: number, currentStock?: number) => ListingLockUpdatePayload | null;
 }
 
 export interface OrderValidationFailure {
@@ -197,11 +198,23 @@ export function validateListingForOrderCreation(
     initialOrderStatus: 'pending',
     requiresShipping: true,
     requiresAtomicListingLock: true,
-    buildListingLockUpdate: (orderId: string) => ({
-      status: 'sold',
-      isSold: true,
-      activeOrderId: orderId
-    })
+    buildListingLockUpdate: (orderId: string, quantity = 1, currentStock?: number) => {
+      if (typeof currentStock === 'number') {
+        const nextStock = Math.max(0, currentStock - quantity);
+        const isSoldOut = nextStock <= 0;
+        return {
+          status: isSoldOut ? 'sold' : 'active',
+          isSold: isSoldOut,
+          activeOrderId: isSoldOut ? orderId : undefined,
+          stock: nextStock
+        };
+      }
+      return {
+        status: 'sold',
+        isSold: true,
+        activeOrderId: orderId
+      };
+    }
   };
 }
 
@@ -218,6 +231,7 @@ export interface BuildVerifiedOrderPayloadInput {
     city?: string;
     address?: string;
     notes?: string;
+    quantity?: number;
   } | null;
   fallbackBuyerName?: string | null;
   createdAt: unknown;
@@ -237,11 +251,20 @@ export function buildVerifiedOrderPayload({
   fallbackBuyerName,
   createdAt
 }: BuildVerifiedOrderPayloadInput): Record<string, any> {
+  const quantity = shippingDetails?.quantity && Number.isFinite(shippingDetails.quantity) && shippingDetails.quantity > 0
+    ? Math.floor(shippingDetails.quantity)
+    : 1;
+
+  const unitPrice = typeof freshListing.price === 'number' ? freshListing.price : Number(freshListing.price) || 0;
+  const totalPrice = unitPrice * quantity;
+
   const orderData: Record<string, any> = {
     listingId,
     buyerId,
     sellerId: freshListing.sellerId,
-    amount: freshListing.price,
+    amount: totalPrice,
+    unitPrice,
+    quantity,
     currency: freshListing.currency || 'USD',
     itemTitle,
     status: validation.initialOrderStatus,
@@ -476,6 +499,22 @@ export async function placeVerifiedOrderInTransaction({
     id: listingId
   };
 
+  const quantity = shippingDetails?.quantity && Number.isFinite(shippingDetails.quantity) && shippingDetails.quantity > 0
+    ? Math.floor(shippingDetails.quantity)
+    : 1;
+
+  const availableStock = typeof freshListing.stock === 'number'
+    ? freshListing.stock
+    : (typeof freshListing.quantity === 'number' ? freshListing.quantity : undefined);
+
+  if (availableStock !== undefined && availableStock < quantity) {
+    throw new MarketOrderRuleError(
+      'OUT_OF_STOCK',
+      `Insufficient stock available (requested: ${quantity}, available: ${availableStock}).`,
+      `მარაგში არ არის საკმარისი რაოდენობა (მოთხოვნილია: ${quantity}, ხელმისაწვდომია: ${availableStock}).`
+    );
+  }
+
   const validation = validateListingForOrderCreation(freshListing, buyerId);
   if (!validation.ok) {
     throw new MarketOrderRuleError(validation.code, validation.messageEn, validation.messageKa);
@@ -488,14 +527,14 @@ export async function placeVerifiedOrderInTransaction({
     itemTitle: freshListing.title || fallbackTitle || 'Marketplace Item',
     validation,
     buyerInstructions,
-    shippingDetails,
+    shippingDetails: { ...shippingDetails, quantity },
     fallbackBuyerName,
     createdAt
   });
 
   tx.set(newOrderRef, verifiedOrderData);
 
-  const lockUpdate = validation.buildListingLockUpdate(orderId);
+  const lockUpdate = validation.buildListingLockUpdate(orderId, quantity, availableStock);
   if (lockUpdate) {
     tx.update(listingRef, lockUpdate);
   }

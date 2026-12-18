@@ -4323,27 +4323,7 @@ export default function App() {
             <>
               {/* Left Section: Sidebar Toggle (auth only) & Back to Home/Dashboard */}
               <div className="flex items-center gap-1.5 md:gap-2 lg:gap-3 shrink-0 min-w-0">
-                {/* Desktop-only Sidebar Toggle (Authenticated users only) */}
-                {user && (
-                  <button 
-                    type="button"
-                    onClick={() => {
-                      if (sidebarDisplayMode === 'expanded') {
-                        setSidebarDisplayMode('compact');
-                      } else if (sidebarDisplayMode === 'compact') {
-                        setSidebarDisplayMode('expanded');
-                      } else {
-                        setSidebarDisplayMode('expanded');
-                      }
-                      setIsSidebarHovered(false);
-                    }}
-                    className="hidden md:flex w-9 sm:w-10 h-9 sm:h-10 min-w-[36px] sm:min-w-[40px] md:w-9 md:h-9 md:min-w-[36px] lg:w-10 lg:h-10 lg:min-w-[40px] rounded-xl bg-proton-bg border border-proton-border items-center justify-center text-proton-muted hover:text-proton-accent hover:border-proton-accent/30 transition-all duration-300 shrink-0 relative group shadow-sm hover:shadow-[0_0_12px_rgba(0,242,255,0.15)] cursor-pointer"
-                    title={isEffectiveExpanded ? (language === 'ka' ? 'აკეცვა (ხატულები)' : 'Collapse to Icons') : (language === 'ka' ? 'გაშლა (სრული)' : 'Expand to Full')}
-                    aria-label={language === 'ka' ? 'გვერდითი მენიუს გადართვა' : 'Toggle sidebar'}
-                  >
-                    <Grid size={16} className={cn("transition-transform duration-500 sm:w-[18px] sm:h-[18px]", isEffectiveExpanded ? "rotate-90 text-proton-accent" : "rotate-0 text-proton-muted group-hover:text-proton-accent")} />
-                  </button>
-                )}
+
 
                 {/* Mobile: Compact brand badge on Dashboard, Back button on other views */}
                 {user && activeView === 'dashboard' ? (

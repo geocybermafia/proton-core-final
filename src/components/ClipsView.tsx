@@ -338,6 +338,13 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
   const [checkoutClip, setCheckoutClip] = useState<Clip | null>(null);
   const [checkoutQuantity, setCheckoutQuantity] = useState<number>(1);
   const [checkoutDeliveryNotes, setCheckoutDeliveryNotes] = useState<string>('');
+  const [checkoutShippingDetails, setCheckoutShippingDetails] = useState({
+    recipientName: currentUser?.displayName || '',
+    phone: '',
+    city: '',
+    address: '',
+    notes: ''
+  });
   const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<'proton_pay' | 'card' | 'crypto'>('proton_pay');
   const [isCheckingOut, setIsCheckingOut] = useState<boolean>(false);
   const [checkoutSuccessOrder, setCheckoutSuccessOrder] = useState<Order | null>(null);
@@ -1326,10 +1333,28 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
         throw new Error(language === 'ka' ? 'პროდუქტის იდენტიფიკატორი არ მოიძებნა' : 'Product identifier not found');
       }
 
+      const isShippingComplete = Boolean(
+        checkoutShippingDetails &&
+        checkoutShippingDetails.recipientName.trim().length >= 2 &&
+        checkoutShippingDetails.phone.trim().length >= 4 &&
+        checkoutShippingDetails.city.trim().length >= 2 &&
+        checkoutShippingDetails.address.trim().length >= 3
+      );
+      if (!isShippingComplete) {
+        showToast(
+          language === 'ka'
+            ? 'ფიზიკური ნივთებისთვის გთხოვთ შეავსოთ მიმღების სახელი, ტელეფონი, ქალაქი და მისამართი.'
+            : 'Please provide recipient name, phone, city, and delivery address for physical items.',
+          'error'
+        );
+        setIsCheckingOut(false);
+        return;
+      }
+
       let committedOrderId = '';
       let finalOrderStatus: 'pending' | 'booked' = 'pending';
       let finalOrderType: 'service' | 'product' | 'project' = 'product';
-      let finalOrderAmount = checkoutClip.productInfo.price;
+      let finalOrderAmount = checkoutClip.productInfo.price * checkoutQuantity;
       let finalOrderCurrency = 'USD';
       let finalSellerId = checkoutClip.creatorId;
       let finalItemTitle = checkoutClip.productInfo.title;
@@ -1350,13 +1375,14 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
             buyerId: currentUser.uid,
             fallbackTitle: checkoutClip.productInfo?.title || 'Shoppable Item',
             buyerInstructions: checkoutDeliveryNotes ? checkoutDeliveryNotes.trim() : 'Shoppable Clip Order Request',
-            shippingDetails: checkoutDeliveryNotes ? {
-              recipientName: currentUser.displayName || 'Customer',
-              phone: '',
-              city: '',
-              address: checkoutDeliveryNotes,
-              notes: checkoutDeliveryNotes
-            } : null,
+            shippingDetails: {
+              recipientName: checkoutShippingDetails.recipientName,
+              phone: checkoutShippingDetails.phone,
+              city: checkoutShippingDetails.city,
+              address: checkoutShippingDetails.address,
+              notes: checkoutDeliveryNotes,
+              quantity: checkoutQuantity
+            },
             fallbackBuyerName: currentUser.displayName || null,
             createdAt: serverTimestamp()
           });
@@ -1856,6 +1882,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
         checkoutClip={checkoutClip}
         checkoutQuantity={checkoutQuantity}
         checkoutDeliveryNotes={checkoutDeliveryNotes}
+        checkoutShippingDetails={checkoutShippingDetails}
         checkoutPaymentMethod={checkoutPaymentMethod}
         isCheckingOut={isCheckingOut}
         checkoutSuccessOrder={checkoutSuccessOrder}
@@ -1873,6 +1900,7 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
           setCheckoutQuantity(updater);
         }}
         onChangeDeliveryNotes={(notes) => setCheckoutDeliveryNotes(notes)}
+        onChangeCheckoutShippingDetails={(details) => setCheckoutShippingDetails(details)}
         onChangePaymentMethod={(method) => setCheckoutPaymentMethod(method)}
         onSubmitCheckout={handleCompleteCheckout}
         onContinueWatchingAfterCheckout={() => {
