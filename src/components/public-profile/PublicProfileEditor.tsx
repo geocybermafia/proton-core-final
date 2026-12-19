@@ -64,6 +64,7 @@ import {
 } from '../../lib/publicProfile';
 import {
   checkHandleAvailability,
+  deleteMyPublicProfile,
   getMyPublicProfile,
   saveMyPublicProfile,
 } from '../../services/publicProfileService';
@@ -173,14 +174,16 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
 
   const [errors, setErrors] = useState<PublicProfileDraftErrors>({});
   const [banner, setBanner] = useState<EditorBanner>(null);
-  const [savingAction, setSavingAction] = useState<'draft' | 'publish' | 'unpublish' | null>(null);
+  const [savingAction, setSavingAction] = useState<'draft' | 'publish' | 'unpublish' | 'delete' | null>(null);
   const [confirmUnpublishOpen, setConfirmUnpublishOpen] = useState(false);
   const [confirmIncompletePublishOpen, setConfirmIncompletePublishOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   // Refs to prevent data loss on language/account-name changes and rapid double-submits
   const isKaRef = useRef(isKa);
   const defaultDisplayNameRef = useRef(defaultDisplayName);
   const isSavingRef = useRef(false);
+  const editorTopRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     isKaRef.current = isKa;
   }, [isKa]);
@@ -640,6 +643,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
     setBanner(null);
     setConfirmUnpublishOpen(false);
     setConfirmIncompletePublishOpen(false);
+    setConfirmDeleteOpen(false);
 
     const validationResult = validatePublicProfileDraft(draft);
     if (!validationResult.valid) {
@@ -759,10 +763,79 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
         });
         return;
       }
+      setConfirmDeleteOpen(false);
+      setConfirmUnpublishOpen(false);
       setConfirmIncompletePublishOpen(true);
       return;
     }
     persistProfile(true, 'publish');
+  };
+
+  // Atomically deletes public_profiles/{uid} and releases usernames/{handle} after explicit confirmation
+  const handleDeleteProfile = async () => {
+    if (!savedProfile || permissionBlocked || isSavingRef.current) {
+      return;
+    }
+
+    const deletedHandle = savedProfile.handle;
+    setBanner(null);
+    setConfirmDeleteOpen(false);
+    setConfirmUnpublishOpen(false);
+    setConfirmIncompletePublishOpen(false);
+
+    isSavingRef.current = true;
+    setSavingAction('delete');
+
+    try {
+      await deleteMyPublicProfile(uid);
+
+      // Invalidate any in-flight handle availability lookup before resetting state
+      handleCheckNonceRef.current += 1;
+      const empty = createEmptyPublicProfileDraft(defaultDisplayNameRef.current);
+      setSavedProfile(null);
+      setDraft(empty);
+      setSavedSnapshot(serializeDraftForDirtyCheck(empty));
+      setHandleCheck({ status: 'idle' });
+      setErrors({});
+      setExpandedPortfolioId(null);
+      setEditingSkillIdx(null);
+      setEditingSkillValue('');
+      setNewSkillText('');
+      setSkillFeedback(null);
+      setAvatarUploadNotice(null);
+      setCopiedLink(false);
+      setIsPreviewOpen(false);
+      setBanner({
+        type: 'success',
+        message: isKa
+          ? `პროფესიული პროფილი წაიშალა და username @${deletedHandle} გათავისუფლდა.`
+          : `Professional profile deleted and username @${deletedHandle} has been released.`,
+      });
+      editorTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err: any) {
+      const code = typeof err?.code === 'string' ? err.code : '';
+      if (code === 'permission-denied') {
+        setPermissionBlocked(true);
+        setBanner({
+          type: 'error',
+          message: isKa
+            ? 'პროფილი არ წაიშალა: სერვერმა წვდომა შეზღუდა. თქვენი მონაცემები შენარჩუნებულია.'
+            : 'Profile was NOT deleted: database access is currently restricted. Your data has been preserved.',
+        });
+      } else {
+        console.error('[PublicProfileEditor] Unexpected error deleting profile:', err);
+        setBanner({
+          type: 'error',
+          message: isKa
+            ? 'პროფილის წაშლა ვერ მოხერხდა. შეამოწმეთ ინტერნეტ-კავშირი და სცადეთ თავიდან.'
+            : 'Could not delete your profile. Check your connection and try again.',
+        });
+      }
+      editorTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } finally {
+      isSavingRef.current = false;
+      setSavingAction(null);
+    }
   };
 
   const normalizedHandle = normalizePublicHandle(draft.handle);
@@ -878,7 +951,7 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
   ];
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div ref={editorTopRef} className="space-y-6 max-w-4xl mx-auto">
       {/* TOP ACTION & STATUS BAR */}
       <section className="rounded-2xl border border-proton-border bg-proton-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -2365,6 +2438,52 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
           </div>
         )}
 
+        {/* Inline Delete Profile Confirmation */}
+        {confirmDeleteOpen && savedProfile && (
+          <div
+            role="alertdialog"
+            aria-label={isKa ? 'პროფილის წაშლის დადასტურება' : 'Confirm profile deletion'}
+            className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 space-y-3"
+          >
+            <p className="text-xs sm:text-sm text-proton-text">
+              {isKa
+                ? `დარწმუნებული ხართ, რომ გსურთ პროფესიული პროფილის წაშლა? /u/${savedProfile.handle} გვერდი სამუდამოდ წაიშლება და username @${savedProfile.handle} გათავისუფლდება სხვა მომხმარებლებისთვის. თქვენი ძირითადი PROTON ანგარიში უცვლელი დარჩება.`
+                : `Are you sure you want to delete your professional profile? /u/${savedProfile.handle} will be permanently removed and username @${savedProfile.handle} will be released for others to use. Your main PROTON account will remain untouched.`}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={isSaving || permissionBlocked}
+                onClick={handleDeleteProfile}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {savingAction === 'delete' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {savingAction === 'delete'
+                    ? isKa
+                      ? 'იშლება...'
+                      : 'Deleting...'
+                    : isKa
+                      ? 'დიახ, წაშლა'
+                      : 'Yes, Delete'}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-proton-border bg-proton-bg text-xs text-proton-text hover:border-proton-accent/50 cursor-pointer"
+              >
+                {isKa ? 'გაუქმება' : 'Cancel'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Bottom action row */}
         <div className="space-y-2.5 pt-2 border-t border-proton-border/60">
           {permissionBlocked && (
@@ -2423,16 +2542,40 @@ export const PublicProfileEditor: React.FC<PublicProfileEditorProps> = ({
               )}
             </div>
 
-            {isPublished && !confirmUnpublishOpen && (
-              <button
-                type="button"
-                disabled={isSaving || permissionBlocked}
-                onClick={() => setConfirmUnpublishOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/15 text-xs font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <EyeOff className="w-4 h-4" />
-                <span>{isKa ? 'გამოქვეყნების გაუქმება' : 'Unpublish Profile'}</span>
-              </button>
+            {(isPublished || savedProfile) && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                {isPublished && !confirmUnpublishOpen && (
+                  <button
+                    type="button"
+                    disabled={isSaving || permissionBlocked}
+                    onClick={() => {
+                      setConfirmDeleteOpen(false);
+                      setConfirmIncompletePublishOpen(false);
+                      setConfirmUnpublishOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/15 text-xs font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <EyeOff className="w-4 h-4" />
+                    <span>{isKa ? 'გამოქვეყნების გაუქმება' : 'Unpublish Profile'}</span>
+                  </button>
+                )}
+
+                {savedProfile && !confirmDeleteOpen && (
+                  <button
+                    type="button"
+                    disabled={isSaving || permissionBlocked}
+                    onClick={() => {
+                      setConfirmUnpublishOpen(false);
+                      setConfirmIncompletePublishOpen(false);
+                      setConfirmDeleteOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/15 text-xs font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>{isKa ? 'პროფილის წაშლა' : 'Delete Profile'}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

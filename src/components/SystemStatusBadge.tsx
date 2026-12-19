@@ -91,7 +91,7 @@ export const SystemStatusBadge: React.FC<SystemStatusBadgeProps> = ({
 
       {/* Details Popover */}
       {isOpen && (
-        <div className="absolute right-0 top-full mt-2 w-72 max-w-[90vw] bg-zinc-900 border border-white/10 rounded-2xl shadow-2xl p-4 z-50 text-left space-y-3 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
+        <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-2 w-72 max-w-[90vw] bg-zinc-900 border border-white/10 rounded-2xl shadow-2xl p-4 z-50 text-left space-y-3 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
           <div className="flex items-center justify-between pb-2 border-b border-white/10">
             <span className="text-xs font-extrabold uppercase tracking-widest text-white flex items-center gap-1.5">
               <Activity size={13} className="text-purple-400" />

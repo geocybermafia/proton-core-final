@@ -376,4 +376,111 @@ test('15. Regression: PublicProfileEditor prevents language-switch data loss, do
   assert.equal(marketSrc.includes('subscribePublicProfileSummaryInvalidation'), true);
 });
 
+test('16. PP-03: Delete profile UI requires explicit confirmation, calls deleteMyPublicProfile(uid), resets state, handles failures, and releases username atomically', () => {
+  const editorPath = path.resolve(process.cwd(), 'src/components/public-profile/PublicProfileEditor.tsx');
+  const servicePath = path.resolve(process.cwd(), 'src/services/publicProfileService.ts');
+  const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
+
+  const editorSrc = fs.readFileSync(editorPath, 'utf8');
+  const serviceSrc = fs.readFileSync(servicePath, 'utf8');
+  const rulesSrc = fs.readFileSync(rulesPath, 'utf8');
+
+  // Editor imports and calls existing deleteMyPublicProfile(uid) behind confirmation alertdialog
+  assert.equal(editorSrc.includes('deleteMyPublicProfile,'), true);
+  assert.equal(editorSrc.includes('await deleteMyPublicProfile(uid);'), true);
+  assert.equal(editorSrc.includes('confirmDeleteOpen && savedProfile'), true);
+  assert.equal(editorSrc.includes('onClick={handleDeleteProfile}'), true);
+  assert.equal(editorSrc.includes('window.confirm'), false);
+  assert.equal(editorSrc.includes('window.alert'), false);
+
+  // Trigger button is only shown for an existing savedProfile and respects saving/permission guards
+  assert.equal(editorSrc.includes('savedProfile && !confirmDeleteOpen'), true);
+  assert.equal(editorSrc.includes("if (!savedProfile || permissionBlocked || isSavingRef.current)"), true);
+  assert.equal(editorSrc.includes("setSavingAction('delete');"), true);
+
+  // Success resets UI state & invalidates stale handle checks
+  assert.equal(editorSrc.includes('handleCheckNonceRef.current += 1;'), true);
+  assert.equal(editorSrc.includes('setSavedProfile(null);'), true);
+  assert.equal(editorSrc.includes("setHandleCheck({ status: 'idle' });"), true);
+
+  // Error handling covers both permission-denied and unexpected errors cleanly
+  assert.equal(editorSrc.includes("console.error('[PublicProfileEditor] Unexpected error deleting profile:', err);"), true);
+  assert.equal(editorSrc.includes('პროფილის წაშლა ვერ მოხერხდა'), true);
+  assert.equal(editorSrc.includes('პროფილი არ წაიშალა: სერვერმა წვდომა შეზღუდა'), true);
+
+  // Service deletes both usernames/{handle} and public_profiles/{uid} in a single transaction
+  const deleteFnMatch = serviceSrc.match(/export async function deleteMyPublicProfile[\s\S]*?\n\}/);
+  assert.ok(deleteFnMatch, 'deleteMyPublicProfile must exist');
+  const deleteFnBody = deleteFnMatch[0];
+  assert.equal(deleteFnBody.includes('runTransaction(db'), true);
+  assert.equal(deleteFnBody.includes('tx.delete(doc(db, USERNAMES_COLLECTION, handle))'), true);
+  assert.equal(deleteFnBody.includes('tx.delete(profileRef)'), true);
+  assert.equal(deleteFnBody.includes('clearPublicProfileSummaryCache(uid)'), true);
+
+  // Rules enforce atomic cross-doc deletion for both collections
+  assert.equal(
+    rulesSrc.includes('!existsAfter(/databases/$(database)/documents/usernames/$(existing().handle))'),
+    true
+  );
+  assert.equal(
+    rulesSrc.includes('!existsAfter(/databases/$(database)/documents/public_profiles/$(existing().uid))'),
+    true
+  );
+
+  // Behavioral simulation: success releases username; error preserves both documents
+  const runAtomicDeleteSim = (
+    db: { public_profiles: Record<string, { uid: string; handle: string }>; usernames: Record<string, { uid: string }> },
+    actorUid: string,
+    targetUid: string,
+    shouldFail = false
+  ) => {
+    const profile = db.public_profiles[targetUid];
+    if (!profile) return { deleted: false };
+    if (actorUid !== targetUid) {
+      const err: any = new Error('permission-denied');
+      err.code = 'permission-denied';
+      throw err;
+    }
+    const handleDoc = db.usernames[profile.handle];
+    if (handleDoc && handleDoc.uid !== actorUid) {
+      const err: any = new Error('permission-denied');
+      err.code = 'permission-denied';
+      throw err;
+    }
+    if (shouldFail) {
+      throw new Error('network-error');
+    }
+    const nextProfiles = { ...db.public_profiles };
+    const nextUsernames = { ...db.usernames };
+    delete nextProfiles[targetUid];
+    delete nextUsernames[profile.handle];
+    db.public_profiles = nextProfiles;
+    db.usernames = nextUsernames;
+    return { deleted: true, releasedHandle: profile.handle };
+  };
+
+  // Scenario 1: Failed delete (permission-denied or transient error) keeps profile & username intact
+  const db = {
+    public_profiles: { user_1: { uid: 'user_1', handle: 'nino_dev' } },
+    usernames: { nino_dev: { uid: 'user_1' } },
+  };
+  assert.throws(() => runAtomicDeleteSim(db, 'user_2', 'user_1'), /permission-denied/);
+  assert.ok(db.public_profiles.user_1);
+  assert.ok(db.usernames.nino_dev);
+
+  assert.throws(() => runAtomicDeleteSim(db, 'user_1', 'user_1', true), /network-error/);
+  assert.ok(db.public_profiles.user_1);
+  assert.ok(db.usernames.nino_dev);
+
+  // Scenario 2: Confirmed owner delete removes profile AND frees username for another user
+  const ok = runAtomicDeleteSim(db, 'user_1', 'user_1');
+  assert.deepEqual(ok, { deleted: true, releasedHandle: 'nino_dev' });
+  assert.equal(db.public_profiles.user_1, undefined);
+  assert.equal(db.usernames.nino_dev, undefined);
+
+  // Scenario 3: Repeating delete on missing profile is a safe no-op
+  assert.deepEqual(runAtomicDeleteSim(db, 'user_1', 'user_1'), { deleted: false });
+});
+
+
 

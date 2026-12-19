@@ -4293,7 +4293,7 @@ export default function App() {
 
       <main className="flex-1 min-w-0 min-h-0 h-full flex flex-col relative bg-proton-bg w-full overflow-hidden">
         {/* Dynamic Header */}
-        <header className="h-14 md:h-16 shrink-0 border-b border-proton-border flex items-center justify-between px-2.5 sm:px-4 md:px-3 lg:px-8 gap-x-2 md:gap-x-2.5 lg:gap-x-6 flex-nowrap z-40 bg-proton-card/90 sticky top-0 backdrop-blur-md overflow-hidden lg:overflow-visible">
+        <header className="h-14 md:h-16 shrink-0 border-b border-proton-border flex items-center justify-between px-2.5 sm:px-4 md:px-3 lg:px-8 gap-x-2 md:gap-x-2.5 lg:gap-x-6 flex-nowrap z-40 bg-proton-card/90 sticky top-0 backdrop-blur-md overflow-hidden md:overflow-visible">
           {user && isMobileSearchOpen ? (
             <div className="flex lg:hidden items-center gap-2 w-full h-full animate-in fade-in duration-150">
               <div className="flex-1 min-w-0">
