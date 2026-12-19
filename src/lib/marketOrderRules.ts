@@ -527,7 +527,7 @@ export async function placeVerifiedOrderInTransaction({
     itemTitle: freshListing.title || fallbackTitle || 'Marketplace Item',
     validation,
     buyerInstructions,
-    shippingDetails: { ...shippingDetails, quantity },
+    shippingDetails: shippingDetails ? { ...shippingDetails, quantity } : null,
     fallbackBuyerName,
     createdAt
   });

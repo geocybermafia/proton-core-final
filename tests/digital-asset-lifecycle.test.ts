@@ -1047,6 +1047,149 @@ describe('P0 Digital Asset Lifecycle Integrity', () => {
     assert.equal(appText.includes('shouldGenerateOrganizerFulfillmentTask'), true);
     assert.equal(appText.includes('isProjectAssetLinkedTask'), true);
   });
+
+  it('18. BUG-05: preserves null shippingDetails/buyerInstructions and keeps valid shippingDetails & quantity intact', async () => {
+    const store = new InMemoryListingStore();
+    store.seed('listings/lst_bug05_digital', {
+      id: 'lst_bug05_digital',
+      sellerId: 'seller_b05',
+      title: 'Digital Asset B05',
+      price: 200,
+      currency: 'USD',
+      status: 'active',
+      listingType: 'project',
+      category: 'digital-projects'
+    });
+    store.seed('listings/lst_bug05_phys_no_ship', {
+      id: 'lst_bug05_phys_no_ship',
+      sellerId: 'seller_b05',
+      title: 'Physical Without Shipping',
+      price: 50,
+      currency: 'USD',
+      status: 'active',
+      listingType: 'product',
+      category: 'electronics'
+    });
+    store.seed('listings/lst_bug05_phys_qty1', {
+      id: 'lst_bug05_phys_qty1',
+      sellerId: 'seller_b05',
+      title: 'Physical Qty 1',
+      price: 40,
+      currency: 'USD',
+      status: 'active',
+      listingType: 'product',
+      category: 'electronics'
+    });
+    store.seed('listings/lst_bug05_phys_qty3', {
+      id: 'lst_bug05_phys_qty3',
+      sellerId: 'seller_b05',
+      title: 'Physical Qty 3',
+      price: 25,
+      currency: 'USD',
+      status: 'active',
+      listingType: 'product',
+      category: 'electronics'
+    });
+
+    // Scenario A1: Digital order with shippingDetails: null preserves buyerInstructions and omits fake shippingDetails
+    const digitalRes = await store.runTransaction((tx) =>
+      placeVerifiedOrderInTransaction({
+        tx,
+        listingRef: store.collection('listings').doc('lst_bug05_digital'),
+        newOrderRef: store.collection('orders').doc('ord_bug05_digital'),
+        orderId: 'ord_bug05_digital',
+        listingId: 'lst_bug05_digital',
+        buyerId: 'buyer_b05',
+        buyerInstructions: 'Send invite link to buyer@example.com',
+        shippingDetails: null,
+        createdAt: 201
+      })
+    );
+    assert.equal(digitalRes.orderData.buyerInstructions, 'Send invite link to buyer@example.com');
+    assert.equal('shippingDetails' in digitalRes.orderData, false);
+    assert.equal(digitalRes.orderData.quantity, 1);
+    assert.equal(digitalRes.orderData.amount, 200);
+
+    // Scenario A2: Physical order with shippingDetails: null preserves buyerInstructions and creates no fake empty shippingDetails
+    const physNoShipRes = await store.runTransaction((tx) =>
+      placeVerifiedOrderInTransaction({
+        tx,
+        listingRef: store.collection('listings').doc('lst_bug05_phys_no_ship'),
+        newOrderRef: store.collection('orders').doc('ord_bug05_phys_no_ship'),
+        orderId: 'ord_bug05_phys_no_ship',
+        listingId: 'lst_bug05_phys_no_ship',
+        buyerId: 'buyer_b05',
+        buyerInstructions: 'Call before delivery: 599 001122',
+        shippingDetails: null,
+        createdAt: 202
+      })
+    );
+    assert.equal(physNoShipRes.orderData.buyerInstructions, 'Call before delivery: 599 001122');
+    assert.equal('shippingDetails' in physNoShipRes.orderData, false);
+    assert.equal(physNoShipRes.orderData.quantity, 1);
+    assert.equal(physNoShipRes.orderData.amount, 50);
+
+    // Scenario B & C1: Physical order with shippingDetails and quantity === 1 preserves all shipping fields
+    const physQty1Res = await store.runTransaction((tx) =>
+      placeVerifiedOrderInTransaction({
+        tx,
+        listingRef: store.collection('listings').doc('lst_bug05_phys_qty1'),
+        newOrderRef: store.collection('orders').doc('ord_bug05_phys_qty1'),
+        orderId: 'ord_bug05_phys_qty1',
+        listingId: 'lst_bug05_phys_qty1',
+        buyerId: 'buyer_b05',
+        shippingDetails: {
+          recipientName: 'Nino K.',
+          phone: '+995 599 123456',
+          city: 'Tbilisi',
+          address: 'Rustaveli Ave 10',
+          notes: 'Leave at reception',
+          quantity: 1
+        },
+        createdAt: 203
+      })
+    );
+    assert.deepEqual(physQty1Res.orderData.shippingDetails, {
+      recipientName: 'Nino K.',
+      phone: '+995 599 123456',
+      city: 'Tbilisi',
+      address: 'Rustaveli Ave 10',
+      notes: 'Leave at reception'
+    });
+    assert.equal(physQty1Res.orderData.quantity, 1);
+    assert.equal(physQty1Res.orderData.amount, 40);
+
+    // Scenario C2: Physical order with shippingDetails and quantity > 1 computes total amount accurately and keeps shipping fields
+    const physQty3Res = await store.runTransaction((tx) =>
+      placeVerifiedOrderInTransaction({
+        tx,
+        listingRef: store.collection('listings').doc('lst_bug05_phys_qty3'),
+        newOrderRef: store.collection('orders').doc('ord_bug05_phys_qty3'),
+        orderId: 'ord_bug05_phys_qty3',
+        listingId: 'lst_bug05_phys_qty3',
+        buyerId: 'buyer_b05',
+        shippingDetails: {
+          recipientName: 'Giorgi M.',
+          phone: '+995 577 654321',
+          city: 'Batumi',
+          address: 'Chavchavadze St 5',
+          notes: 'Ring bell',
+          quantity: 3
+        },
+        createdAt: 204
+      })
+    );
+    assert.deepEqual(physQty3Res.orderData.shippingDetails, {
+      recipientName: 'Giorgi M.',
+      phone: '+995 577 654321',
+      city: 'Batumi',
+      address: 'Chavchavadze St 5',
+      notes: 'Ring bell'
+    });
+    assert.equal(physQty3Res.orderData.quantity, 3);
+    assert.equal(physQty3Res.orderData.unitPrice, 25);
+    assert.equal(physQty3Res.orderData.amount, 75);
+  });
 });
 
 

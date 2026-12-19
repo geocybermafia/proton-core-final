@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   Trash2,
   AlertCircle,
+  Zap,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../firebase';
@@ -36,6 +37,9 @@ import {
   getHardwareZoomRange,
   getTouchDistance,
   stepZoom,
+  getTorchCapability,
+  setTorchEnabled,
+  applyTapToFocus,
   type CameraErrorInfo,
   type HardwareZoomRange,
   type Point2D,

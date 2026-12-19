@@ -188,6 +188,18 @@ export function buildCameraConstraintAttempts(): MediaStreamConstraints[] {
         facingMode: { ideal: 'environment' },
         width: { ideal: 1920 },
         height: { ideal: 1080 },
+        // @ts-ignore
+        focusMode: { ideal: 'continuous' },
+      },
+      audio: false,
+    },
+    {
+      video: {
+        facingMode: 'environment',
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        // @ts-ignore
+        focusMode: { ideal: 'continuous' },
       },
       audio: false,
     },
@@ -202,6 +214,56 @@ export function buildCameraConstraintAttempts(): MediaStreamConstraints[] {
       audio: false,
     },
   ];
+}
+
+export function getTorchCapability(track: MediaStreamTrack | null): boolean {
+  if (!track || typeof track.getCapabilities !== 'function') return false;
+  try {
+    const caps = track.getCapabilities() as Record<string, unknown>;
+    return Boolean(caps && caps.torch);
+  } catch {
+    return false;
+  }
+}
+
+export async function setTorchEnabled(track: MediaStreamTrack | null, enabled: boolean): Promise<boolean> {
+  if (!track || typeof track.applyConstraints !== 'function') return false;
+  try {
+    await track.applyConstraints({
+      advanced: [{ torch: enabled } as MediaTrackConstraintSet],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function applyTapToFocus(
+  track: MediaStreamTrack | null,
+  normalizedX: number,
+  normalizedY: number
+): Promise<boolean> {
+  if (!track || typeof track.applyConstraints !== 'function') return false;
+  try {
+    const caps = typeof track.getCapabilities === 'function' ? (track.getCapabilities() as Record<string, unknown>) : null;
+    const constraints: MediaTrackConstraintSet = {
+      // @ts-ignore
+      focusMode: 'manual',
+    };
+    if (caps && 'pointsOfInterest' in caps) {
+      // @ts-ignore
+      constraints.pointsOfInterest = { x: normalizedX, y: normalizedY };
+    }
+    await track.applyConstraints({ advanced: [constraints] });
+    setTimeout(async () => {
+      try {
+        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] });
+      } catch {}
+    }, 1500);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function getCameraErrorByCode(
