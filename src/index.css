@@ -249,6 +249,35 @@
   background-attachment: fixed;
 }
 
+@layer components {
+  .proton-glass {
+    background-color: var(--proton-card);
+    border: 1px solid var(--proton-border);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
+  }
+
+  @supports (background-color: color-mix(in srgb, white 50%, transparent)) and ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+    .proton-glass {
+      background-color: color-mix(in srgb, var(--proton-card) 82%, transparent);
+      -webkit-backdrop-filter: blur(12px) saturate(135%);
+      backdrop-filter: blur(12px) saturate(135%);
+    }
+  }
+
+  [data-theme='light'] .proton-glass,
+  [data-theme='auto'][data-color-scheme='light'] .proton-glass {
+    box-shadow: 0 8px 32px rgba(11, 19, 41, 0.08);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .proton-glass {
+      background-color: var(--proton-card);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
 html, body, #root {
   height: 100%;
   margin: 0;

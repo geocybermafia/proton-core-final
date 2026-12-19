@@ -92,7 +92,7 @@ service cloud.firestore {
     function isEmptyOrValidPhone(val) {
       return val is string
         && val.size() <= 40
-        && (val == '' || val.matches('^\\+?[0-9(][0-9() \\-]{5,38}[0-9]$'));
+        && (val == '' || val.matches('^\\+?[0-9(][0-9() -]{5,38}[0-9]$'));
     }
 
     function isEmptyOrValidWhatsapp(val) {
@@ -101,7 +101,7 @@ service cloud.firestore {
         && (
           val == ''
           || val.matches('^https?://(wa\\.me|([a-zA-Z0-9\\-]+\\.)?whatsapp\\.com)/[^\\s]+$')
-          || val.matches('^\\+?[0-9(][0-9() \\-]{5,38}[0-9]$')
+          || val.matches('^\\+?[0-9(][0-9() -]{5,38}[0-9]$')
         );
     }
 
@@ -246,11 +246,6 @@ service cloud.firestore {
       return (key in data && data[key] is string) ? data[key] : defVal;
     }
 
-    // Safely get number property or default
-    function getNum(data, key, defVal) {
-      return (key in data && data[key] is number) ? data[key] : defVal;
-    }
-
     // Authoritative listing type helpers
     function isServiceOrProjectListing(data) {
       return getStr(data, 'listingType', '') in ['service', 'project']
@@ -258,13 +253,13 @@ service cloud.firestore {
     }
 
     function isUniqueDigitalAssetListingData(data) {
-      return getStr(data, 'category', '') in ['social-accounts', 'youtube-channels', 'digital-projects', 'digital']
-        || getStr(data, 'listingType', '') == 'digital';
+      return getStr(data, 'category', '').trim().lower() in ['social-accounts', 'youtube-channels', 'digital-projects', 'digital']
+        || getStr(data, 'listingType', '').trim().lower() == 'digital';
     }
 
     function isNonPurchasableListing(data) {
-      return getStr(data, 'category', '') in ['project-jobs', 'collaboration']
-        || getStr(data, 'listingType', '') in ['job', 'collaboration'];
+      return getStr(data, 'category', '').trim().lower() in ['project-jobs', 'collaboration']
+        || getStr(data, 'listingType', '').trim().lower() in ['job', 'collaboration'];
     }
 
     function isZeroOrEmptyPriceEligibleListing(data) {
@@ -272,8 +267,38 @@ service cloud.firestore {
         || ('isNegotiable' in data && data.isNegotiable == true);
     }
 
-    function isPhysicalListing(data) {
-      return !isServiceOrProjectListing(data) && !isUniqueDigitalAssetListingData(data);
+    function isProductCategory(data) {
+      return getStr(data, 'category', '').trim().lower() in [
+        'newyear', 'phones', 'technics', 'family-technic', 'garden', 'furniture',
+        'hunting', 'music', 'kids', 'fashion', 'building', 'village', 'animals',
+        'sport', 'business', 'book', 'art', 'realestate', 'auto'
+      ];
+    }
+
+    function isServiceCategory(data) {
+      return getStr(data, 'category', '').trim().lower() in [
+        'service', 'services', 'rent', 'audience-growth'
+      ];
+    }
+
+    // Authoritative repeatable-service check aligned with src/lib/listingClassification.ts
+    // & src/lib/marketOrderRules.ts. Evaluated strictly against the stored listing document.
+    function isRepeatableServiceOrderListing(data) {
+      return !isUniqueDigitalAssetListingData(data)
+        && !isNonPurchasableListing(data)
+        && (
+          isServiceCategory(data)
+          || (
+            !isProductCategory(data)
+            && (
+              getStr(data, 'listingType', '').trim().lower() in ['service', 'project']
+              || (
+                getStr(data, 'category', '').trim().lower() == 'project'
+                && getStr(data, 'listingType', '').trim().lower() != 'product'
+              )
+            )
+          )
+        );
     }
 
     // ======================================================
@@ -382,14 +407,6 @@ service cloud.firestore {
         && (getStr(data, 'status', 'active') in ['active', 'reserved', 'sold'])
         && getStr(data, 'description', '').size() <= 5000
         && getStr(data, 'image', '').size() <= 2000000;
-    }
-
-    function isValidListingCreate(data) {
-      return data.keys().hasAll(['title', 'price', 'sellerId', 'category', 'country', 'city', 'createdAt', 'status'])
-        && data.keys().size() >= 8 && data.keys().size() <= 32
-        && data.sellerId == request.auth.uid
-        && data.createdAt == request.time
-        && isValidListingShape(data);
     }
 
     function isValidOrder(data) {
@@ -646,9 +663,11 @@ service cloud.firestore {
         && incoming().sellerId == get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.sellerId
         && (
           // 1. Service listings MUST start as 'booked' and have orderType == 'service'
+          //    Verified strictly against the authoritative listing document (never client order fields).
           (
-            incoming().orderType == 'service'
-            && !isUniqueDigitalAssetListingData(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
+            'orderType' in incoming()
+            && incoming().orderType == 'service'
+            && isRepeatableServiceOrderListing(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
             && incoming().status == 'booked'
           )
           ||
@@ -670,6 +689,7 @@ service cloud.firestore {
           (
             (!('orderType' in incoming()) || incoming().orderType == 'product')
             && !isUniqueDigitalAssetListingData(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
+            && !isRepeatableServiceOrderListing(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
             && (!('activeOrderId' in get(/databases/$(database)/documents/listings/$(incoming().listingId)).data) || get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.activeOrderId == null || get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.activeOrderId == '')
             && incoming().status == 'pending'
             && existsAfter(/databases/$(database)/documents/listings/$(incoming().listingId))

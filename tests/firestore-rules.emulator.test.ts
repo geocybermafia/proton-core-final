@@ -1554,3 +1554,200 @@ describe('H. PROTON Clips Security Hardening', () => {
   });
 });
 
+// ============================================================================
+// I. P0 Service Order Bypass Prevention
+// ============================================================================
+describe('I. P0 Service Order Bypass Prevention', () => {
+  const seedListing = (
+    listingId: string,
+    sellerId: string,
+    overrides: Record<string, unknown> = {}
+  ) =>
+    seedDocumentBypassingRules('listings', listingId, {
+      id: listingId,
+      title: 'Test Listing',
+      description: 'Emulator test listing',
+      price: 150,
+      currency: 'USD',
+      sellerId,
+      category: 'technics',
+      listingType: 'product',
+      country: 'Georgia',
+      city: 'Tbilisi',
+      status: 'active',
+      isSold: false,
+      image: 'https://example.com/item.png',
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      ...overrides,
+    });
+
+  test('I1. Real service listings (service, rent, audience-growth legacy project) ALLOW orderType=service booked orders', async () => {
+    await seedListing('lst_svc_std', ALICE_UID, { category: 'service', listingType: 'service' });
+    await seedListing('lst_svc_rent', ALICE_UID, { category: 'rent', listingType: 'service' });
+    await seedListing('lst_svc_growth', ALICE_UID, { category: 'audience-growth', listingType: 'project' });
+
+    for (const [listingId, orderId] of [
+      ['lst_svc_std', 'ord_svc_std_1'],
+      ['lst_svc_rent', 'ord_svc_rent_1'],
+      ['lst_svc_growth', 'ord_svc_growth_1'],
+    ] as const) {
+      await assertSucceeds(
+        setDoc(doc(bobDb, 'orders', orderId), {
+          listingId,
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 150,
+          currency: 'USD',
+          itemTitle: 'Test Listing',
+          status: 'booked',
+          orderType: 'service',
+          createdAt: serverTimestamp(),
+        })
+      );
+    }
+  });
+
+  test('I2. Physical product listing with orderType=service is DENIED (even with forged listingType/category in order payload)', async () => {
+    await seedListing('lst_phys_bypass', ALICE_UID, { category: 'technics', listingType: 'product' });
+    await seedListing('lst_phys_tampered', ALICE_UID, { category: 'phones', listingType: 'service' });
+
+    await assertFails(
+      setDoc(doc(bobDb, 'orders', 'ord_phys_svc_1'), {
+        listingId: 'lst_phys_bypass',
+        buyerId: BOB_UID,
+        sellerId: ALICE_UID,
+        amount: 150,
+        currency: 'USD',
+        itemTitle: 'Test Listing',
+        status: 'booked',
+        orderType: 'service',
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    // Forged fields in order payload
+    await assertFails(
+      setDoc(doc(bobDb, 'orders', 'ord_phys_svc_forged'), {
+        listingId: 'lst_phys_bypass',
+        buyerId: BOB_UID,
+        sellerId: ALICE_UID,
+        amount: 150,
+        currency: 'USD',
+        itemTitle: 'Test Listing',
+        status: 'booked',
+        orderType: 'service',
+        listingType: 'service',
+        category: 'service',
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    // Product category with tampered listingType='service'
+    await assertFails(
+      setDoc(doc(bobDb, 'orders', 'ord_phys_svc_tampered'), {
+        listingId: 'lst_phys_tampered',
+        buyerId: BOB_UID,
+        sellerId: ALICE_UID,
+        amount: 150,
+        currency: 'USD',
+        itemTitle: 'Test Listing',
+        status: 'booked',
+        orderType: 'service',
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('I3. Service listing with mismatched orderType/status is DENIED; digital & non-purchasable listings DENY orderType=service', async () => {
+    await seedListing('lst_svc_mismatch', ALICE_UID, { category: 'service', listingType: 'service' });
+    await seedListing('lst_dig_no_svc', ALICE_UID, { category: 'social-accounts', listingType: 'project' });
+    await seedListing('lst_job_no_svc', ALICE_UID, { category: 'project-jobs', listingType: 'project' });
+
+    // Service listing with orderType='product' and attempted sold lock
+    await assertFails(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'orders', 'ord_svc_as_prod'), {
+          listingId: 'lst_svc_mismatch',
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 150,
+          currency: 'USD',
+          itemTitle: 'Test Listing',
+          status: 'pending',
+          orderType: 'product',
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'listings', 'lst_svc_mismatch'), {
+          status: 'sold',
+          isSold: true,
+          activeOrderId: 'ord_svc_as_prod',
+        });
+      })
+    );
+
+    // Service listing with orderType='service' but wrong status='pending'
+    await assertFails(
+      setDoc(doc(bobDb, 'orders', 'ord_svc_pending'), {
+        listingId: 'lst_svc_mismatch',
+        buyerId: BOB_UID,
+        sellerId: ALICE_UID,
+        amount: 150,
+        currency: 'USD',
+        itemTitle: 'Test Listing',
+        status: 'pending',
+        orderType: 'service',
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    // Digital asset & job listings reject orderType='service'
+    for (const [listingId, orderId] of [
+      ['lst_dig_no_svc', 'ord_dig_svc'],
+      ['lst_job_no_svc', 'ord_job_svc'],
+    ] as const) {
+      await assertFails(
+        setDoc(doc(bobDb, 'orders', orderId), {
+          listingId,
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 150,
+          currency: 'USD',
+          itemTitle: 'Test Listing',
+          status: 'booked',
+          orderType: 'service',
+          createdAt: serverTimestamp(),
+        })
+      );
+    }
+  });
+
+  test('I4. Normal atomic physical product order still SUCCEEDS', async () => {
+    await seedListing('lst_phys_valid_i4', ALICE_UID, { category: 'technics', listingType: 'product' });
+    const ORDER_ID = 'ord_phys_valid_i4';
+
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'orders', ORDER_ID), {
+          listingId: 'lst_phys_valid_i4',
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 150,
+          currency: 'USD',
+          itemTitle: 'Test Listing',
+          status: 'pending',
+          orderType: 'product',
+          shippingDetails: { phone: '+995599000111', city: 'Tbilisi', address: 'Rustaveli 1' },
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'listings', 'lst_phys_valid_i4'), {
+          status: 'sold',
+          isSold: true,
+          activeOrderId: ORDER_ID,
+        });
+      })
+    );
+  });
+});
+
+
+
