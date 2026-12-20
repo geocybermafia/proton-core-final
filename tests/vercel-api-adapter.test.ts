@@ -475,5 +475,110 @@ describe('Vercel API Adapter & Shared ServerApp Suite', () => {
       console.log('[ReadOnly Audit] Firestore direct read note:', e.message);
     }
   });
+
+  it('15. PP-01: Routes /u/:handle, /u/:handle?path=/profile-preview, /api?path=/profile-preview, and /api/profile-preview to handleProfilePreview', async () => {
+    // 1. Direct /u/test on shared Express app
+    const directRes = await makeRequest(app, { method: 'GET', path: '/u/test' });
+    assert.strictEqual(directRes.status, 200);
+    assert.match(String(directRes.headers['content-type'] || ''), /text\/html/i);
+    assert.strictEqual(String(directRes.body).includes('Cannot GET /u/test'), false);
+    assert.match(String(directRes.body), /<title>.*PROTON<\/title>/);
+
+    // 2. Compiled api/index.js: direct /u/test (Vercel preserving original path)
+    const vercelDirectRes = await makeRequest(vercelHandler, { method: 'GET', path: '/u/test' });
+    assert.strictEqual(vercelDirectRes.status, 200);
+    assert.strictEqual(String(vercelDirectRes.body).includes('Cannot GET /u/test'), false);
+    assert.match(String(vercelDirectRes.body), /<title>.*PROTON<\/title>/);
+
+    // 3. Compiled api/index.js: /u/test?path=/profile-preview&handle=test
+    const vercelStripPathRes = await makeRequest(vercelHandler, {
+      method: 'GET',
+      path: '/u/test?path=/profile-preview&handle=test',
+    });
+    assert.strictEqual(vercelStripPathRes.status, 200);
+    assert.strictEqual(String(vercelStripPathRes.body).includes('Cannot GET /u/test'), false);
+
+    // 4. Compiled api/index.js: /api?path=/profile-preview&handle=test with x-matched-path: /u/test
+    const vercelMatchedHeaderRes = await makeRequest(vercelHandler, {
+      method: 'GET',
+      path: '/api?path=/profile-preview&handle=test',
+      headers: { 'x-matched-path': '/u/test' },
+    });
+    assert.strictEqual(vercelMatchedHeaderRes.status, 200);
+    assert.strictEqual(String(vercelMatchedHeaderRes.body).includes('Cannot GET'), false);
+
+    // 5. Existing aliases remain intact
+    const apiQueryRes = await makeRequest(vercelHandler, {
+      method: 'GET',
+      path: '/api?path=/profile-preview&handle=test',
+    });
+    assert.strictEqual(apiQueryRes.status, 200);
+    assert.match(String(apiQueryRes.body), /<title>.*PROTON<\/title>/);
+
+    const apiDirectRes = await makeRequest(vercelHandler, {
+      method: 'GET',
+      path: '/api/profile-preview?handle=test',
+    });
+    assert.strictEqual(apiDirectRes.status, 200);
+    assert.match(String(apiDirectRes.body), /<title>.*PROTON<\/title>/);
+
+    // 6. Path param :handle takes precedence over query ?handle=
+    const fakeDb: any = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          get: async () => {
+            if (name === 'usernames' && id === 'alice') {
+              return { exists: true, data: () => ({ uid: 'uid_alice' }) };
+            }
+            if (name === 'usernames' && id === 'bob') {
+              return { exists: true, data: () => ({ uid: 'uid_bob' }) };
+            }
+            if (name === 'public_profiles' && id === 'uid_alice') {
+              return {
+                exists: true,
+                data: () => ({
+                  handle: 'alice',
+                  displayName: 'Alice Path',
+                  headline: 'Designer',
+                  bio: 'Alice bio',
+                  isPublished: true,
+                }),
+              };
+            }
+            if (name === 'public_profiles' && id === 'uid_bob') {
+              return {
+                exists: true,
+                data: () => ({
+                  handle: 'bob',
+                  displayName: 'Bob Query',
+                  headline: 'Spoofed',
+                  bio: 'Bob bio',
+                  isPublished: true,
+                }),
+              };
+            }
+            return { exists: false, data: () => undefined };
+          },
+        }),
+      }),
+    };
+
+    const previewApp = createApiApp({ getAdminFirestore: async () => fakeDb });
+    const paramPrecedenceRes = await makeRequest(previewApp, {
+      method: 'GET',
+      path: '/u/alice?handle=bob',
+    });
+    assert.strictEqual(paramPrecedenceRes.status, 200);
+    assert.match(String(paramPrecedenceRes.body), /Alice Path \(@alice\)/);
+    assert.strictEqual(String(paramPrecedenceRes.body).includes('Bob Query'), false);
+
+    // Direct /api/profile-preview?handle=bob still works via req.query.handle
+    const queryFallbackRes = await makeRequest(previewApp, {
+      method: 'GET',
+      path: '/api/profile-preview?handle=bob',
+    });
+    assert.strictEqual(queryFallbackRes.status, 200);
+    assert.match(String(queryFallbackRes.body), /Bob Query \(@bob\)/);
+  });
 });
 

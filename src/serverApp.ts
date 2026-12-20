@@ -2238,7 +2238,12 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
   };
 
   const handleProfilePreview: express.RequestHandler = async (req, res) => {
-    const rawHandle = typeof req.query.handle === 'string' ? req.query.handle : '';
+    const rawHandle =
+      typeof req.params?.handle === 'string'
+        ? req.params.handle
+        : typeof req.query.handle === 'string'
+          ? req.query.handle
+          : '';
     const normalizedHandle = normalizePublicHandle(rawHandle);
     const baseHtml = loadBaseHtml();
 
@@ -2277,6 +2282,7 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
   };
 
   apiRouter.get('/profile-preview', profilePreviewLimiter, handleProfilePreview);
+  apiRouter.get('/u/:handle', profilePreviewLimiter, handleProfilePreview);
 
   // Mount apiRouter both with and without "/api" prefix for seamless routing
   // whether called as /api/xxx or rewritten directly to /xxx
