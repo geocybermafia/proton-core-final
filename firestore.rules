@@ -1166,7 +1166,9 @@ service cloud.firestore {
     // ======================================================
     // Strict 1:1 atomic handle registry (no listing/enumeration allowed)
     match /usernames/{handle} {
-      allow get: if isValidPublicHandle(handle);
+      allow get: if isSignedIn()
+        && isValidPublicHandle(handle)
+        && (resource == null || isOwner(resource.data.uid));
       allow list: if false;
 
       allow create: if isSignedIn()

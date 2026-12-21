@@ -57,9 +57,10 @@ import {
 } from './lib/firebaseUtils';
 import {
   extractLinkedOrderIdFromTask,
+  isLegacyDemoTask,
   isProjectAssetLinkedTask,
   resolveOrganizerOrderToggleAction,
-  shouldGenerateOrganizerFulfillmentTask
+  syncSellerOrdersWithOrganizerTasks
 } from './lib/marketOrderRules';
 import { 
   Persona, 
@@ -2306,90 +2307,27 @@ export default function App() {
     } catch { return []; }
   });
 
-  // Phase D.2: Automated Order-to-Organizer Automation Pipeline & Two-Way Sync Engine
+  const [tasksHydratedUid, setTasksHydratedUid] = useState<string | null>(null);
+
+  // Phase D.2 / C-01: Safe Order-to-Organizer Automation Pipeline (idempotent, preserves user edits & completed state)
   useEffect(() => {
     if (!sellerOrders || sellerOrders.length === 0) return;
+    // Wait until initial Firestore tasks have loaded for the signed-in user so we never overwrite existing tasks on reload
+    if (user && tasksHydratedUid !== user.uid) return;
 
-    const tasksToPersist: Task[] = [];
+    const { nextTasks, tasksToPersist, changed } = syncSellerOrdersWithOrganizerTasks(tasks, sellerOrders);
+    if (!changed) return;
 
-    setTasks(prevTasks => {
-      let updated = false;
-      const nextTasks = [...prevTasks];
+    setTasks(nextTasks);
 
-      sellerOrders.forEach(order => {
-        // 1. Auto-generate structured task ONLY for physical product or service orders (never digital asset `project` orders)
-        if (shouldGenerateOrganizerFulfillmentTask(order)) {
-          const existingIndex = nextTasks.findIndex(t => 
-            t.id === `order-task-${order.id}` || 
-            t.orderId === order.id || 
-            t.metadata?.orderId === order.id
-          );
-
-          if (existingIndex === -1) {
-            const orderShortId = order.id.slice(-6);
-            const titleEn = `Fulfill Order #${orderShortId}: ${order.itemTitle || 'Market Listing'}`;
-            const titleKa = `შეკვეთის შეფუთვა და გაგზავნა #${orderShortId}: ${order.itemTitle || 'მარკეტის ობიექტი'}`;
-
-            const orderTimestamp = typeof order.createdAt === 'number' ? order.createdAt : Date.now();
-            const newTask: Task = {
-              id: `order-task-${order.id}`,
-              content: titleEn,
-              contentGe: titleKa,
-              completed: false,
-              priority: 'high',
-              category: 'Fulfillment',
-              dueDate: orderTimestamp + 24 * 60 * 60 * 1000,
-              description: `Order ID: ${order.id} | Buyer: ${order.buyerId} | Amount: $${order.amount} ${order.currency || 'USD'}`,
-              descriptionGe: `შეკვეთის ID: ${order.id} | მყიდველი: ${order.buyerId} | თანხა: $${order.amount} ${order.currency || 'USD'}`,
-              orderId: order.id,
-              orderAmount: order.amount,
-              metadata: {
-                orderId: order.id,
-                amount: order.amount,
-                buyerId: order.buyerId,
-                itemTitle: order.itemTitle
-              },
-              timestamp: Date.now()
-            };
-
-            nextTasks.unshift(newTask);
-            tasksToPersist.push(newTask);
-            updated = true;
-          }
-        }
-
-        // 2. Order -> Task status sync: Completed or shipped orders complete task
-        if (order.status === 'completed' || order.status === 'shipped') {
-          const existingIndex = nextTasks.findIndex(t => 
-            t.id === `order-task-${order.id}` || 
-            t.orderId === order.id || 
-            t.metadata?.orderId === order.id
-          );
-
-          if (existingIndex !== -1 && !nextTasks[existingIndex].completed) {
-            const updatedTask = {
-              ...nextTasks[existingIndex],
-              completed: true
-            };
-            nextTasks[existingIndex] = updatedTask;
-            tasksToPersist.push(updatedTask);
-            updated = true;
-          }
-        }
-      });
-
-      return updated ? nextTasks : prevTasks;
-    });
-
-    // Execute network writes cleanly outside of the React state updater
     if (user && tasksToPersist.length > 0) {
       tasksToPersist.forEach(task => {
         const docRef = doc(db, 'users', user.uid, 'tasks', task.id);
-        trackFirestore(setDoc(docRef, sanitizeForFirestore(task)), 'write', docRef.path)
+        trackFirestore(setDoc(docRef, sanitizeForFirestore(task), { merge: true }), 'write', docRef.path)
           .catch((e: any) => handleFirestoreError(e, 'write', docRef.path));
       });
     }
-  }, [sellerOrders, user, trackFirestore]);
+  }, [sellerOrders, tasks, user, tasksHydratedUid, trackFirestore]);
 
   const organizerVisibleTasks = useMemo(
     () => tasks.filter(t => !isProjectAssetLinkedTask(t, sellerOrders)),
@@ -2483,9 +2421,12 @@ export default function App() {
       setPersonas(PERSONAS);
       setChatHistory({});
       setPersonaAvatars({});
+      setTasksHydratedUid(null);
       setBootstrapComplete(true);
       return;
     }
+
+    setTasksHydratedUid(null);
     
     // Sync userProfile with Firebase user if not already set meaningfully
     setUserProfile(prev => {
@@ -2557,24 +2498,14 @@ export default function App() {
             .map((d: any) => d.data() as Task)
             .filter((t: Task) => {
               if (!t || !t.id) return false;
-              const id = String(t.id).toLowerCase();
-              const content = (t.content || '').toLowerCase();
-              if (
-                id.includes('982145') || 
-                id.includes('982146') || 
-                id.startsWith('demo') || 
-                id.startsWith('mock') || 
-                id.startsWith('sample') || 
-                content.includes('fulfill order #') || 
-                content.includes('982145') || 
-                content.includes('982146')
-              ) {
+              if (isLegacyDemoTask(t)) {
                 deleteDoc(doc(db, 'users', user.uid, 'tasks', t.id)).catch(() => {});
                 return false;
               }
               return true;
             });
           setTasks(loadedTasks);
+          setTasksHydratedUid(user.uid);
         }
 
         // Fetch Projects

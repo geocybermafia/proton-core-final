@@ -271,69 +271,134 @@ export async function checkHandleAvailability(
     };
   }
 
-  const snap = await getDoc(doc(db, USERNAMES_COLLECTION, validation.normalized));
-  if (!snap.exists()) {
-    return { available: true, normalized: validation.normalized };
-  }
+  try {
+    const snap = await getDoc(doc(db, USERNAMES_COLLECTION, validation.normalized));
+    if (!snap.exists()) {
+      return { available: true, normalized: validation.normalized };
+    }
 
-  const data = snap.data() as { uid?: string } | undefined;
-  if (currentUid && data?.uid === currentUid) {
+    const data = snap.data() as { uid?: string } | undefined;
+    if (currentUid && data?.uid === currentUid) {
+      return {
+        available: true,
+        normalized: validation.normalized,
+        reason: 'owned_by_self',
+      };
+    }
+
     return {
-      available: true,
+      available: false,
       normalized: validation.normalized,
-      reason: 'owned_by_self',
+      reason: 'taken',
     };
+  } catch (err) {
+    // Under PP-02 rules, signed-in non-owners receive permission-denied when reading an existing handle doc
+    if (currentUid && getFirestoreErrorCode(err) === 'permission-denied') {
+      return {
+        available: false,
+        normalized: validation.normalized,
+        reason: 'taken',
+      };
+    }
+    throw err;
   }
+}
 
-  return {
-    available: false,
-    normalized: validation.normalized,
-    reason: 'taken',
-  };
+export interface PublicProfileServerLookupResult {
+  profile: PublicProfile;
+  /** Present when resolved via the server lookup (where profile.uid is intentionally empty). */
+  serverExtras: {
+    listings: PublicProfileListingSummary[];
+    listingsError: boolean;
+    reviews: PublicProfileReviewSummary[];
+    reviewStats: PublicProfileReviewStats;
+    reviewsError: boolean;
+  } | null;
 }
 
 /**
- * 2-step public resolution: `usernames/{handle}` -> `public_profiles/{uid}`.
- * Gracefully returns `null` when handle is invalid, missing, unpublished, or denied.
+ * Resolves a public profile via the server-side `/api/public-profile/:handle` endpoint
+ * so clients never read `usernames/{handle}` directly and UIDs are never exposed.
+ * If not found (404) and `currentUid` is signed in, checks the owner's own
+ * `public_profiles/{currentUid}` so draft previews continue working at `/u/:handle`.
  */
-export async function getPublicProfileByHandle(
-  rawHandle: string
-): Promise<PublicProfile | null> {
+export async function fetchPublicProfileByHandle(
+  rawHandle: string,
+  currentUid?: string | null
+): Promise<PublicProfileServerLookupResult | null> {
   const validation = validatePublicHandle(rawHandle);
   if (!validation.valid) {
     return null;
   }
 
-  try {
-    const usernameSnap = await getDoc(doc(db, USERNAMES_COLLECTION, validation.normalized));
-    if (!usernameSnap.exists()) {
-      return null;
+  const response = await fetch(
+    `/api/public-profile/${encodeURIComponent(validation.normalized)}`,
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
     }
+  );
 
-    const uid = (usernameSnap.data() as { uid?: unknown } | undefined)?.uid;
-    if (typeof uid !== 'string' || !uid.trim()) {
-      return null;
+  if (response.status === 404) {
+    if (currentUid) {
+      try {
+        const ownProfile = await getMyPublicProfile(currentUid);
+        if (ownProfile && ownProfile.handle === validation.normalized) {
+          return { profile: ownProfile, serverExtras: null };
+        }
+      } catch (err) {
+        if (getFirestoreErrorCode(err) !== 'permission-denied') {
+          throw err;
+        }
+      }
     }
-
-    const profileSnap = await getDoc(doc(db, PUBLIC_PROFILES_COLLECTION, uid));
-    if (!profileSnap.exists()) {
-      return null;
-    }
-
-    const profile = profileSnap.data() as PublicProfile;
-    if (!profile || profile.handle !== validation.normalized) {
-      return null;
-    }
-
-    return { ...profile, uid: profileSnap.id };
-  } catch (err) {
-    const code = getFirestoreErrorCode(err);
-    if (code === 'permission-denied') {
-      // Expected for guests opening an unpublished profile handle
-      return null;
-    }
-    throw err;
+    return null;
   }
+
+  if (!response.ok) {
+    throw new Error(`Public profile lookup failed (${response.status})`);
+  }
+
+  const payload = (await response.json()) as {
+    profile?: Partial<PublicProfile>;
+    listings?: PublicProfileListingSummary[];
+    listingsError?: boolean;
+    reviews?: PublicProfileReviewSummary[];
+    reviewStats?: PublicProfileReviewStats;
+    reviewsError?: boolean;
+  };
+
+  if (!payload?.profile || payload.profile.isPublished !== true || payload.profile.handle !== validation.normalized) {
+    return null;
+  }
+
+  const safeProfile: PublicProfile = {
+    ...(payload.profile as PublicProfile),
+    uid: '',
+  };
+
+  return {
+    profile: safeProfile,
+    serverExtras: {
+      listings: Array.isArray(payload.listings) ? payload.listings : [],
+      listingsError: Boolean(payload.listingsError),
+      reviews: Array.isArray(payload.reviews) ? payload.reviews : [],
+      reviewStats: payload.reviewStats ?? { count: 0, average: 0, isTruncated: false },
+      reviewsError: Boolean(payload.reviewsError),
+    },
+  };
+}
+
+/**
+ * Public resolution returning only `PublicProfile | null` (no UID exposed for published profiles).
+ * Gracefully returns `null` when handle is invalid, missing, or unpublished.
+ */
+export async function getPublicProfileByHandle(
+  rawHandle: string,
+  currentUid?: string | null
+): Promise<PublicProfile | null> {
+  const result = await fetchPublicProfileByHandle(rawHandle, currentUid);
+  return result?.profile ?? null;
 }
 
 /**
@@ -374,7 +439,18 @@ export async function saveMyPublicProfile(
     const isHandleChanging = previousHandle !== sanitized.handle;
 
     if (isHandleChanging) {
-      const targetHandleSnap = await tx.get(targetHandleRef);
+      let targetHandleSnap;
+      try {
+        targetHandleSnap = await tx.get(targetHandleRef);
+      } catch (err) {
+        // Under PP-02 rules, reading another user's existing usernames/{handle} doc throws permission-denied
+        if (getFirestoreErrorCode(err) === 'permission-denied') {
+          const conflictErr = new Error('Handle is already taken');
+          (conflictErr as any).code = 'already-exists';
+          throw conflictErr;
+        }
+        throw err;
+      }
       if (targetHandleSnap.exists()) {
         const ownerUid = (targetHandleSnap.data() as { uid?: string } | undefined)?.uid;
         if (ownerUid !== uid) {

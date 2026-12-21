@@ -772,4 +772,159 @@ export function resolveOrganizerOrderToggleAction(
   return { kind: 'no_order_transition', targetOrderStatus: null };
 }
 
+export interface OrganizerSyncTaskLike {
+  id: string;
+  content: string;
+  contentGe?: string;
+  completed: boolean;
+  priority: 'low' | 'medium' | 'high';
+  category?: string;
+  dueDate?: number;
+  description?: string;
+  descriptionGe?: string;
+  subtasks?: { id: string; content: string; completed: boolean }[];
+  elapsedTime?: number;
+  projectId?: string;
+  orderId?: string;
+  orderAmount?: number;
+  metadata?: {
+    orderId?: string;
+    amount?: number;
+    [key: string]: any;
+  };
+  timestamp?: number;
+  [key: string]: any;
+}
+
+export interface OrganizerSyncOrderLike {
+  id: string;
+  orderType?: string | null;
+  status?: string | null;
+  itemTitle?: string;
+  buyerId?: string;
+  amount?: number;
+  currency?: string;
+  createdAt?: unknown;
+}
+
+/**
+ * Identifies strictly legacy demo/mock/sample Organizer tasks that should be removed during initial fetch cleanup.
+ * Intentionally does NOT match generic titles like "Fulfill Order #..." so real Market order fulfillment tasks are never deleted.
+ */
+export function isLegacyDemoTask(
+  task?: { id?: string | null; content?: string | null } | null
+): boolean {
+  if (!task || !task.id) return false;
+  const id = String(task.id).toLowerCase();
+  const content = String(task.content || '').toLowerCase();
+  return (
+    id.includes('982145') ||
+    id.includes('982146') ||
+    id.startsWith('demo') ||
+    id.startsWith('mock') ||
+    id.startsWith('sample') ||
+    content.includes('982145') ||
+    content.includes('982146')
+  );
+}
+
+/**
+ * Pure, idempotent Market Order -> Organizer task synchronization helper (C-01).
+ * - Creates a fulfillment task ONLY when no matching task already exists (by `order-task-${order.id}`, `orderId`, or `metadata.orderId`).
+ * - Never creates duplicate tasks for the same order across repeated runs or duplicate order entries.
+ * - For existing tasks, preserves ALL user-editable fields (`content`, `contentGe`, `description`, `descriptionGe`,
+ *   `subtasks`, `dueDate`, `elapsedTime`, `projectId`, `completed`, `priority`, `category`, etc.) untouched,
+ *   and only backfills missing system link metadata (`orderId`, `orderAmount`, `metadata.orderId`).
+ */
+export function syncSellerOrdersWithOrganizerTasks<T extends OrganizerSyncTaskLike>(
+  existingTasks: T[],
+  sellerOrders: OrganizerSyncOrderLike[],
+  nowMs: number = Date.now()
+): { nextTasks: T[]; tasksToPersist: T[]; changed: boolean } {
+  if (!sellerOrders || sellerOrders.length === 0) {
+    return { nextTasks: existingTasks, tasksToPersist: [], changed: false };
+  }
+
+  let changed = false;
+  const nextTasks: T[] = [...existingTasks];
+  const tasksToPersist: T[] = [];
+
+  for (const order of sellerOrders) {
+    if (!order || !order.id) continue;
+
+    const existingIndex = nextTasks.findIndex(t => {
+      if (!t || !t.id) return false;
+      const linkedOrderId = extractLinkedOrderIdFromTask(t);
+      return t.id === `order-task-${order.id}` || linkedOrderId === order.id;
+    });
+
+    if (existingIndex !== -1) {
+      const existingTask = nextTasks[existingIndex];
+      const existingMeta = existingTask.metadata || {};
+      const needsOrderId = !existingTask.orderId;
+      const needsOrderAmount = existingTask.orderAmount === undefined && order.amount !== undefined;
+      const needsMetaOrderId = !existingMeta.orderId;
+
+      if (needsOrderId || needsOrderAmount || needsMetaOrderId) {
+        const backfilledTask: T = {
+          ...existingTask,
+          ...(needsOrderId ? { orderId: order.id } : {}),
+          ...(needsOrderAmount ? { orderAmount: order.amount } : {}),
+          metadata: {
+            ...existingMeta,
+            ...(needsMetaOrderId ? { orderId: order.id } : {}),
+            ...(existingMeta.amount === undefined && order.amount !== undefined ? { amount: order.amount } : {}),
+            ...(existingMeta.buyerId === undefined && order.buyerId !== undefined ? { buyerId: order.buyerId } : {}),
+            ...(existingMeta.itemTitle === undefined && order.itemTitle !== undefined ? { itemTitle: order.itemTitle } : {}),
+          },
+        };
+        nextTasks[existingIndex] = backfilledTask;
+        tasksToPersist.push(backfilledTask);
+        changed = true;
+      }
+      continue;
+    }
+
+    if (shouldGenerateOrganizerFulfillmentTask(order)) {
+      const orderShortId = order.id.slice(-6);
+      const titleEn = `Fulfill Order #${orderShortId}: ${order.itemTitle || 'Market Listing'}`;
+      const titleKa = `შეკვეთის შეფუთვა და გაგზავნა #${orderShortId}: ${order.itemTitle || 'მარკეტის ობიექტი'}`;
+      const orderTimestamp = typeof order.createdAt === 'number' ? order.createdAt : nowMs;
+      const currency = order.currency || 'USD';
+
+      const newTask = {
+        id: `order-task-${order.id}`,
+        content: titleEn,
+        contentGe: titleKa,
+        completed: false,
+        priority: 'high' as const,
+        category: 'Fulfillment',
+        dueDate: orderTimestamp + 24 * 60 * 60 * 1000,
+        description: `Order ID: ${order.id} | Buyer: ${order.buyerId} | Amount: $${order.amount} ${currency}`,
+        descriptionGe: `შეკვეთის ID: ${order.id} | მყიდველი: ${order.buyerId} | თანხა: $${order.amount} ${currency}`,
+        orderId: order.id,
+        orderAmount: order.amount,
+        metadata: {
+          orderId: order.id,
+          amount: order.amount,
+          buyerId: order.buyerId,
+          itemTitle: order.itemTitle,
+        },
+        timestamp: nowMs,
+      } as unknown as T;
+
+      nextTasks.unshift(newTask);
+      tasksToPersist.push(newTask);
+      changed = true;
+    }
+  }
+
+  return {
+    nextTasks: changed ? nextTasks : existingTasks,
+    tasksToPersist,
+    changed,
+  };
+}
+
+
 

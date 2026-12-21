@@ -2284,6 +2284,214 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
   apiRouter.get('/profile-preview', profilePreviewLimiter, handleProfilePreview);
   apiRouter.get('/u/:handle', profilePreviewLimiter, handleProfilePreview);
 
+  // Public profile JSON lookup via Admin SDK so clients never read usernames/{handle} directly
+  // and UIDs / unpublished handles are never exposed.
+  const toTimestampMillis = (value: any): number => {
+    if (!value) return 0;
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value?.toMillis === 'function') return value.toMillis();
+    if (typeof value?.seconds === 'number') return value.seconds * 1000;
+    const parsed = Date.parse(String(value));
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+
+  apiRouter.get('/public-profile/:handle', profilePreviewLimiter, async (req, res) => {
+    const rawHandle = typeof req.params?.handle === 'string' ? req.params.handle : '';
+    const validation = validatePublicHandle(rawHandle);
+    if (!validation.valid) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.status(404).json({ error: 'Profile not found' });
+    }
+    const cleanHandle = validation.normalized;
+
+    let dbAdmin: any;
+    try {
+      dbAdmin = await resolveFirestore();
+    } catch {
+      dbAdmin = null;
+    }
+
+    if (!dbAdmin || typeof dbAdmin.collection !== 'function') {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.status(503).json({
+        error: 'Public profile lookup is currently unavailable',
+        code: 'profile/lookup-unavailable',
+      });
+    }
+
+    try {
+      const usernameSnap = await dbAdmin.collection('usernames').doc(cleanHandle).get();
+      if (!usernameSnap?.exists) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.status(404).json({ error: 'Profile not found' });
+      }
+      const usernameData = usernameSnap.data() || {};
+      const uid = typeof usernameData.uid === 'string' ? usernameData.uid.trim() : '';
+      if (!uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.status(404).json({ error: 'Profile not found' });
+      }
+
+      const profileSnap = await dbAdmin.collection('public_profiles').doc(uid).get();
+      if (!profileSnap?.exists) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.status(404).json({ error: 'Profile not found' });
+      }
+
+      const data = profileSnap.data() || {};
+      if (data.isPublished !== true || data.handle !== cleanHandle) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.status(404).json({ error: 'Profile not found' });
+      }
+
+      const showListings = data.showListings !== false;
+      const showReviews = data.showReviews !== false;
+
+      // Explicit public allowlist — never returns uid, createdAt, or updatedAt
+      const publicProfile = {
+        handle: cleanHandle,
+        displayName: typeof data.displayName === 'string' ? data.displayName : '',
+        headline: typeof data.headline === 'string' ? data.headline : '',
+        professionKey: typeof data.professionKey === 'string' ? data.professionKey : 'other',
+        bio: typeof data.bio === 'string' ? data.bio : '',
+        ...(typeof data.bioKa === 'string' ? { bioKa: data.bioKa } : {}),
+        ...(typeof data.bioEn === 'string' ? { bioEn: data.bioEn } : {}),
+        location: typeof data.location === 'string' ? data.location : '',
+        avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : '',
+        coverUrl: typeof data.coverUrl === 'string' ? data.coverUrl : '',
+        skills: Array.isArray(data.skills)
+          ? data.skills.filter((s: unknown) => typeof s === 'string').slice(0, 12)
+          : [],
+        portfolioItems: Array.isArray(data.portfolioItems)
+          ? data.portfolioItems.slice(0, 12)
+          : [],
+        contacts:
+          data.contacts && typeof data.contacts === 'object' && !Array.isArray(data.contacts)
+            ? data.contacts
+            : {},
+        enabledContacts:
+          data.enabledContacts &&
+          typeof data.enabledContacts === 'object' &&
+          !Array.isArray(data.enabledContacts)
+            ? data.enabledContacts
+            : {},
+        availability: typeof data.availability === 'string' ? data.availability : 'available',
+        themePreset: typeof data.themePreset === 'string' ? data.themePreset : 'minimal',
+        isPublished: true,
+        showListings,
+        showReviews,
+      };
+
+      const listings: any[] = [];
+      let listingsError = false;
+      if (showListings) {
+        try {
+          const listingsCol = dbAdmin.collection('listings');
+          if (typeof listingsCol?.where === 'function') {
+            const snap = await listingsCol.where('sellerId', '==', uid).limit(24).get();
+            const rawDocs = Array.isArray(snap?.docs) ? snap.docs : [];
+            const mapped = rawDocs
+              .map((d: any) => {
+                const ld = d.data() || {};
+                const createdMs = toTimestampMillis(ld.createdAt);
+                return {
+                  id: d.id,
+                  sellerId: '',
+                  title: typeof ld.title === 'string' ? ld.title : '',
+                  ...(typeof ld.description === 'string' ? { description: ld.description } : {}),
+                  ...(typeof ld.price === 'number' ? { price: ld.price } : {}),
+                  ...(typeof ld.currency === 'string' ? { currency: ld.currency } : {}),
+                  ...(typeof ld.priceUnspecified === 'boolean' ? { priceUnspecified: ld.priceUnspecified } : {}),
+                  ...(typeof ld.isNegotiable === 'boolean' ? { isNegotiable: ld.isNegotiable } : {}),
+                  ...(typeof ld.category === 'string' ? { category: ld.category } : {}),
+                  ...(typeof ld.listingType === 'string' ? { listingType: ld.listingType } : {}),
+                  ...(typeof ld.status === 'string' ? { status: ld.status } : {}),
+                  ...(Array.isArray(ld.images) ? { images: ld.images } : {}),
+                  ...(typeof ld.image === 'string' ? { image: ld.image } : {}),
+                  ...(typeof ld.imageUrl === 'string' ? { imageUrl: ld.imageUrl } : {}),
+                  ...(typeof ld.location === 'string' ? { location: ld.location } : {}),
+                  ...(createdMs > 0 ? { createdAt: createdMs } : {}),
+                };
+              })
+              .filter((item: any) => !item.status || item.status === 'active')
+              .sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0));
+            listings.push(...mapped.slice(0, 24));
+          }
+        } catch (err) {
+          console.error('[PublicProfileLookup] Failed to fetch listings:', err);
+          listingsError = true;
+        }
+      }
+
+      const reviews: any[] = [];
+      let reviewStats = { count: 0, average: 0, isTruncated: false };
+      let reviewsError = false;
+      if (showReviews) {
+        try {
+          const reviewsCol = dbAdmin.collection('seller_reviews');
+          if (typeof reviewsCol?.where === 'function') {
+            const safeAggregateLimit = 300;
+            const snap = await reviewsCol.where('sellerId', '==', uid).limit(safeAggregateLimit).get();
+            const rawDocs = Array.isArray(snap?.docs) ? snap.docs : [];
+            const mapped = rawDocs
+              .map((d: any) => {
+                const rd = d.data() || {};
+                const createdMs = toTimestampMillis(rd.createdAt);
+                return {
+                  id: d.id,
+                  sellerId: '',
+                  ...(typeof rd.buyerName === 'string' ? { buyerName: rd.buyerName } : {}),
+                  ...(typeof rd.buyerAvatar === 'string' ? { buyerAvatar: rd.buyerAvatar } : {}),
+                  ...(typeof rd.listingId === 'string' ? { listingId: rd.listingId } : {}),
+                  ...(typeof rd.listingTitle === 'string' ? { listingTitle: rd.listingTitle } : {}),
+                  rating: typeof rd.rating === 'number' ? rd.rating : 0,
+                  ...(typeof rd.text === 'string' ? { text: rd.text } : {}),
+                  ...(typeof rd.comment === 'string' ? { comment: rd.comment } : {}),
+                  ...(createdMs > 0 ? { createdAt: createdMs } : {}),
+                };
+              })
+              .sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0));
+
+            let sum = 0;
+            let validCount = 0;
+            for (const r of mapped) {
+              if (typeof r.rating === 'number' && Number.isFinite(r.rating) && r.rating >= 1 && r.rating <= 5) {
+                sum += r.rating;
+                validCount += 1;
+              }
+            }
+            reviewStats = {
+              count: validCount,
+              average: validCount > 0 ? Math.round((sum / validCount) * 10) / 10 : 0,
+              isTruncated: rawDocs.length >= safeAggregateLimit,
+            };
+            reviews.push(...mapped.slice(0, 24));
+          }
+        } catch (err) {
+          console.error('[PublicProfileLookup] Failed to fetch reviews:', err);
+          reviewsError = true;
+        }
+      }
+
+      res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=120');
+      return res.status(200).json({
+        profile: publicProfile,
+        listings,
+        listingsError,
+        reviews,
+        reviewStats,
+        reviewsError,
+      });
+    } catch (err) {
+      console.error('[PublicProfileLookup] Error resolving handle:', cleanHandle, err);
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.status(503).json({
+        error: 'Public profile lookup is currently unavailable',
+        code: 'profile/lookup-unavailable',
+      });
+    }
+  });
+
   // Mount apiRouter both with and without "/api" prefix for seamless routing
   // whether called as /api/xxx or rewritten directly to /xxx
   app.use("/api", apiRouter);

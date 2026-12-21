@@ -580,5 +580,141 @@ describe('Vercel API Adapter & Shared ServerApp Suite', () => {
     assert.strictEqual(queryFallbackRes.status, 200);
     assert.match(String(queryFallbackRes.body), /Bob Query \(@bob\)/);
   });
+
+  it('16. PP-02: /api/public-profile/:handle serves published profiles without leaking UID and hides unpublished/missing/invalid handles', async () => {
+    const fakeDb: any = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          get: async () => {
+            if (name === 'usernames' && id === 'nino_pub') {
+              return { exists: true, data: () => ({ uid: 'secret_uid_123', createdAt: 1000, updatedAt: 2000 }) };
+            }
+            if (name === 'usernames' && id === 'nino_draft') {
+              return { exists: true, data: () => ({ uid: 'secret_uid_draft', createdAt: 1000, updatedAt: 2000 }) };
+            }
+            if (name === 'usernames' && id === 'spoof_handle') {
+              return { exists: true, data: () => ({ uid: 'secret_uid_123' }) };
+            }
+            if (name === 'public_profiles' && id === 'secret_uid_123') {
+              return {
+                exists: true,
+                data: () => ({
+                  uid: 'secret_uid_123',
+                  handle: 'nino_pub',
+                  displayName: 'Nino Public',
+                  headline: 'Designer',
+                  professionKey: 'designer',
+                  bio: 'Bio text',
+                  isPublished: true,
+                  showListings: true,
+                  showReviews: true,
+                  skills: ['Figma'],
+                  portfolioItems: [],
+                  contacts: { website: 'https://nino.example.com' },
+                  enabledContacts: { website: true },
+                  createdAt: 1000,
+                  updatedAt: 2000,
+                }),
+              };
+            }
+            if (name === 'public_profiles' && id === 'secret_uid_draft') {
+              return {
+                exists: true,
+                data: () => ({
+                  uid: 'secret_uid_draft',
+                  handle: 'nino_draft',
+                  displayName: 'Hidden Draft',
+                  isPublished: false,
+                }),
+              };
+            }
+            return { exists: false, data: () => undefined };
+          },
+        }),
+        where: (_field: string, _op: string, value: string) => ({
+          limit: () => ({
+            get: async () => {
+              if (name === 'listings' && value === 'secret_uid_123') {
+                return {
+                  docs: [
+                    {
+                      id: 'lst_1',
+                      data: () => ({
+                        sellerId: 'secret_uid_123',
+                        title: 'Brand Identity',
+                        price: 250,
+                        currency: 'USD',
+                        status: 'active',
+                        createdAt: 1700000000000,
+                      }),
+                    },
+                  ],
+                };
+              }
+              if (name === 'seller_reviews' && value === 'secret_uid_123') {
+                return {
+                  docs: [
+                    {
+                      id: 'rev_1',
+                      data: () => ({
+                        sellerId: 'secret_uid_123',
+                        buyerId: 'secret_buyer_999',
+                        buyerName: 'Alex',
+                        rating: 5,
+                        text: 'Great work',
+                        createdAt: 1700000001000,
+                      }),
+                    },
+                  ],
+                };
+              }
+              return { docs: [] };
+            },
+          }),
+        }),
+      }),
+    };
+
+    const lookupApp = createApiApp({ getAdminFirestore: async () => fakeDb });
+
+    // 1. Published profile returns 200 with listings/reviews/stats and ZERO UID/metadata leaks
+    const okRes = await makeRequest(lookupApp, { method: 'GET', path: '/api/public-profile/nino_pub' });
+    assert.strictEqual(okRes.status, 200);
+    assert.strictEqual(okRes.body.profile.handle, 'nino_pub');
+    assert.strictEqual(okRes.body.profile.displayName, 'Nino Public');
+    assert.strictEqual('uid' in okRes.body.profile, false);
+    assert.strictEqual('createdAt' in okRes.body.profile, false);
+    assert.strictEqual('updatedAt' in okRes.body.profile, false);
+    assert.strictEqual(okRes.body.listings.length, 1);
+    assert.strictEqual(okRes.body.listings[0].sellerId, '');
+    assert.strictEqual(okRes.body.reviews.length, 1);
+    assert.strictEqual(okRes.body.reviews[0].sellerId, '');
+    assert.strictEqual('buyerId' in okRes.body.reviews[0], false);
+    assert.deepStrictEqual(okRes.body.reviewStats, { count: 1, average: 5, isTruncated: false });
+
+    const serialized = JSON.stringify(okRes.body);
+    assert.strictEqual(serialized.includes('secret_uid_123'), false);
+    assert.strictEqual(serialized.includes('secret_buyer_999'), false);
+
+    // 2. Unpublished draft returns exact same 404 as missing profile
+    const draftRes = await makeRequest(lookupApp, { method: 'GET', path: '/api/public-profile/nino_draft' });
+    const missingRes = await makeRequest(lookupApp, { method: 'GET', path: '/api/public-profile/nonexistent_user' });
+    assert.strictEqual(draftRes.status, 404);
+    assert.strictEqual(missingRes.status, 404);
+    assert.deepStrictEqual(draftRes.body, missingRes.body);
+    assert.strictEqual(JSON.stringify(draftRes.body).includes('secret_uid_draft'), false);
+
+    // 3. Invalid and mismatched handles return 404
+    const invalidRes = await makeRequest(lookupApp, { method: 'GET', path: '/api/public-profile/bad.handle' });
+    assert.strictEqual(invalidRes.status, 404);
+    const spoofRes = await makeRequest(lookupApp, { method: 'GET', path: '/api/public-profile/spoof_handle' });
+    assert.strictEqual(spoofRes.status, 404);
+
+    // 4. Fails closed with 503 when Admin SDK is unavailable (never falls back to unauthenticated REST)
+    const noAdminApp = createApiApp({ getAdminFirestore: async () => null });
+    const unavailRes = await makeRequest(noAdminApp, { method: 'GET', path: '/api/public-profile/nino_pub' });
+    assert.strictEqual(unavailRes.status, 503);
+    assert.strictEqual(unavailRes.body.code, 'profile/lookup-unavailable');
+  });
 });
 

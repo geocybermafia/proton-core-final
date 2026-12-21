@@ -502,9 +502,8 @@ describe('B. Public Profiles — Writes & Validation', () => {
 // C. Usernames
 // ============================================================================
 describe('C. Usernames', () => {
-  test('C1. Checking a free valid username succeeds for guest and signed-in users', async () => {
-    const guestSnap = await assertSucceeds(getDoc(doc(guestDb, 'usernames', 'free_handle-1')));
-    assert.equal(guestSnap.exists(), false);
+  test('C1. Unauthenticated get on usernames is DENIED; signed-in user can check a free valid username', async () => {
+    await assertFails(getDoc(doc(guestDb, 'usernames', 'free_handle-1')));
     const aliceSnap = await assertSucceeds(getDoc(doc(aliceDb, 'usernames', 'free_handle-1')));
     assert.equal(aliceSnap.exists(), false);
   });
@@ -558,9 +557,11 @@ describe('C. Usernames', () => {
       })
     );
 
-    const oldSnap = await assertSucceeds(getDoc(doc(guestDb, 'usernames', 'old_name')));
+    await assertFails(getDoc(doc(guestDb, 'usernames', 'old_name')));
+    await assertFails(getDoc(doc(guestDb, 'usernames', 'new_name')));
+    const oldSnap = await assertSucceeds(getDoc(doc(aliceDb, 'usernames', 'old_name')));
     assert.equal(oldSnap.exists(), false);
-    const newSnap = await assertSucceeds(getDoc(doc(guestDb, 'usernames', 'new_name')));
+    const newSnap = await assertSucceeds(getDoc(doc(aliceDb, 'usernames', 'new_name')));
     assert.equal(newSnap.data()?.uid, ALICE_UID);
 
     // Bob can now legitimately claim the freed old_name

@@ -1044,7 +1044,7 @@ describe('P0 Digital Asset Lifecycle Integrity', () => {
     const appText = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
     assert.equal(appText.includes("linkedOrder.orderType === 'service' || linkedOrder.orderType === 'project'"), false);
     assert.equal(appText.includes('resolveOrganizerOrderToggleAction'), true);
-    assert.equal(appText.includes('shouldGenerateOrganizerFulfillmentTask'), true);
+    assert.equal(appText.includes('syncSellerOrdersWithOrganizerTasks'), true);
     assert.equal(appText.includes('isProjectAssetLinkedTask'), true);
   });
 

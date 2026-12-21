@@ -184,6 +184,10 @@ test('firestore.rules defines every reserved handle from RESERVED_PUBLIC_HANDLES
 });
 
 test('firestore.rules forbids list/enumeration and enforces resource==null owner get on public_profiles', () => {
+  assert.match(
+    rulesText,
+    /match \/usernames\/\{handle\}[\s\S]*?allow get:\s*if isSignedIn\(\)\s*&& isValidPublicHandle\(handle\)\s*&& \(resource == null \|\| isOwner\(resource\.data\.uid\)\);/
+  );
   assert.match(rulesText, /match \/usernames\/\{handle\}[\s\S]*?allow list:\s*if false;/);
   assert.match(rulesText, /match \/usernames\/\{handle\}[\s\S]*?allow update:\s*if false;/);
   assert.match(rulesText, /match \/public_profiles\/\{uid\}[\s\S]*?allow list:\s*if false;/);

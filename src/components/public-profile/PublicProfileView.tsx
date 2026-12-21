@@ -41,10 +41,11 @@ import {
   PublicProfileListingSummary,
   PublicProfileReviewStats,
   PublicProfileReviewSummary,
+  PublicProfileServerLookupResult,
   computePublicProfileReviewStats,
+  fetchPublicProfileByHandle,
   fetchPublicProfileListings,
   fetchPublicProfileReviewsWithStats,
-  getPublicProfileByHandle,
   getPublicProfileListingCoverImage,
   getPublicProfileReviewText,
 } from '../../services/publicProfileService';
@@ -182,6 +183,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
 
   const [loadState, setLoadState] = useState<ProfileLoadState>('loading');
   const [profile, setProfile] = useState<PublicProfile | null>(null);
+  const [serverExtras, setServerExtras] = useState<PublicProfileServerLookupResult['serverExtras']>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const [listings, setListings] = useState<PublicProfileListingSummary[]>([]);
@@ -210,7 +212,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     setBioLangOverride(null);
   }, [language, rawHandle]);
 
-  // 1. Fetch public profile via 2-step usernames/{handle} -> public_profiles/{uid}
+  // 1. Fetch public profile via server endpoint /api/public-profile/:handle (no direct usernames/{handle} read, no UID leak).
   //    Never reads users/{uid}. In previewMode, render the supplied draft directly.
   useEffect(() => {
     let active = true;
@@ -219,6 +221,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     setActivePortfolioItem(null);
 
     if (previewProfile) {
+      setServerExtras(null);
       setProfile(previewProfile);
       setLoadState('ready');
       return () => {
@@ -227,6 +230,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     }
 
     if (!rawHandle || !validation || !validation.valid) {
+      setServerExtras(null);
       setProfile(null);
       setLoadState('invalid');
       return () => {
@@ -235,16 +239,18 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     }
 
     setLoadState('loading');
+    setServerExtras(null);
     setProfile(null);
 
-    getPublicProfileByHandle(validation.normalized)
+    fetchPublicProfileByHandle(validation.normalized, currentUid)
       .then((result) => {
         if (!active) return;
         if (!result) {
           setLoadState('not_found');
           return;
         }
-        setProfile(result);
+        setServerExtras(result.serverExtras);
+        setProfile(result.profile);
         setLoadState('ready');
       })
       .catch(() => {
@@ -255,7 +261,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     return () => {
       active = false;
     };
-  }, [rawHandle, validation, reloadNonce, previewProfile]);
+  }, [rawHandle, validation, reloadNonce, previewProfile, currentUid]);
 
   // 2. Fetch active listings & seller reviews independently once profile loads
   useEffect(() => {
@@ -267,6 +273,21 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
       setReviewsLoading(false);
       setListingsError(false);
       setReviewsError(false);
+      return;
+    }
+
+    if (!isPreviewMode && serverExtras) {
+      setListings(profile.showListings !== false ? serverExtras.listings : []);
+      setListingsError(profile.showListings !== false ? serverExtras.listingsError : false);
+      setListingsLoading(false);
+      setReviews(profile.showReviews !== false ? serverExtras.reviews : []);
+      setReviewStatsMeta(
+        profile.showReviews !== false
+          ? serverExtras.reviewStats
+          : { count: 0, average: 0, isTruncated: false }
+      );
+      setReviewsError(profile.showReviews !== false ? serverExtras.reviewsError : false);
+      setReviewsLoading(false);
       return;
     }
 
@@ -320,7 +341,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
     return () => {
       active = false;
     };
-  }, [profile]);
+  }, [profile, serverExtras, isPreviewMode]);
 
   // 3. Dynamic SEO metadata (strictly noindex for invalid / not_found / error / draft; skipped in editor preview)
   useEffect(() => {
