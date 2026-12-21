@@ -138,6 +138,7 @@ import {
 } from './lib/routeGuard';
 import { taskSyncService } from './lib/taskSyncService';
 import { projectSyncService } from './lib/projectSyncService';
+import { flushPendingMutationsBeforeLogout } from './lib/logoutSyncFlush';
 import { translations } from './translations';
 import { PERSONAS, chatWithPersona, generateOrEditImage } from './lib/gemini';
 
@@ -2398,6 +2399,10 @@ export default function App() {
 
   // Background data fetch for logged in user
   useEffect(() => {
+    // Isolate pending sync queues strictly to the active authenticated user (C-02)
+    taskSyncService.setActiveUser(user?.uid ?? null);
+    projectSyncService.setActiveUser(user?.uid ?? null);
+
     if (!user) {
       // Offline/Guest mode loads from local safeStorage to support resilient offline operations
       try {
@@ -2843,6 +2848,16 @@ export default function App() {
         sessionStorage.removeItem('proton_last_route');
       } catch {
         // Ignore storage errors
+      }
+      const signingOutUid = user?.uid ?? null;
+      if (signingOutUid) {
+        const flushResult = await flushPendingMutationsBeforeLogout(
+          signingOutUid,
+          [taskSyncService, projectSyncService]
+        );
+        if (flushResult.timedOut) {
+          addLog('warning', 'Pending sync flush timed out before sign out; continuing sign out');
+        }
       }
       safeStorage.remove('user-profile');
       safeStorage.remove('proton_ai_settings');
