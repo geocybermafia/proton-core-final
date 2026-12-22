@@ -262,7 +262,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   const hasAnyArtifacts = Boolean(latestImage || latestChat);
 
   return (
-    <div className="w-full min-h-0 md:min-h-[calc(100vh-4rem)] flex flex-col justify-between py-6 sm:py-8 px-4 sm:px-8 lg:px-12 select-none animate-in fade-in duration-300">
+    <div className="w-full min-h-0 md:min-h-[calc(100vh-4rem)] flex flex-col justify-between py-6 sm:py-8 px-4 sm:px-8 lg:px-12 animate-in fade-in duration-300">
       <div className="max-w-[1280px] w-full mx-auto space-y-8 sm:space-y-10">
 
         {/* ========================================================================= */}
