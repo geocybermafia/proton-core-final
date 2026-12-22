@@ -463,38 +463,6 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
                 <div className="border-t border-proton-border pt-4 text-center text-[10px] text-proton-muted font-bold uppercase tracking-widest">
                   {language === 'ka' ? 'შეფასების დასაწერად გთხოვთ გაიაროთ ავტორიზაცია.' : 'Please sign in to write a review.'}
                 </div>
-              ) : eligibleCompletedOrders.length === 0 ? (
-                <div className="border-t border-proton-border pt-5">
-                  {hasPendingOrInTransitOrder ? (
-                    <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-proton-text">
-                      <Clock size={18} className="shrink-0 mt-0.5 text-amber-500" />
-                      <div className="space-y-1">
-                        <h5 className="text-xs font-bold uppercase tracking-wider text-amber-500">
-                          {language === 'ka' ? 'შეკვეთა მიმდინარეობს' : 'Order In Progress'}
-                        </h5>
-                        <p className="text-[11px] text-proton-muted leading-relaxed font-medium">
-                          {language === 'ka' 
-                            ? 'თქვენი შეკვეთა დამუშავების ან მიწოდების პროცესშია. გამყიდველის შეფასებას შეძლებთ შეკვეთის დასრულების (ჩაბარების) შემდეგ.' 
-                            : 'Your order is currently being processed or shipped. You can review this seller once the order is completed.'}
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-start gap-3 p-4 rounded-2xl bg-proton-bg/60 border border-proton-border text-proton-text">
-                      <ShieldCheck size={18} className="shrink-0 mt-0.5 text-proton-accent" />
-                      <div className="space-y-1">
-                        <h5 className="text-xs font-bold uppercase tracking-wider text-proton-text">
-                          {language === 'ka' ? 'ვერიფიცირებული შეფასებები' : 'Verified Reviews Only'}
-                        </h5>
-                        <p className="text-[11px] text-proton-muted leading-relaxed font-medium">
-                          {language === 'ka' 
-                            ? 'შეფასების დაწერა შეუძლიათ მხოლოდ იმ მყიდველებს, რომელთაც აქვთ დასრულებული შეკვეთა ამ გამყიდველთან. ეს იცავს სისტემას ყალბი შეფასებებისგან.' 
-                            : 'Only buyers who have completed a verified order with this vendor can leave a review. This protects our marketplace from unverified reviews.'}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
               ) : isCheckingEligibility ? (
                 <div className="border-t border-proton-border pt-5 text-center p-6 rounded-2xl bg-proton-bg/60 border border-proton-border">
                   <Loader2 size={18} className="animate-spin text-proton-accent mx-auto mb-2" />
@@ -526,6 +494,38 @@ export const VendorReviewsModal = React.memo(function VendorReviewsModal({
                       </button>
                     )}
                   </div>
+                </div>
+              ) : eligibleCompletedOrders.length === 0 ? (
+                <div className="border-t border-proton-border pt-5">
+                  {hasPendingOrInTransitOrder ? (
+                    <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-proton-text">
+                      <Clock size={18} className="shrink-0 mt-0.5 text-amber-500" />
+                      <div className="space-y-1">
+                        <h5 className="text-xs font-bold uppercase tracking-wider text-amber-500">
+                          {language === 'ka' ? 'შეკვეთა მიმდინარეობს' : 'Order In Progress'}
+                        </h5>
+                        <p className="text-[11px] text-proton-muted leading-relaxed font-medium">
+                          {language === 'ka' 
+                            ? 'თქვენი შეკვეთა დამუშავების ან მიწოდების პროცესშია. გამყიდველის შეფასებას შეძლებთ შეკვეთის დასრულების (ჩაბარების) შემდეგ.' 
+                            : 'Your order is currently being processed or shipped. You can review this seller once the order is completed.'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-start gap-3 p-4 rounded-2xl bg-proton-bg/60 border border-proton-border text-proton-text">
+                      <ShieldCheck size={18} className="shrink-0 mt-0.5 text-proton-accent" />
+                      <div className="space-y-1">
+                        <h5 className="text-xs font-bold uppercase tracking-wider text-proton-text">
+                          {language === 'ka' ? 'ვერიფიცირებული შეფასებები' : 'Verified Reviews Only'}
+                        </h5>
+                        <p className="text-[11px] text-proton-muted leading-relaxed font-medium">
+                          {language === 'ka' 
+                            ? 'შეფასების დაწერა შეუძლიათ მხოლოდ იმ მყიდველებს, რომელთაც აქვთ დასრულებული შეკვეთა ამ გამყიდველთან. ეს იცავს სისტემას ყალბი შეფასებებისგან.' 
+                            : 'Only buyers who have completed a verified order with this vendor can leave a review. This protects our marketplace from unverified reviews.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : unreviewedCompletedOrders.length === 0 ? (
                 <div className="border-t border-proton-border pt-5">
