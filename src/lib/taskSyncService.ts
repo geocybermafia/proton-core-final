@@ -1,4 +1,4 @@
-import { doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { doc, setDoc, deleteDoc, deleteField, FieldValue } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Task } from '../types';
 import { safeStorage } from './safeStorage';
@@ -13,8 +13,16 @@ export interface TaskSyncState {
   authRequired?: boolean;
 }
 
+export const CLEARABLE_TASK_FIELDS = [
+  'description',
+  'descriptionGe',
+  'category',
+  'projectId',
+  'dueDate',
+] as const;
+
 export interface TaskSyncServiceOptions {
-  writeFn?: (userId: string, task: Task) => Promise<void>;
+  writeFn?: (userId: string, task: Task, deleteFields?: string[]) => Promise<void>;
   deleteFn?: (userId: string, taskId: string) => Promise<void>;
   updateLocalCacheFn?: (mutatedTask?: Task, deletedTaskId?: string) => void;
   debounceMs?: number;
@@ -32,6 +40,7 @@ interface PendingMutation {
   type: 'upsert' | 'delete';
   userId: string;
   task?: Task;
+  deleteFields?: string[];
   timestamp: number;
   seq: number;
   retryCount: number;
@@ -55,8 +64,13 @@ function isUnauthenticatedSyncError(err: any): boolean {
   return code === 'unauthenticated';
 }
 
-function sanitizeTaskForFirestore(obj: any): any {
+export function isFirestoreFieldValue(value: any): boolean {
+  return value instanceof FieldValue;
+}
+
+export function sanitizeTaskForFirestore(obj: any): any {
   if (obj === null || obj === undefined) return null;
+  if (isFirestoreFieldValue(obj)) return obj;
   if (typeof obj !== 'object') return obj;
   if (Array.isArray(obj)) {
     return obj.map(sanitizeTaskForFirestore).filter(v => v !== undefined);
@@ -68,6 +82,68 @@ function sanitizeTaskForFirestore(obj: any): any {
     }
   }
   return clean;
+}
+
+/**
+ * Returns only optional fields that previously had a value on `previous`
+ * and are explicitly present as `undefined` on `updates` (intentional clear).
+ * Omitted keys and untouched undefined fields are never marked for deletion.
+ */
+export function extractExplicitDeleteFields<T extends Record<string, any>>(
+  previous: T,
+  updates: Partial<T>,
+  allowedFields: readonly (keyof T & string)[]
+): string[] {
+  const toDelete: string[] = [];
+  for (const field of allowedFields) {
+    if (
+      Object.prototype.hasOwnProperty.call(updates, field) &&
+      updates[field] === undefined &&
+      previous[field] !== undefined
+    ) {
+      toDelete.push(field);
+    }
+  }
+  return toDelete;
+}
+
+/**
+ * Builds a Firestore merge payload while preserving FieldValue sentinels
+ * (including deleteField()) and attaching deleteField() only for explicit deletions.
+ */
+export function buildTaskFirestorePayload(
+  task: Task,
+  deleteFields?: readonly string[]
+): Record<string, any> {
+  const payload = sanitizeTaskForFirestore(task) as Record<string, any>;
+  if (deleteFields && deleteFields.length > 0) {
+    for (const field of deleteFields) {
+      if (field && (task as Record<string, any>)[field] === undefined) {
+        payload[field] = deleteField();
+      }
+    }
+  }
+  return payload;
+}
+
+function mergePendingDeleteFields(
+  existing: PendingMutation | undefined,
+  task: Task,
+  incomingDeleteFields?: readonly string[]
+): string[] | undefined {
+  const merged = new Set<string>(existing?.type === 'upsert' ? existing.deleteFields : undefined);
+  if (incomingDeleteFields) {
+    for (const field of incomingDeleteFields) {
+      if (field) merged.add(field);
+    }
+  }
+  // If a subsequent edit sets a concrete value for a field, cancel its pending deletion.
+  for (const field of Array.from(merged)) {
+    if ((task as Record<string, any>)[field] !== undefined) {
+      merged.delete(field);
+    }
+  }
+  return merged.size > 0 ? Array.from(merged) : undefined;
 }
 
 export class TaskSyncService {
@@ -86,7 +162,7 @@ export class TaskSyncService {
   private firstQueuedAt: Map<string, number> = new Map();
   private idleResetTimerId: any = null;
   private isOnline: boolean;
-  private writeFn: (userId: string, task: Task) => Promise<void>;
+  private writeFn: (userId: string, task: Task, deleteFields?: string[]) => Promise<void>;
   private deleteFn: (userId: string, taskId: string) => Promise<void>;
   private updateLocalCacheFn: (mutatedTask?: Task, deletedTaskId?: string) => void;
   private state: TaskSyncState = {
@@ -104,10 +180,10 @@ export class TaskSyncService {
     this.maxRetryDelayMs = options.maxRetryDelayMs ?? 30000;
     this.maxRetries = options.maxRetries ?? 5;
     this.isOnline = options.isOnline ?? (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true);
-    this.writeFn = options.writeFn ?? (async (userId: string, task: Task) => {
+    this.writeFn = options.writeFn ?? (async (userId: string, task: Task, deleteFields?: string[]) => {
       const docRef = doc(db, 'users', userId, 'tasks', task.id);
-      const sanitized = sanitizeTaskForFirestore(task);
-      await setDoc(docRef, sanitized, { merge: true });
+      const payload = buildTaskFirestorePayload(task, deleteFields);
+      await setDoc(docRef, payload, { merge: true });
     });
     this.deleteFn = options.deleteFn ?? (async (userId: string, taskId: string) => {
       const docRef = doc(db, 'users', userId, 'tasks', taskId);
@@ -357,10 +433,15 @@ export class TaskSyncService {
    * Debounces a task upsert (create or update).
    * Coalesces rapid keystrokes or state changes into a single debounced Firestore write.
    */
-  public queueTaskUpsert(userId: string | undefined | null, task: Task, debounceDuration = this.debounceMs) {
+  public queueTaskUpsert(
+    userId: string | undefined | null,
+    task: Task,
+    debounceDuration = this.debounceMs,
+    deleteFields?: readonly string[]
+  ) {
     if (!task || !task.id) return;
 
-    // 1. Immediately persist to localStorage for 0ms crash-resilience
+    // 1. Immediately persist to localStorage for 0ms crash-resilience (never contains FieldValue sentinels)
     this.updateLocalCacheFn(task);
 
     if (!userId) {
@@ -379,6 +460,7 @@ export class TaskSyncService {
       clearTimeout(existing.timerId);
     }
 
+    const mergedDeleteFields = mergePendingDeleteFields(existing, task, deleteFields);
     const now = Date.now();
     const seq = this.nextSeq++;
 
@@ -387,6 +469,7 @@ export class TaskSyncService {
         type: 'upsert',
         userId: ownerId,
         task,
+        deleteFields: mergedDeleteFields,
         timestamp: now,
         seq,
         retryCount: 0
@@ -410,6 +493,7 @@ export class TaskSyncService {
       type: 'upsert',
       userId: ownerId,
       task,
+      deleteFields: mergedDeleteFields,
       timestamp: now,
       seq,
       retryCount: 0,
@@ -599,7 +683,7 @@ export class TaskSyncService {
 
       try {
         if (mutation.type === 'upsert' && mutation.task) {
-          await this.writeFn(targetUserId, mutation.task);
+          await this.writeFn(targetUserId, mutation.task, mutation.deleteFields);
         } else if (mutation.type === 'delete') {
           await this.deleteFn(targetUserId, taskId);
         }

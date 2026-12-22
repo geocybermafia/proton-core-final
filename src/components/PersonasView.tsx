@@ -232,7 +232,7 @@ export default function PersonasView({
   const [isSending, setIsSending] = useState(false);
   const [showTools, setShowTools] = useState(false);
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
-  const [mobileShowChat, setMobileShowChat] = useState(!!initialPersonaId || !!selectedPersona);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
@@ -711,7 +711,7 @@ ${
       <div 
         className={cn(
           "w-full md:w-80 flex flex-col h-full min-h-0 flex-shrink-0 backdrop-blur-xl bg-black/70 border border-cyan-500/30 rounded-2xl shadow-xl relative overflow-hidden",
-          (mobileShowChat || selectedPersona) ? "hidden md:flex" : "flex"
+          mobileShowChat ? "hidden md:flex" : "flex"
         )}
       >
         {/* Top neon line indicator */}

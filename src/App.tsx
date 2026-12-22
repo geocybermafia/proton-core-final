@@ -136,8 +136,15 @@ import {
   savePendingAuthRedirect,
   shouldPersistLastRoute,
 } from './lib/routeGuard';
-import { taskSyncService } from './lib/taskSyncService';
-import { projectSyncService } from './lib/projectSyncService';
+import {
+  taskSyncService,
+  CLEARABLE_TASK_FIELDS,
+  extractExplicitDeleteFields,
+} from './lib/taskSyncService';
+import {
+  projectSyncService,
+  CLEARABLE_PROJECT_FIELDS,
+} from './lib/projectSyncService';
 import { flushPendingMutationsBeforeLogout } from './lib/logoutSyncFlush';
 import { translations } from './translations';
 import { PERSONAS, chatWithPersona, generateOrEditImage } from './lib/gemini';
@@ -2927,12 +2934,16 @@ export default function App() {
   const handleEditProject = useCallback((id: string, updates: Partial<Project>) => {
     setProjects(prev => prev.map(p => {
       if (p.id === id) {
+        const fieldsToDelete = extractExplicitDeleteFields(p, updates, CLEARABLE_PROJECT_FIELDS);
         const updated: Project = {
           ...p,
           ...updates,
           updatedAt: Date.now()
         };
-        projectSyncService.queueProjectUpsert(user?.uid, updated, 300);
+        for (const field of fieldsToDelete) {
+          delete (updated as Record<string, any>)[field];
+        }
+        projectSyncService.queueProjectUpsert(user?.uid, updated, 300, fieldsToDelete);
         return updated;
       }
       return p;
@@ -2940,15 +2951,23 @@ export default function App() {
   }, [user]);
 
   const handleDeleteProject = useCallback((projectId: string) => {
-    // 1. Identify tasks referencing this project and safely detach projectId
+    // 1. Identify tasks referencing this project and explicitly delete projectId in Firestore
     setTasks(prevTasks => {
       const tasksToDetach = prevTasks.filter(t => t.projectId === projectId);
       if (tasksToDetach.length > 0) {
         tasksToDetach.forEach(task => {
-          const detachedTask: Task = { ...task, projectId: undefined };
-          taskSyncService.queueTaskUpsert(user?.uid, detachedTask, 0);
+          const detachedTask: Task = { ...task };
+          delete detachedTask.projectId;
+          taskSyncService.queueTaskUpsert(user?.uid, detachedTask, 0, ['projectId']);
         });
-        return prevTasks.map(t => t.projectId === projectId ? { ...t, projectId: undefined } : t);
+        return prevTasks.map(t => {
+          if (t.projectId === projectId) {
+            const detached: Task = { ...t };
+            delete detached.projectId;
+            return detached;
+          }
+          return t;
+        });
       }
       return prevTasks;
     });
@@ -2991,8 +3010,12 @@ export default function App() {
   const handleEditTask = useCallback((id: string, updates: Partial<Task>) => {
     setTasks(prev => prev.map(t => {
       if (t.id === id) {
-        const updated = { ...t, ...updates };
-        taskSyncService.queueTaskUpsert(user?.uid, updated, 500);
+        const fieldsToDelete = extractExplicitDeleteFields(t, updates, CLEARABLE_TASK_FIELDS);
+        const updated: Task = { ...t, ...updates };
+        for (const field of fieldsToDelete) {
+          delete (updated as Record<string, any>)[field];
+        }
+        taskSyncService.queueTaskUpsert(user?.uid, updated, 500, fieldsToDelete);
         return updated;
       }
       return t;

@@ -1,4 +1,4 @@
-import { doc, setDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, setDoc, deleteDoc, deleteField, FieldValue, collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Project } from '../types';
 import { safeStorage } from './safeStorage';
@@ -13,8 +13,16 @@ export interface ProjectSyncState {
   authRequired?: boolean;
 }
 
+export const CLEARABLE_PROJECT_FIELDS = [
+  'nameGe',
+  'description',
+  'descriptionGe',
+  'targetDate',
+  'notes',
+] as const;
+
 export interface ProjectSyncServiceOptions {
-  writeFn?: (userId: string, project: Project) => Promise<void>;
+  writeFn?: (userId: string, project: Project, deleteFields?: string[]) => Promise<void>;
   deleteFn?: (userId: string, projectId: string) => Promise<void>;
   fetchFn?: (userId: string) => Promise<Project[]>;
   updateLocalCacheFn?: (mutatedProject?: Project, deletedProjectId?: string) => void;
@@ -32,6 +40,7 @@ interface PendingMutation {
   type: 'upsert' | 'delete';
   userId: string;
   project?: Project;
+  deleteFields?: string[];
   timestamp: number;
   seq: number;
   retryCount: number;
@@ -55,8 +64,9 @@ function isUnauthenticatedSyncError(err: any): boolean {
   return code === 'unauthenticated';
 }
 
-function sanitizeProjectForFirestore(obj: any): any {
+export function sanitizeProjectForFirestore(obj: any): any {
   if (obj === null || obj === undefined) return null;
+  if (obj instanceof FieldValue) return obj;
   if (typeof obj !== 'object') return obj;
   if (Array.isArray(obj)) {
     return obj.map(sanitizeProjectForFirestore).filter(v => v !== undefined);
@@ -68,6 +78,44 @@ function sanitizeProjectForFirestore(obj: any): any {
     }
   }
   return clean;
+}
+
+/**
+ * Builds a Firestore merge payload while preserving FieldValue sentinels
+ * (including deleteField()) and attaching deleteField() only for explicit deletions.
+ */
+export function buildProjectFirestorePayload(
+  project: Project,
+  deleteFields?: readonly string[]
+): Record<string, any> {
+  const payload = sanitizeProjectForFirestore(project) as Record<string, any>;
+  if (deleteFields && deleteFields.length > 0) {
+    for (const field of deleteFields) {
+      if (field && (project as Record<string, any>)[field] === undefined) {
+        payload[field] = deleteField();
+      }
+    }
+  }
+  return payload;
+}
+
+function mergePendingDeleteFields(
+  existing: PendingMutation | undefined,
+  project: Project,
+  incomingDeleteFields?: readonly string[]
+): string[] | undefined {
+  const merged = new Set<string>(existing?.type === 'upsert' ? existing.deleteFields : undefined);
+  if (incomingDeleteFields) {
+    for (const field of incomingDeleteFields) {
+      if (field) merged.add(field);
+    }
+  }
+  for (const field of Array.from(merged)) {
+    if ((project as Record<string, any>)[field] !== undefined) {
+      merged.delete(field);
+    }
+  }
+  return merged.size > 0 ? Array.from(merged) : undefined;
 }
 
 export class ProjectSyncService {
@@ -84,7 +132,7 @@ export class ProjectSyncService {
   private maxRetries: number;
   private idleResetTimerId: any = null;
   private isOnline: boolean;
-  private writeFn: (userId: string, project: Project) => Promise<void>;
+  private writeFn: (userId: string, project: Project, deleteFields?: string[]) => Promise<void>;
   private deleteFn: (userId: string, projectId: string) => Promise<void>;
   private fetchFn: (userId: string) => Promise<Project[]>;
   private updateLocalCacheFn: (mutatedProject?: Project, deletedProjectId?: string) => void;
@@ -102,10 +150,10 @@ export class ProjectSyncService {
     this.maxRetryDelayMs = options.maxRetryDelayMs ?? 30000;
     this.maxRetries = options.maxRetries ?? 5;
     this.isOnline = options.isOnline ?? (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true);
-    this.writeFn = options.writeFn ?? (async (userId: string, project: Project) => {
-      const sanitized = sanitizeProjectForFirestore(project);
+    this.writeFn = options.writeFn ?? (async (userId: string, project: Project, deleteFields?: string[]) => {
+      const payload = buildProjectFirestorePayload(project, deleteFields);
       const docRef = doc(db, 'users', userId, 'projects', project.id);
-      await setDoc(docRef, sanitized, { merge: true });
+      await setDoc(docRef, payload, { merge: true });
     });
     this.deleteFn = options.deleteFn ?? (async (userId: string, projectId: string) => {
       const docRef = doc(db, 'users', userId, 'projects', projectId);
@@ -415,7 +463,12 @@ export class ProjectSyncService {
     }
   }
 
-  public queueProjectUpsert(userId: string | undefined | null, project: Project, debounceDuration = this.debounceMs) {
+  public queueProjectUpsert(
+    userId: string | undefined | null,
+    project: Project,
+    debounceDuration = this.debounceMs,
+    deleteFields?: readonly string[]
+  ) {
     if (!project || !project.id) return;
 
     this.updateLocalCacheFn(project);
@@ -436,6 +489,7 @@ export class ProjectSyncService {
       clearTimeout(existing.timerId);
     }
 
+    const mergedDeleteFields = mergePendingDeleteFields(existing, project, deleteFields);
     const now = Date.now();
     const seq = this.nextSeq++;
 
@@ -444,6 +498,7 @@ export class ProjectSyncService {
         type: 'upsert',
         userId: ownerId,
         project,
+        deleteFields: mergedDeleteFields,
         timestamp: now,
         seq,
         retryCount: 0
@@ -460,6 +515,7 @@ export class ProjectSyncService {
       type: 'upsert',
       userId: ownerId,
       project,
+      deleteFields: mergedDeleteFields,
       timestamp: now,
       seq,
       retryCount: 0,
@@ -630,7 +686,7 @@ export class ProjectSyncService {
 
       try {
         if (mutation.type === 'upsert' && mutation.project) {
-          await this.writeFn(targetUserId, mutation.project);
+          await this.writeFn(targetUserId, mutation.project, mutation.deleteFields);
         } else if (mutation.type === 'delete') {
           await this.deleteFn(targetUserId, projectId);
         }
