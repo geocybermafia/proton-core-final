@@ -4237,7 +4237,7 @@ export default function App() {
 
               {/* Drawer Footer */}
               <div className="pt-4 border-t border-proton-border/50 flex items-center justify-between text-[10px] font-mono text-proton-muted">
-                <span>PROTON Enterprise v2.5</span>
+                <span>PROTON Enterprise</span>
                 <span className="text-proton-accent">{language === 'ka' ? 'აქტიური' : 'ONLINE'}</span>
               </div>
             </motion.div>

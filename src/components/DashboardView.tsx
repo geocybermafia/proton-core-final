@@ -591,7 +591,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           <span>{isKa ? 'თქვენი დამოუკიდებელი სამუშაო სივრცე' : 'Private & Independent'}</span>
         </div>
         <div className="text-[11px] text-proton-muted">
-          v2.9 · {isKa ? 'პირადი გარემო' : 'Private Sanctuary'}
+          {isKa ? 'პირადი გარემო' : 'Private Sanctuary'}
         </div>
       </footer>
     </div>

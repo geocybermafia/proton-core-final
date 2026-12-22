@@ -831,9 +831,11 @@ ${
                        <h3 className="font-mono font-black text-sm sm:text-base tracking-tight text-cyan-100 truncate max-w-[180px] sm:max-w-xs md:max-w-md">
                          {language === 'ka' ? (selectedPersona.nameGe || selectedPersona.name) : selectedPersona.name}
                        </h3>
-                       <span className="hidden sm:inline-block px-2 py-0.5 rounded text-[8px] font-mono font-black uppercase tracking-widest bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">
-                         {language === 'ka' ? 'დროებით მიუწვდომელია' : 'Temporarily Unavailable'}
-                       </span>
+                       {isMaintenanceActive && (
+                         <span className="hidden sm:inline-block px-2 py-0.5 rounded text-[8px] font-mono font-black uppercase tracking-widest bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">
+                           {language === 'ka' ? 'დროებით მიუწვდომელია' : 'Temporarily Unavailable'}
+                         </span>
+                       )}
                      </div>
                      <div className="flex items-center gap-2 text-[9px] font-mono font-bold tracking-[0.2em] text-cyan-400 uppercase mt-0.5">
                         <span className="relative flex h-2 w-2">
