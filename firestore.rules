@@ -246,6 +246,22 @@ service cloud.firestore {
       return (key in data && data[key] is string) ? data[key] : defVal;
     }
 
+    // Authoritative stock/quantity helpers aligned with src/lib/marketOrderRules.ts
+    function hasTrackedStock(data) {
+      return ('stock' in data && data.stock is number && data.stock >= 0)
+        || ('quantity' in data && data.quantity is number && data.quantity >= 0);
+    }
+
+    function getAuthoritativeStock(data) {
+      return ('stock' in data && data.stock is number)
+        ? data.stock
+        : (('quantity' in data && data.quantity is number) ? data.quantity : null);
+    }
+
+    function getOrderQty(data) {
+      return ('quantity' in data && data.quantity is int) ? data.quantity : 1;
+    }
+
     // Authoritative listing type helpers
     function isServiceOrProjectListing(data) {
       return getStr(data, 'listingType', '') in ['service', 'project']
@@ -417,6 +433,10 @@ service cloud.firestore {
         && data.listingId is string && data.listingId.size() <= 128
         && data.sellerId is string && data.sellerId.size() <= 128
         && data.amount is number && data.amount >= 0
+        && (!('quantity' in data) || (data.quantity is int && data.quantity >= 1 && data.quantity <= 10))
+        && (!('unitPrice' in data) || (data.unitPrice is number && data.unitPrice > 0))
+        && (!('stockTracked' in data) || data.stockTracked is bool)
+        && (!('stockRestored' in data) || data.stockRestored == false)
         && data.currency is string && data.currency.size() <= 10
         && data.itemTitle is string && data.itemTitle.size() <= 200
         && data.status is string && data.status in ['pending', 'booked', 'completed']
@@ -539,6 +559,7 @@ service cloud.firestore {
             existing().status == 'active' &&
             (!('isSold' in existing()) || existing().isSold == false) &&
             (!('activeOrderId' in existing()) || existing().activeOrderId == null || existing().activeOrderId == '') &&
+            !hasTrackedStock(existing()) &&
             !isUniqueDigitalAssetListingData(existing()) &&
             !isNonPurchasableListing(existing()) &&
             getStr(existing(), 'listingType', '') != 'service' &&
@@ -558,10 +579,59 @@ service cloud.firestore {
             getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.listingId == listingId &&
             getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.buyerId == request.auth.uid &&
             getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.sellerId == existing().sellerId &&
+            getOrderQty(getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data) == 1 &&
             getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.amount == existing().price &&
             getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.currency == getStr(existing(), 'currency', 'USD') &&
             getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.status == 'pending' &&
             getAfter(/databases/$(database)/documents/orders/$(incoming().activeOrderId)).data.orderType == 'product'
+          ) ||
+          // Legitimate buyer purchase transition for tracked-stock physical products:
+          (
+            existing().status == 'active' &&
+            (!('isSold' in existing()) || existing().isSold == false) &&
+            (!('activeOrderId' in existing()) || existing().activeOrderId == null || existing().activeOrderId == '') &&
+            hasTrackedStock(existing()) &&
+            !isUniqueDigitalAssetListingData(existing()) &&
+            !isNonPurchasableListing(existing()) &&
+            !isRepeatableServiceOrderListing(existing()) &&
+            existing().price is number &&
+            existing().price > 0 &&
+            incoming().sellerId == existing().sellerId &&
+            incoming().price == existing().price &&
+            getStr(incoming(), 'currency', 'USD') == getStr(existing(), 'currency', 'USD') &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().stock is number &&
+            incoming().stock >= 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isSold', 'activeOrderId', 'stock', 'lastOrderId']) &&
+            incoming().lastOrderId is string &&
+            isValidId(incoming().lastOrderId) &&
+            existsAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)) &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.listingId == listingId &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.buyerId == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.sellerId == existing().sellerId &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.orderType == 'product' &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.status == 'pending' &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.stockTracked == true &&
+            getOrderQty(getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data) >= 1 &&
+            getOrderQty(getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data) <= 10 &&
+            getOrderQty(getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data) <= getAuthoritativeStock(existing()) &&
+            (!('unitPrice' in getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data) || getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.unitPrice == existing().price) &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.amount == existing().price * getOrderQty(getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data) &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.currency == getStr(existing(), 'currency', 'USD') &&
+            incoming().stock == getAuthoritativeStock(existing()) - getOrderQty(getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data) &&
+            (
+              incoming().stock > 0
+                ? (
+                    incoming().status == 'active' &&
+                    incoming().isSold == false &&
+                    (!('activeOrderId' in incoming()) || incoming().activeOrderId == null || incoming().activeOrderId == '')
+                  )
+                : (
+                    incoming().status == 'sold' &&
+                    incoming().isSold == true &&
+                    incoming().activeOrderId == incoming().lastOrderId
+                  )
+            )
           ) ||
           // Legitimate buyer purchase transition for unique digital assets (reserved state):
           (
@@ -639,6 +709,35 @@ service cloud.firestore {
                 getAfter(/databases/$(database)/documents/orders/$(existing().activeOrderId)).data.status == 'cancelled'
               )
             )
+          ) ||
+          // Legitimate tracked-stock physical product restoration on atomic order cancellation:
+          (
+            (existing().status == 'active' || existing().status == 'sold') &&
+            incoming().status == 'active' &&
+            (!('isSold' in incoming()) || incoming().isSold == false) &&
+            (!('activeOrderId' in incoming()) || incoming().activeOrderId == null || (existing().status == 'active' && incoming().activeOrderId == existing().activeOrderId)) &&
+            !isUniqueDigitalAssetListingData(existing()) &&
+            hasTrackedStock(existing()) &&
+            incoming().sellerId == existing().sellerId &&
+            incoming().price == existing().price &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().stock is number &&
+            incoming().stock >= 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'status', 'isSold', 'activeOrderId', 'lastRestoredOrderId']) &&
+            incoming().lastRestoredOrderId is string &&
+            isValidId(incoming().lastRestoredOrderId) &&
+            exists(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)) &&
+            existsAfter(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)) &&
+            get(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data.listingId == listingId &&
+            get(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data.orderType == 'product' &&
+            get(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data.stockTracked == true &&
+            get(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data.sellerId == existing().sellerId &&
+            get(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data.status in ['pending', 'booked'] &&
+            (!('stockRestored' in get(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data) || get(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data.stockRestored == false) &&
+            (request.auth.uid == existing().sellerId || request.auth.uid == get(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data.buyerId) &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data.status in ['cancelled', 'refunded'] &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data.stockRestored == true &&
+            incoming().stock == getAuthoritativeStock(existing()) + getOrderQty(get(/databases/$(database)/documents/orders/$(incoming().lastRestoredOrderId)).data)
           )
         );
       allow delete: if isVerified() && isValidId(listingId) && (isOwner(existing().sellerId) || isAdmin());
@@ -658,7 +757,8 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.price > 0
         && get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.status == 'active'
         && (!('isSold' in get(/databases/$(database)/documents/listings/$(incoming().listingId)).data) || get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.isSold == false)
-        && incoming().amount == get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.price
+        && (!('unitPrice' in incoming()) || incoming().unitPrice == get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.price)
+        && incoming().amount == get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.price * getOrderQty(incoming())
         && incoming().currency == getStr(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data, 'currency', 'USD')
         && incoming().sellerId == get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.sellerId
         && (
@@ -675,6 +775,7 @@ service cloud.firestore {
           // and atomically reserve the listing in the same transaction
           (
             incoming().orderType == 'project'
+            && getOrderQty(incoming()) == 1
             && isUniqueDigitalAssetListingData(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
             && (!('activeOrderId' in get(/databases/$(database)/documents/listings/$(incoming().listingId)).data) || get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.activeOrderId == null || get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.activeOrderId == '')
             && incoming().status == 'pending'
@@ -684,10 +785,43 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.sellerId == incoming().sellerId
           )
           ||
-          // 3. Physical product listings MUST start as 'pending', have orderType == 'product' (or omitted orderType defaulting to product),
+          // 3a. Tracked-stock physical product listings decrement stock atomically (active while stock > 0, sold when stock == 0)
+          (
+            (!('orderType' in incoming()) || incoming().orderType == 'product')
+            && hasTrackedStock(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
+            && !isUniqueDigitalAssetListingData(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
+            && !isRepeatableServiceOrderListing(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
+            && (!('activeOrderId' in get(/databases/$(database)/documents/listings/$(incoming().listingId)).data) || get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.activeOrderId == null || get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.activeOrderId == '')
+            && incoming().status == 'pending'
+            && incoming().stockTracked == true
+            && getOrderQty(incoming()) >= 1 && getOrderQty(incoming()) <= 10
+            && getOrderQty(incoming()) <= getAuthoritativeStock(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
+            && existsAfter(/databases/$(database)/documents/listings/$(incoming().listingId))
+            && getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.sellerId == incoming().sellerId
+            && getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.lastOrderId == orderId
+            && getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.stock >= 0
+            && getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.stock == getAuthoritativeStock(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data) - getOrderQty(incoming())
+            && (
+              getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.stock > 0
+                ? (
+                    getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.status == 'active'
+                    && getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.isSold == false
+                  )
+                : (
+                    getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.status == 'sold'
+                    && getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.isSold == true
+                    && getAfter(/databases/$(database)/documents/listings/$(incoming().listingId)).data.activeOrderId == orderId
+                  )
+            )
+          )
+          ||
+          // 3b. Untracked legacy single-unit physical product listings MUST start as 'pending', have orderType == 'product' (or omitted orderType defaulting to product),
           // and atomically lock the listing as 'sold' in the same transaction
           (
             (!('orderType' in incoming()) || incoming().orderType == 'product')
+            && !hasTrackedStock(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
+            && (!('stockTracked' in incoming()) || incoming().stockTracked == false)
+            && getOrderQty(incoming()) == 1
             && !isUniqueDigitalAssetListingData(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
             && !isRepeatableServiceOrderListing(get(/databases/$(database)/documents/listings/$(incoming().listingId)).data)
             && (!('activeOrderId' in get(/databases/$(database)/documents/listings/$(incoming().listingId)).data) || get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.activeOrderId == null || get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.activeOrderId == '')
@@ -754,7 +888,20 @@ service cloud.firestore {
                 && getStr(getAfter(/databases/$(database)/documents/listings/$(existing().listingId)).data, 'activeOrderId', '') == orderId
               )
               ||
-              (existing().status in ['pending', 'booked'] && incoming().status in ['cancelled', 'refunded'] && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+              (
+                existing().status in ['pending', 'booked']
+                && incoming().status in ['cancelled', 'refunded']
+                && (
+                  incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+                  || (
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stockRestored'])
+                    && getStr(existing(), 'orderType', 'product') == 'product'
+                    && ('stockTracked' in existing() && existing().stockTracked == true)
+                    && (!('stockRestored' in existing()) || existing().stockRestored == false)
+                    && incoming().stockRestored == true
+                  )
+                )
+              )
             )
           )
           ||
@@ -763,7 +910,20 @@ service cloud.firestore {
             && (
               (existing().status == 'shipped' && incoming().status == 'completed' && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
               ||
-              (existing().status in ['pending', 'booked'] && incoming().status == 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+              (
+                existing().status in ['pending', 'booked']
+                && incoming().status == 'cancelled'
+                && (
+                  incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+                  || (
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stockRestored'])
+                    && getStr(existing(), 'orderType', 'product') == 'product'
+                    && ('stockTracked' in existing() && existing().stockTracked == true)
+                    && (!('stockRestored' in existing()) || existing().stockRestored == false)
+                    && incoming().stockRestored == true
+                  )
+                )
+              )
             )
           )
         );
@@ -818,6 +978,43 @@ service cloud.firestore {
     // ======================================================
     // 6. CHAT MESSAGES BETWEEN TRADERS
     // ======================================================
+    function isTrustedExistingConversationForMessage(data) {
+      return exists(/databases/$(database)/documents/market_conversations/$(data.conversationId))
+        && getStr(get(/databases/$(database)/documents/market_conversations/$(data.conversationId)).data, 'listingId', '') == data.listingId
+        && getStr(get(/databases/$(database)/documents/market_conversations/$(data.conversationId)).data, 'buyerId', '') == data.buyerId
+        && getStr(get(/databases/$(database)/documents/market_conversations/$(data.conversationId)).data, 'sellerId', '') == data.sellerId
+        && (
+          !('participants' in get(/databases/$(database)/documents/market_conversations/$(data.conversationId)).data)
+          || (
+            get(/databases/$(database)/documents/market_conversations/$(data.conversationId)).data.participants is list
+            && get(/databases/$(database)/documents/market_conversations/$(data.conversationId)).data.participants.size() == 2
+            && get(/databases/$(database)/documents/market_conversations/$(data.conversationId)).data.participants.hasAll([data.buyerId, data.sellerId])
+          )
+        );
+    }
+
+    function isTrustedOrderForMessage(data) {
+      return 'orderId' in data
+        && data.orderId is string
+        && isValidId(data.orderId)
+        && exists(/databases/$(database)/documents/orders/$(data.orderId))
+        && getStr(get(/databases/$(database)/documents/orders/$(data.orderId)).data, 'listingId', '') == data.listingId
+        && getStr(get(/databases/$(database)/documents/orders/$(data.orderId)).data, 'buyerId', '') == data.buyerId
+        && getStr(get(/databases/$(database)/documents/orders/$(data.orderId)).data, 'sellerId', '') == data.sellerId;
+    }
+
+    function isTrustedMarketMessageSource(data) {
+      return exists(/databases/$(database)/documents/listings/$(data.listingId))
+        ? (
+            getStr(get(/databases/$(database)/documents/listings/$(data.listingId)).data, 'sellerId', '') == data.sellerId
+          )
+        : (
+            exists(/databases/$(database)/documents/market_conversations/$(data.conversationId))
+              ? isTrustedExistingConversationForMessage(data)
+              : isTrustedOrderForMessage(data)
+          );
+    }
+
     match /market_messages/{messageId} {
       allow read, list: if isSignedIn() && (
         ('participants' in resource.data && request.auth.uid in resource.data.participants) ||
@@ -850,7 +1047,8 @@ service cloud.firestore {
         && (!('listingTitle' in incoming()) || (incoming().listingTitle is string && incoming().listingTitle.size() <= 300))
         && (!('orderId' in incoming()) || (incoming().orderId is string && isValidId(incoming().orderId)))
         && (!('senderAvatar' in incoming()) || (incoming().senderAvatar is string && incoming().senderAvatar.size() <= 2000))
-        && (!('senderName' in incoming()) || (incoming().senderName is string && incoming().senderName.size() <= 200));
+        && (!('senderName' in incoming()) || (incoming().senderName is string && incoming().senderName.size() <= 200))
+        && isTrustedMarketMessageSource(incoming());
       allow update, delete: if false;
     }
 

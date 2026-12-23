@@ -200,7 +200,7 @@ test('firestore.rules forbids list/enumeration and enforces resource==null owner
   assert.match(rulesText, /getAfter\(\/databases\/\$\(database\)\/documents\/usernames\/\$\(incoming\(\)\.handle\)\)\.data\.uid == uid/);
 });
 
-test('firestore.rules hardens market_messages without adding exists(/listings/...)', () => {
+test('firestore.rules hardens market_messages with MH-03 dual-branch trusted-source verification', () => {
   const msgMatch = rulesText.match(/match \/market_messages\/\{messageId\}\s*\{([\s\S]*?)\n    \}/);
   assert.ok(msgMatch, 'market_messages match block must exist');
   const block = msgMatch[1];
@@ -208,7 +208,13 @@ test('firestore.rules hardens market_messages without adding exists(/listings/..
   assert.match(block, /incoming\(\)\.conversationId == incoming\(\)\.listingId \+ '_' \+ incoming\(\)\.buyerId/);
   assert.match(block, /incoming\(\)\.receiverId == \(request\.auth\.uid == incoming\(\)\.sellerId \? incoming\(\)\.buyerId : incoming\(\)\.sellerId\)/);
   assert.match(block, /incoming\(\)\.createdAt == request\.time/);
-  assert.equal(block.includes('listings/$(incoming().listingId)'), false);
+  assert.match(block, /isTrustedMarketMessageSource\(incoming\(\)\)/);
+  assert.match(rulesText, /function isTrustedMarketMessageSource\(data\)/);
+  assert.match(rulesText, /function isTrustedExistingConversationForMessage\(data\)/);
+  assert.match(rulesText, /function isTrustedOrderForMessage\(data\)/);
+  assert.match(rulesText, /listings\/\$\(data\.listingId\)/);
+  assert.match(rulesText, /market_conversations\/\$\(data\.conversationId\)/);
+  assert.match(rulesText, /orders\/\$\(data\.orderId\)/);
 });
 
 test('firestore.indexes.json contains both required Milestone 1 composite indexes', () => {

@@ -789,7 +789,21 @@ describe('F. Market Messages', () => {
   const LISTING_ID = 'listing_123';
   const CONVO_ID = `${LISTING_ID}_${ALICE_UID}`;
 
+  const seedActiveListing = async (id = LISTING_ID, sellerId = BOB_UID) => {
+    await seedDocumentBypassingRules('listings', id, {
+      id,
+      sellerId,
+      title: 'Logo Design',
+      price: 100,
+      currency: 'USD',
+      status: 'active',
+      createdAt: Date.now(),
+    });
+  };
+
   test('F1. Buyer and seller can exchange valid messages and read their conversation', async () => {
+    await seedActiveListing();
+
     await assertSucceeds(
       setDoc(doc(aliceDb, 'market_messages', 'msg_1'), {
         conversationId: CONVO_ID,
@@ -849,6 +863,8 @@ describe('F. Market Messages', () => {
   });
 
   test('F3. Unrelated user and guest CANNOT read messages between buyer and seller', async () => {
+    await seedActiveListing();
+
     await assertSucceeds(
       setDoc(doc(aliceDb, 'market_messages', 'msg_priv'), {
         conversationId: CONVO_ID,
@@ -870,6 +886,8 @@ describe('F. Market Messages', () => {
   });
 
   test('F4. Invalid or spoofed message payloads are DENIED', async () => {
+    await seedActiveListing();
+
     // Spoofed senderId
     await assertFails(
       setDoc(doc(charlieDb, 'market_messages', 'msg_bad1'), {
@@ -957,6 +975,8 @@ describe('F. Market Messages', () => {
   });
 
   test('F5. Updating or deleting a message is DENIED even for the sender', async () => {
+    await seedActiveListing();
+
     await assertSucceeds(
       setDoc(doc(aliceDb, 'market_messages', 'msg_immut'), {
         conversationId: CONVO_ID,
@@ -972,6 +992,154 @@ describe('F. Market Messages', () => {
     );
     await assertFails(updateDoc(doc(aliceDb, 'market_messages', 'msg_immut'), { text: 'Edited' }));
     await assertFails(deleteDoc(doc(aliceDb, 'market_messages', 'msg_immut')));
+  });
+
+  test('F6. MH-03: Forged sellerId on existing listing is DENIED even with stale conversation/order', async () => {
+    await seedActiveListing();
+    await seedDocumentBypassingRules('market_conversations', CONVO_ID, {
+      conversationId: CONVO_ID,
+      listingId: LISTING_ID,
+      buyerId: ALICE_UID,
+      sellerId: CHARLIE_UID,
+      participants: [ALICE_UID, CHARLIE_UID],
+    });
+    await seedDocumentBypassingRules('orders', 'ord_stale_emu', {
+      listingId: LISTING_ID,
+      buyerId: ALICE_UID,
+      sellerId: CHARLIE_UID,
+    });
+
+    await assertFails(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_forged_seller'), {
+        conversationId: CONVO_ID,
+        listingId: LISTING_ID,
+        orderId: 'ord_stale_emu',
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: CHARLIE_UID,
+        receiverId: CHARLIE_UID,
+        participants: [ALICE_UID, CHARLIE_UID],
+        text: 'Forged seller attempt',
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('F7. MH-03: Deleted listing ALLOWS message when trusted market_conversations doc matches', async () => {
+    const DEL_LISTING = 'deleted_listing_1';
+    const DEL_CONVO = `${DEL_LISTING}_${ALICE_UID}`;
+    await seedDocumentBypassingRules('market_conversations', DEL_CONVO, {
+      conversationId: DEL_CONVO,
+      listingId: DEL_LISTING,
+      buyerId: ALICE_UID,
+      sellerId: BOB_UID,
+      participants: [ALICE_UID, BOB_UID],
+    });
+
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_del_conv_ok'), {
+        conversationId: DEL_CONVO,
+        listingId: DEL_LISTING,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Follow-up in existing thread',
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('F8. MH-03: Deleted listing ALLOWS message when matching orders doc exists (without conversation doc)', async () => {
+    const DEL_LISTING = 'deleted_listing_2';
+    const DEL_CONVO = `${DEL_LISTING}_${ALICE_UID}`;
+    await seedDocumentBypassingRules('orders', 'ord_del_ok', {
+      listingId: DEL_LISTING,
+      buyerId: ALICE_UID,
+      sellerId: BOB_UID,
+    });
+
+    await assertSucceeds(
+      setDoc(doc(bobDb, 'market_messages', 'msg_del_order_ok'), {
+        conversationId: DEL_CONVO,
+        listingId: DEL_LISTING,
+        orderId: 'ord_del_ok',
+        senderId: BOB_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: ALICE_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Order update after listing removal',
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('F9. MH-03: Deleted listing with NO conversation/order is DENIED', async () => {
+    const GHOST_LISTING = 'ghost_listing_404';
+    await assertFails(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_ghost'), {
+        conversationId: `${GHOST_LISTING}_${ALICE_UID}`,
+        listingId: GHOST_LISTING,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Ghost spam',
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('F10. MH-03: Deleted listing with mismatched conversation or order participants is DENIED', async () => {
+    const DEL_LISTING = 'deleted_listing_3';
+    const DEL_CONVO = `${DEL_LISTING}_${ALICE_UID}`;
+    await seedDocumentBypassingRules('market_conversations', DEL_CONVO, {
+      conversationId: DEL_CONVO,
+      listingId: DEL_LISTING,
+      buyerId: ALICE_UID,
+      sellerId: CHARLIE_UID,
+      participants: [ALICE_UID, CHARLIE_UID],
+    });
+    await seedDocumentBypassingRules('orders', 'ord_del_mismatch', {
+      listingId: 'other_listing_999',
+      buyerId: ALICE_UID,
+      sellerId: BOB_UID,
+    });
+
+    // Conversation participant mismatch
+    await assertFails(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_bad_conv_emu'), {
+        conversationId: DEL_CONVO,
+        listingId: DEL_LISTING,
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Wrong seller against conversation',
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    // Order listing mismatch (different conversationId with no conversation doc)
+    const DEL_LISTING_B = 'deleted_listing_4';
+    await assertFails(
+      setDoc(doc(aliceDb, 'market_messages', 'msg_bad_order_emu'), {
+        conversationId: `${DEL_LISTING_B}_${ALICE_UID}`,
+        listingId: DEL_LISTING_B,
+        orderId: 'ord_del_mismatch',
+        senderId: ALICE_UID,
+        buyerId: ALICE_UID,
+        sellerId: BOB_UID,
+        receiverId: BOB_UID,
+        participants: [ALICE_UID, BOB_UID],
+        text: 'Wrong order attached',
+        createdAt: serverTimestamp(),
+      })
+    );
   });
 });
 
@@ -1750,5 +1918,153 @@ describe('I. P0 Service Order Bypass Prevention', () => {
   });
 });
 
+// ============================================================================
+// J. MH-01 & MH-11 Tracked Physical Stock & Idempotent Cancellation Restore
+// ============================================================================
+describe('J. MH-01 & MH-11 Tracked Physical Stock & Cancellation Restore', () => {
+  const seedTrackedListing = (
+    listingId: string,
+    stock: number,
+    price = 100
+  ) =>
+    seedDocumentBypassingRules('listings', listingId, {
+      id: listingId,
+      title: 'Tracked Physical Item',
+      description: 'Emulator stock test item',
+      price,
+      currency: 'USD',
+      sellerId: ALICE_UID,
+      category: 'technics',
+      listingType: 'product',
+      country: 'Georgia',
+      city: 'Tbilisi',
+      status: 'active',
+      isSold: false,
+      stock,
+      image: 'https://example.com/item.png',
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    });
 
+  test('J1. Partial purchase (stock 10, qty 2) decrements to 8 and keeps listing active', async () => {
+    await seedTrackedListing('lst_stock_j1', 10, 100);
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'orders', 'ord_stock_j1'), {
+          listingId: 'lst_stock_j1',
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 200,
+          unitPrice: 100,
+          quantity: 2,
+          stockTracked: true,
+          currency: 'USD',
+          itemTitle: 'Tracked Physical Item',
+          status: 'pending',
+          orderType: 'product',
+          shippingDetails: { phone: '+995599000111', city: 'Tbilisi', address: 'Rustaveli 1' },
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'listings', 'lst_stock_j1'), {
+          status: 'active',
+          isSold: false,
+          stock: 8,
+          lastOrderId: 'ord_stock_j1',
+        });
+      })
+    );
+    const snap = await assertSucceeds(getDoc(doc(bobDb, 'listings', 'lst_stock_j1')));
+    assert.equal(snap.data()?.stock, 8);
+    assert.equal(snap.data()?.status, 'active');
+  });
 
+  test('J2. Final-unit purchase (stock 2, qty 2) sets stock 0 and status sold; wrong amount & negative stock DENIED', async () => {
+    await seedTrackedListing('lst_stock_j2', 2, 50);
+
+    // Wrong amount (50 instead of 100) -> DENIED
+    await assertFails(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'orders', 'ord_stock_j2_bad'), {
+          listingId: 'lst_stock_j2',
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 50,
+          unitPrice: 50,
+          quantity: 2,
+          stockTracked: true,
+          currency: 'USD',
+          itemTitle: 'Tracked Physical Item',
+          status: 'pending',
+          orderType: 'product',
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'listings', 'lst_stock_j2'), {
+          status: 'sold',
+          isSold: true,
+          stock: 0,
+          activeOrderId: 'ord_stock_j2_bad',
+          lastOrderId: 'ord_stock_j2_bad',
+        });
+      })
+    );
+
+    // Valid purchase (qty 2, amount 100) -> SUCCEEDS
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.set(doc(bobDb, 'orders', 'ord_stock_j2_ok'), {
+          listingId: 'lst_stock_j2',
+          buyerId: BOB_UID,
+          sellerId: ALICE_UID,
+          amount: 100,
+          unitPrice: 50,
+          quantity: 2,
+          stockTracked: true,
+          currency: 'USD',
+          itemTitle: 'Tracked Physical Item',
+          status: 'pending',
+          orderType: 'product',
+          createdAt: serverTimestamp(),
+        });
+        tx.update(doc(bobDb, 'listings', 'lst_stock_j2'), {
+          status: 'sold',
+          isSold: true,
+          stock: 0,
+          activeOrderId: 'ord_stock_j2_ok',
+          lastOrderId: 'ord_stock_j2_ok',
+        });
+      })
+    );
+
+    // Atomic cancellation restores stock 2 + marks stockRestored: true -> SUCCEEDS
+    await assertSucceeds(
+      runTransaction(bobDb, async (tx) => {
+        tx.update(doc(bobDb, 'orders', 'ord_stock_j2_ok'), {
+          status: 'cancelled',
+          stockRestored: true,
+        });
+        tx.update(doc(bobDb, 'listings', 'lst_stock_j2'), {
+          status: 'active',
+          isSold: false,
+          stock: 2,
+          lastRestoredOrderId: 'ord_stock_j2_ok',
+          activeOrderId: deleteField(),
+        });
+      })
+    );
+
+    // Replay double-restore -> DENIED
+    await assertFails(
+      updateDoc(doc(bobDb, 'listings', 'lst_stock_j2'), {
+        stock: 4,
+        status: 'active',
+        isSold: false,
+        lastRestoredOrderId: 'ord_stock_j2_ok',
+      })
+    );
+  });
+
+  test('J3. Arbitrary buyer stock mutation without order is DENIED', async () => {
+    await seedTrackedListing('lst_stock_j3', 5, 100);
+    await assertFails(updateDoc(doc(bobDb, 'listings', 'lst_stock_j3'), { stock: 1 }));
+    await assertFails(updateDoc(doc(bobDb, 'listings', 'lst_stock_j3'), { stock: 99 }));
+  });
+});

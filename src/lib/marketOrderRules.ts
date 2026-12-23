@@ -14,6 +14,8 @@ export type OrderCreationMode =
   | 'product'
   | 'non_purchasable';
 
+export const MAX_ORDER_QUANTITY = 10;
+
 export type OrderRejectionCode =
   | 'UNAUTHENTICATED'
   | 'LISTING_NOT_FOUND'
@@ -21,6 +23,8 @@ export type OrderRejectionCode =
   | 'NON_PURCHASABLE_LISTING'
   | 'ALREADY_RESERVED'
   | 'ALREADY_SOLD'
+  | 'OUT_OF_STOCK'
+  | 'INVALID_QUANTITY'
   | 'INVALID_PRICE'
   | 'MISSING_SELLER';
 
@@ -29,6 +33,7 @@ export type ListingLockUpdatePayload = {
   isSold?: boolean;
   activeOrderId?: string;
   stock?: number;
+  lastOrderId?: string;
 };
 
 export interface OrderValidationSuccess {
@@ -38,6 +43,8 @@ export interface OrderValidationSuccess {
   initialOrderStatus: 'booked' | 'pending';
   requiresShipping: boolean;
   requiresAtomicListingLock: boolean;
+  availableStock?: number;
+  stockTracked: boolean;
   buildListingLockUpdate: (orderId: string, quantity?: number, currentStock?: number) => ListingLockUpdatePayload | null;
 }
 
@@ -60,6 +67,49 @@ export interface ListingLike {
   activeOrderId?: string | null;
   listingType?: string | null;
   category?: string | null;
+  stock?: number | null;
+  quantity?: number | null;
+  lastOrderId?: string | null;
+  lastRestoredOrderId?: string | null;
+}
+
+/**
+ * Authoritative stock resolver across all checkout, cancellation, and UI paths.
+ * Prefers `stock`; falls back to `quantity` only when `stock` is absent or non-numeric.
+ * Returns `undefined` for untracked legacy single-unit listings.
+ */
+export function getAuthoritativeAvailableStock(
+  listing: { stock?: unknown; quantity?: unknown } | null | undefined
+): number | undefined {
+  if (!listing) return undefined;
+  if (typeof listing.stock === 'number' && Number.isFinite(listing.stock)) {
+    return Math.max(0, Math.floor(listing.stock));
+  }
+  if (typeof listing.quantity === 'number' && Number.isFinite(listing.quantity)) {
+    return Math.max(0, Math.floor(listing.quantity));
+  }
+  return undefined;
+}
+
+/**
+ * Resolves the UI/checkout maximum order quantity for a listing:
+ * capped by authoritative stock when tracked and always <= MAX_ORDER_QUANTITY (10).
+ */
+export function getMaxOrderQuantity(
+  listing: { stock?: unknown; quantity?: unknown } | null | undefined
+): number {
+  const availableStock = getAuthoritativeAvailableStock(listing);
+  if (availableStock === undefined) return MAX_ORDER_QUANTITY;
+  return Math.max(0, Math.min(MAX_ORDER_QUANTITY, availableStock));
+}
+
+export function normalizeOrderQuantity(rawQuantity: unknown): number {
+  if (rawQuantity === undefined || rawQuantity === null) return 1;
+  if (typeof rawQuantity !== 'number' || !Number.isFinite(rawQuantity)) return NaN;
+  if (!Number.isInteger(rawQuantity) || rawQuantity < 1 || rawQuantity > MAX_ORDER_QUANTITY) {
+    return NaN;
+  }
+  return rawQuantity;
 }
 
 export function getOrderCreationMode(item?: ListingClassificationInput): OrderCreationMode {
@@ -82,7 +132,8 @@ export function getOrderCreationMode(item?: ListingClassificationInput): OrderCr
 
 export function validateListingForOrderCreation(
   listing: ListingLike | null | undefined,
-  buyerId: string | null | undefined
+  buyerId: string | null | undefined,
+  requestedQuantity: number = 1
 ): OrderValidationResult {
   if (!buyerId || typeof buyerId !== 'string' || !buyerId.trim()) {
     return {
@@ -170,6 +221,7 @@ export function validateListingForOrderCreation(
       initialOrderStatus: 'booked',
       requiresShipping: false,
       requiresAtomicListingLock: false,
+      stockTracked: false,
       buildListingLockUpdate: () => null
     };
   }
@@ -184,12 +236,35 @@ export function validateListingForOrderCreation(
       initialOrderStatus: 'pending',
       requiresShipping: false,
       requiresAtomicListingLock: true,
+      stockTracked: false,
       buildListingLockUpdate: (orderId: string) => ({
         status: 'reserved',
         activeOrderId: orderId
       })
     };
   }
+
+  const normalizedQty = normalizeOrderQuantity(requestedQuantity);
+  if (Number.isNaN(normalizedQty)) {
+    return {
+      ok: false,
+      code: 'INVALID_QUANTITY',
+      messageEn: `Quantity must be a whole number between 1 and ${MAX_ORDER_QUANTITY}.`,
+      messageKa: `რაოდენობა უნდა იყოს მთელი რიცხვი 1-დან ${MAX_ORDER_QUANTITY}-მდე.`
+    };
+  }
+
+  const availableStock = getAuthoritativeAvailableStock(listing);
+  if (availableStock !== undefined && availableStock < normalizedQty) {
+    return {
+      ok: false,
+      code: 'OUT_OF_STOCK',
+      messageEn: `Insufficient stock available (requested: ${normalizedQty}, available: ${availableStock}).`,
+      messageKa: `მარაგში არ არის საკმარისი რაოდენობა (მოთხოვნილია: ${normalizedQty}, ხელმისაწვდომია: ${availableStock}).`
+    };
+  }
+
+  const isStockTracked = availableStock !== undefined;
 
   return {
     ok: true,
@@ -198,17 +273,35 @@ export function validateListingForOrderCreation(
     initialOrderStatus: 'pending',
     requiresShipping: true,
     requiresAtomicListingLock: true,
+    availableStock,
+    stockTracked: isStockTracked,
     buildListingLockUpdate: (orderId: string, quantity = 1, currentStock?: number) => {
-      if (typeof currentStock === 'number') {
-        const nextStock = Math.max(0, currentStock - quantity);
-        const isSoldOut = nextStock <= 0;
+      const effectiveStock = typeof currentStock === 'number' && Number.isFinite(currentStock)
+        ? Math.max(0, Math.floor(currentStock))
+        : availableStock;
+      const safeQty = normalizeOrderQuantity(quantity);
+      const effectiveQty = Number.isNaN(safeQty) ? 1 : safeQty;
+
+      if (effectiveStock !== undefined) {
+        const nextStock = Math.max(0, effectiveStock - effectiveQty);
+        if (nextStock > 0) {
+          // Never send `activeOrderId: undefined` to Firestore.
+          return {
+            status: 'active',
+            isSold: false,
+            stock: nextStock,
+            lastOrderId: orderId
+          };
+        }
         return {
-          status: isSoldOut ? 'sold' : 'active',
-          isSold: isSoldOut,
-          activeOrderId: isSoldOut ? orderId : undefined,
-          stock: nextStock
+          status: 'sold',
+          isSold: true,
+          activeOrderId: orderId,
+          stock: 0,
+          lastOrderId: orderId
         };
       }
+
       return {
         status: 'sold',
         isSold: true,
@@ -251,12 +344,15 @@ export function buildVerifiedOrderPayload({
   fallbackBuyerName,
   createdAt
 }: BuildVerifiedOrderPayloadInput): Record<string, any> {
-  const quantity = shippingDetails?.quantity && Number.isFinite(shippingDetails.quantity) && shippingDetails.quantity > 0
-    ? Math.floor(shippingDetails.quantity)
-    : 1;
+  const rawQty = shippingDetails?.quantity;
+  const parsedQty = validation.mode === 'unique_digital_asset'
+    ? 1
+    : (rawQty && Number.isFinite(rawQty) && rawQty > 0 ? Math.floor(rawQty) : 1);
+  const quantity = Math.min(MAX_ORDER_QUANTITY, Math.max(1, parsedQty));
 
   const unitPrice = typeof freshListing.price === 'number' ? freshListing.price : Number(freshListing.price) || 0;
   const totalPrice = unitPrice * quantity;
+  const stockTracked = validation.mode === 'product' && getAuthoritativeAvailableStock(freshListing) !== undefined;
 
   const orderData: Record<string, any> = {
     listingId,
@@ -265,6 +361,7 @@ export function buildVerifiedOrderPayload({
     amount: totalPrice,
     unitPrice,
     quantity,
+    stockTracked,
     currency: freshListing.currency || 'USD',
     itemTitle,
     status: validation.initialOrderStatus,
@@ -499,26 +596,26 @@ export async function placeVerifiedOrderInTransaction({
     id: listingId
   };
 
-  const quantity = shippingDetails?.quantity && Number.isFinite(shippingDetails.quantity) && shippingDetails.quantity > 0
-    ? Math.floor(shippingDetails.quantity)
+  const quantity = shippingDetails?.quantity !== undefined && shippingDetails?.quantity !== null
+    ? normalizeOrderQuantity(shippingDetails.quantity)
     : 1;
 
-  const availableStock = typeof freshListing.stock === 'number'
-    ? freshListing.stock
-    : (typeof freshListing.quantity === 'number' ? freshListing.quantity : undefined);
-
-  if (availableStock !== undefined && availableStock < quantity) {
+  if (Number.isNaN(quantity)) {
     throw new MarketOrderRuleError(
-      'OUT_OF_STOCK',
-      `Insufficient stock available (requested: ${quantity}, available: ${availableStock}).`,
-      `მარაგში არ არის საკმარისი რაოდენობა (მოთხოვნილია: ${quantity}, ხელმისაწვდომია: ${availableStock}).`
+      'INVALID_QUANTITY',
+      `Quantity must be a whole number between 1 and ${MAX_ORDER_QUANTITY}.`,
+      `რაოდენობა უნდა იყოს მთელი რიცხვი 1-დან ${MAX_ORDER_QUANTITY}-მდე.`
     );
   }
 
-  const validation = validateListingForOrderCreation(freshListing, buyerId);
+  const availableStock = getAuthoritativeAvailableStock(freshListing);
+
+  const validation = validateListingForOrderCreation(freshListing, buyerId, quantity);
   if (!validation.ok) {
     throw new MarketOrderRuleError(validation.code, validation.messageEn, validation.messageKa);
   }
+
+  const effectiveQuantity = validation.mode === 'unique_digital_asset' ? 1 : quantity;
 
   const verifiedOrderData = buildVerifiedOrderPayload({
     listingId,
@@ -527,14 +624,14 @@ export async function placeVerifiedOrderInTransaction({
     itemTitle: freshListing.title || fallbackTitle || 'Marketplace Item',
     validation,
     buyerInstructions,
-    shippingDetails: shippingDetails ? { ...shippingDetails, quantity } : null,
+    shippingDetails: shippingDetails ? { ...shippingDetails, quantity: effectiveQuantity } : null,
     fallbackBuyerName,
     createdAt
   });
 
   tx.set(newOrderRef, verifiedOrderData);
 
-  const lockUpdate = validation.buildListingLockUpdate(orderId, quantity, availableStock);
+  const lockUpdate = validation.buildListingLockUpdate(orderId, effectiveQuantity, availableStock);
   if (lockUpdate) {
     tx.update(listingRef, lockUpdate);
   }
@@ -545,6 +642,217 @@ export async function placeVerifiedOrderInTransaction({
     validation,
     lockUpdate,
     freshListing
+  };
+}
+
+export interface CancelOrderTxParams {
+  tx: CompleteDigitalAssetTxLike;
+  orderRef: any;
+  getListingRef: (listingId: string) => any;
+  orderId: string;
+  callerUid: string | null | undefined;
+  targetStatus?: 'cancelled' | 'refunded';
+  deleteSentinel: unknown;
+}
+
+export interface CancelOrderTxResult {
+  orderId: string;
+  orderType: string;
+  restoredListingId: string | null;
+  restoredListingPatch: Record<string, any> | null;
+  restoredStock: number | null;
+  stockRestored: boolean;
+}
+
+/**
+ * Canonical atomic, idempotent order cancellation & stock/listing restoration transaction.
+ * Shared across MarketHub `executeOrderCancellation` and SellerContext `updateOrderStatus`.
+ * - Tracked physical products (`orderType === 'product' && stockTracked === true`):
+ *   atomically increments `listing.stock` by `order.quantity`, reopens listing to `active`,
+ *   records `lastRestoredOrderId: orderId`, and marks `order.stockRestored = true` so replays
+ *   (client or Cloud Function) can never double-restore stock.
+ * - Untracked physical products & unique digital assets (`project`):
+ *   preserves strict `activeOrderId === orderId` provenance and NEVER restores a `sold` digital asset.
+ */
+export async function cancelOrderInTransaction({
+  tx,
+  orderRef,
+  getListingRef,
+  orderId,
+  callerUid,
+  targetStatus = 'cancelled',
+  deleteSentinel
+}: CancelOrderTxParams): Promise<CancelOrderTxResult> {
+  if (!callerUid || typeof callerUid !== 'string' || !callerUid.trim()) {
+    throw new MarketOrderRuleError(
+      'UNAUTHENTICATED',
+      'Authentication is required.',
+      'ავტორიზაცია აუცილებელია.'
+    );
+  }
+
+  const orderSnap = await tx.get(orderRef);
+  if (!snapExists(orderSnap)) {
+    throw new MarketOrderRuleError(
+      'ORDER_NOT_FOUND',
+      'Order not found.',
+      'შეკვეთა ვერ მოიძებნა.'
+    );
+  }
+
+  const freshOrder = orderSnap.data() as Record<string, any>;
+  const currentStatus = freshOrder.status;
+  const isSeller = freshOrder.sellerId === callerUid;
+  const isBuyer = freshOrder.buyerId === callerUid;
+
+  if (!isBuyer && !isSeller) {
+    throw new MarketOrderRuleError(
+      'UNAUTHORIZED',
+      'Unauthorized to cancel this order.',
+      'არაავტორიზებული ოპერაცია.'
+    );
+  }
+
+  if (freshOrder.buyerId === freshOrder.sellerId) {
+    throw new MarketOrderRuleError(
+      'SELF_PURCHASE',
+      'Self-purchase integrity error: buyer and seller cannot be identical.',
+      'თვით-შეძენის შეცდომა: მყიდველი და გამყიდველი იდენტურია.'
+    );
+  }
+
+  if (targetStatus === 'refunded' && !isSeller) {
+    throw new MarketOrderRuleError(
+      'UNAUTHORIZED',
+      'Only the seller can mark an order as refunded.',
+      'თანხის დაბრუნების სტატუსის მინიჭება შეუძლია მხოლოდ გამყიდველს.'
+    );
+  }
+
+  if (currentStatus === 'cancelled') {
+    throw new MarketOrderRuleError(
+      'ALREADY_CANCELLED',
+      'This order has already been cancelled.',
+      'შეკვეთა უკვე გაუქმებულია.'
+    );
+  }
+  if (currentStatus === 'completed') {
+    throw new MarketOrderRuleError(
+      'INVALID_STATUS_TRANSITION',
+      'Completed orders cannot be cancelled.',
+      'დასრულებული შეკვეთის გაუქმება შეუძლებელია.'
+    );
+  }
+  if (currentStatus === 'shipped') {
+    throw new MarketOrderRuleError(
+      'INVALID_STATUS_TRANSITION',
+      'Shipped orders cannot be cancelled.',
+      'გაგზავნილი შეკვეთის გაუქმება შეუძლებელია.'
+    );
+  }
+  if (currentStatus === 'processing') {
+    throw new MarketOrderRuleError(
+      'INVALID_STATUS_TRANSITION',
+      'Orders currently being processed cannot be cancelled.',
+      'დამუშავების პროცესში მყოფი შეკვეთის გაუქმება შეუძლებელია.'
+    );
+  }
+  if (currentStatus === 'in_progress') {
+    throw new MarketOrderRuleError(
+      'INVALID_STATUS_TRANSITION',
+      'Orders with work in progress cannot be cancelled.',
+      'მიმდინარე სამუშაოს შეკვეთის გაუქმება შეუძლებელია.'
+    );
+  }
+
+  if (currentStatus !== 'pending' && currentStatus !== 'booked') {
+    throw new MarketOrderRuleError(
+      'INVALID_STATUS_TRANSITION',
+      `Order cannot be cancelled in status: ${currentStatus}.`,
+      `შეკვეთის გაუქმება შეუძლებელია ამჟამინდელი სტატუსით (${currentStatus}).`
+    );
+  }
+
+  const effectiveOrderId = (orderSnap as any).id || orderId;
+  const orderType = typeof freshOrder.orderType === 'string' && freshOrder.orderType.trim()
+    ? freshOrder.orderType.trim().toLowerCase()
+    : 'product';
+  const isPhysical = orderType === 'product';
+  const isStockTracked = isPhysical && freshOrder.stockTracked === true && freshOrder.stockRestored !== true;
+
+  let listingRef: any = null;
+  let listingPatch: Record<string, any> | null = null;
+  let restoredListingId: string | null = null;
+  let restoredStock: number | null = null;
+  let markOrderStockRestored = false;
+
+  if (freshOrder.listingId) {
+    listingRef = getListingRef(freshOrder.listingId);
+    const listingSnap = await tx.get(listingRef);
+
+    if (snapExists(listingSnap)) {
+      const listingData = listingSnap.data() as Record<string, any>;
+      const sellerMatches = listingData.sellerId === freshOrder.sellerId;
+      const listingStatus = resolvePreservedListingStatus(listingData);
+
+      if (sellerMatches && isStockTracked && !isUniqueDigitalAssetListing(listingData as ListingClassificationInput)) {
+        const currentStock = getAuthoritativeAvailableStock(listingData);
+        const rawOrderQty = freshOrder.quantity;
+        const orderQty = typeof rawOrderQty === 'number' && Number.isInteger(rawOrderQty) && rawOrderQty >= 1
+          ? rawOrderQty
+          : 1;
+
+        if (currentStock !== undefined && (listingStatus === 'active' || listingStatus === 'sold')) {
+          const nextStock = currentStock + orderQty;
+          listingPatch = {
+            stock: nextStock,
+            status: 'active',
+            isSold: false,
+            lastRestoredOrderId: effectiveOrderId
+          };
+          if (listingData.activeOrderId === effectiveOrderId || (listingStatus === 'sold' && listingData.activeOrderId)) {
+            listingPatch.activeOrderId = deleteSentinel;
+          }
+          restoredListingId = freshOrder.listingId;
+          restoredStock = nextStock;
+          markOrderStockRestored = true;
+        }
+      } else if (
+        shouldUnlockListingOnOrderCancel(
+          listingData,
+          effectiveOrderId,
+          freshOrder.sellerId,
+          orderType
+        )
+      ) {
+        listingPatch = {
+          status: 'active',
+          isSold: false,
+          activeOrderId: deleteSentinel
+        };
+        restoredListingId = freshOrder.listingId;
+      }
+    }
+  }
+
+  const orderPatch: Record<string, any> = { status: targetStatus };
+  if (markOrderStockRestored) {
+    orderPatch.stockRestored = true;
+  }
+
+  tx.update(orderRef, orderPatch);
+
+  if (listingPatch && listingRef) {
+    tx.update(listingRef, listingPatch);
+  }
+
+  return {
+    orderId: effectiveOrderId,
+    orderType,
+    restoredListingId,
+    restoredListingPatch: listingPatch,
+    restoredStock,
+    stockRestored: markOrderStockRestored
   };
 }
 

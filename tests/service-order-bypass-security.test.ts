@@ -248,7 +248,7 @@ describe('P0 Service Order Bypass Prevention (firestore.rules)', () => {
     // Orders create Branch 1 must verify authoritative listing doc, never incoming() listingType/category
     const branch1Start = rulesSrc.indexOf('// 1. Service listings MUST start as \'booked\'');
     const branch2Start = rulesSrc.indexOf('// 2. Project (unique digital asset) listings');
-    const branch3Start = rulesSrc.indexOf('// 3. Physical product listings MUST start as \'pending\'');
+    const branch3Start = rulesSrc.indexOf('// 3a. Tracked-stock physical product listings');
     assert.notEqual(branch1Start, -1);
     assert.notEqual(branch2Start, -1);
     assert.notEqual(branch3Start, -1);

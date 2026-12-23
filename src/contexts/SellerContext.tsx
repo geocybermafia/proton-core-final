@@ -9,6 +9,7 @@ import {
   onSnapshot, 
   runTransaction,
   setDoc, 
+  deleteField,
   limit,
   serverTimestamp 
 } from 'firebase/firestore';
@@ -25,6 +26,7 @@ import {
   inferListingType
 } from '../components/market-hub/MarketConstants';
 import {
+  cancelOrderInTransaction,
   completeDigitalAssetOrderInTransaction,
   isValidOrderStatusTransition,
   placeVerifiedOrderInTransaction
@@ -742,6 +744,9 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         buyerId: user.uid,
         sellerId: txResult.orderData.sellerId,
         amount: txResult.orderData.amount,
+        unitPrice: txResult.orderData.unitPrice,
+        quantity: txResult.orderData.quantity,
+        stockTracked: txResult.orderData.stockTracked,
         currency: txResult.orderData.currency,
         itemTitle: txResult.orderData.itemTitle,
         status: txResult.validation.initialOrderStatus,
@@ -808,7 +813,41 @@ export const SellerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setBuyerOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: status as any } : o));
 
     try {
-      if (existingOrder.orderType === 'project' && status === 'completed') {
+      if (status === 'cancelled' || status === 'refunded') {
+        const cancelResult = await runTransaction(db, async (transaction) => {
+          return cancelOrderInTransaction({
+            tx: transaction,
+            orderRef: doc(db, 'orders', orderId),
+            getListingRef: (id: string) => doc(db, 'listings', id),
+            orderId,
+            callerUid: user.uid,
+            targetStatus: status as 'cancelled' | 'refunded',
+            deleteSentinel: deleteField()
+          });
+        });
+
+        if (cancelResult.stockRestored) {
+          setSellerOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: status as any, stockRestored: true } : o));
+          setBuyerOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: status as any, stockRestored: true } : o));
+        }
+        if (cancelResult.restoredListingId && cancelResult.restoredListingPatch) {
+          const patch = cancelResult.restoredListingPatch;
+          setAllListings(prev => prev.map(item => {
+            if (item.id !== cancelResult.restoredListingId) return item;
+            const nextItem: Listing = {
+              ...item,
+              status: patch.status,
+              isSold: patch.isSold,
+              ...(typeof patch.stock === 'number' ? { stock: patch.stock } : {}),
+              ...(typeof patch.lastRestoredOrderId === 'string' ? { lastRestoredOrderId: patch.lastRestoredOrderId } : {})
+            };
+            if ('activeOrderId' in patch) {
+              delete nextItem.activeOrderId;
+            }
+            return nextItem;
+          }));
+        }
+      } else if (existingOrder.orderType === 'project' && status === 'completed') {
         const { listingId, soldUpdate } = await runTransaction(db, async (transaction) => {
           return completeDigitalAssetOrderInTransaction({
             tx: transaction,

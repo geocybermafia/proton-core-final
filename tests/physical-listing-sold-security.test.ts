@@ -259,9 +259,9 @@ describe('P0 Physical Listing Sold-Status Security Remediation', () => {
 
     // Locate the physical product buyer transition block
     const startIdx = rulesSrc.indexOf('// Legitimate buyer purchase transition for physical products (sold state):');
-    const endIdx = rulesSrc.indexOf('// Legitimate buyer purchase transition for unique digital assets (reserved state):');
+    const endIdx = rulesSrc.indexOf('// Legitimate buyer purchase transition for tracked-stock physical products:');
     assert.notEqual(startIdx, -1, 'Physical purchase block marker must exist in firestore.rules');
-    assert.notEqual(endIdx, -1, 'Digital asset reserve block marker must exist in firestore.rules');
+    assert.notEqual(endIdx, -1, 'Tracked-stock physical purchase block marker must exist in firestore.rules');
 
     const physicalBlock = rulesSrc.slice(startIdx, endIdx);
 

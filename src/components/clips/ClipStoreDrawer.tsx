@@ -33,6 +33,8 @@ export interface ClipStoreDrawerProps {
   // Checkout State
   checkoutClip: Clip | null;
   checkoutQuantity: number;
+  maxOrderQuantity?: number;
+  availableStock?: number;
   checkoutDeliveryNotes: string;
   checkoutShippingDetails: {
     recipientName: string;
@@ -68,6 +70,8 @@ export function ClipStoreDrawer({
   onSaveTagProduct,
   checkoutClip,
   checkoutQuantity,
+  maxOrderQuantity = 10,
+  availableStock,
   checkoutDeliveryNotes,
   checkoutShippingDetails,
   isCheckingOut,
@@ -80,6 +84,8 @@ export function ClipStoreDrawer({
   onSubmitCheckout,
   onContinueWatchingAfterCheckout,
 }: ClipStoreDrawerProps) {
+  const effectiveMaxQty = Math.max(0, Math.min(10, maxOrderQuantity));
+  const isOutOfStock = availableStock !== undefined && availableStock <= 0;
   const taggingModalRef = useFocusTrap<HTMLDivElement>({
     isOpen: !!taggingClip,
     onClose: onCloseTagging,
@@ -429,8 +435,14 @@ export function ClipStoreDrawer({
                       <span className="text-xs font-semibold text-zinc-200 block">
                         {language === 'ka' ? 'რაოდენობა:' : 'Quantity:'}
                       </span>
-                      <span className="text-[10px] text-zinc-400 font-mono block">
-                        {language === 'ka' ? 'მაქსიმუმ 10 ერთეული' : 'Max 10 per order'}
+                      <span className={cn("text-[10px] font-mono block", isOutOfStock ? "text-rose-400 font-semibold" : "text-zinc-400")}>
+                        {isOutOfStock
+                          ? (language === 'ka' ? 'მარაგი ამოწურულია' : 'Out of stock')
+                          : availableStock !== undefined
+                            ? (language === 'ka'
+                              ? `მარაგშია: ${availableStock} (მაქს. ${effectiveMaxQty})`
+                              : `In stock: ${availableStock} (max ${effectiveMaxQty})`)
+                            : (language === 'ka' ? 'მაქსიმუმ 10 ერთეული' : 'Max 10 per order')}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 bg-zinc-900 p-1 rounded-xl border border-white/[0.1]">
@@ -439,21 +451,21 @@ export function ClipStoreDrawer({
                         whileTap={{ scale: 0.9 }}
                         transition={{ type: "spring", stiffness: 500, damping: 25 }}
                         onClick={() => onChangeQuantity(q => Math.max(1, q - 1))}
-                        disabled={checkoutQuantity <= 1 || isCheckingOut}
+                        disabled={checkoutQuantity <= 1 || isCheckingOut || isOutOfStock}
                         aria-label={language === 'ka' ? 'რაოდენობის შემცირება' : 'Decrease quantity'}
                         className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.14] text-white disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
                       >
                         <Minus size={14} />
                       </motion.button>
                       <span className="text-xs font-mono font-bold text-white w-7 text-center select-none">
-                        {checkoutQuantity}
+                        {isOutOfStock ? 0 : checkoutQuantity}
                       </span>
                       <motion.button
                         type="button"
                         whileTap={{ scale: 0.9 }}
                         transition={{ type: "spring", stiffness: 500, damping: 25 }}
-                        onClick={() => onChangeQuantity(q => Math.min(10, q + 1))}
-                        disabled={checkoutQuantity >= 10 || isCheckingOut}
+                        onClick={() => onChangeQuantity(q => Math.min(Math.max(1, effectiveMaxQty), q + 1))}
+                        disabled={checkoutQuantity >= effectiveMaxQty || isCheckingOut || isOutOfStock}
                         aria-label={language === 'ka' ? 'რაოდენობის გაზრდა' : 'Increase quantity'}
                         className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.14] text-white disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
                       >
@@ -558,7 +570,7 @@ export function ClipStoreDrawer({
                   {/* Checkout Submit Button */}
                   <button
                     type="button"
-                    disabled={isCheckingOut}
+                    disabled={isCheckingOut || isOutOfStock}
                     onClick={onSubmitCheckout}
                     className="w-full min-h-[44px] py-3.5 rounded-2xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-semibold text-xs tracking-wide transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
                   >

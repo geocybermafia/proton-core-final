@@ -47,6 +47,8 @@ import { Clip, ClipComment, ClipIssue, MarketplaceItem, Order } from '../types';
 import { PRESET_LOOPS } from './clips/types';
 import {
   MarketOrderRuleError,
+  getAuthoritativeAvailableStock,
+  getMaxOrderQuantity,
   placeVerifiedOrderInTransaction
 } from '../lib/marketOrderRules';
 import {
@@ -1881,6 +1883,21 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
         onSaveTagProduct={handleSaveTagProduct}
         checkoutClip={checkoutClip}
         checkoutQuantity={checkoutQuantity}
+        availableStock={(() => {
+          const targetId = checkoutClip?.productInfo?.id || checkoutClip?.productId;
+          if (!targetId) return undefined;
+          const matchedListing = [...allListings, ...listings].find(l => l.id === targetId);
+          return getAuthoritativeAvailableStock(matchedListing);
+        })()}
+        maxOrderQuantity={(() => {
+          const targetId = checkoutClip?.productInfo?.id || checkoutClip?.productId;
+          if (!targetId) return 10;
+          const matchedListing = [...allListings, ...listings].find(l => l.id === targetId);
+          if (checkoutClip?.productInfo && isUniqueDigitalAssetListing(checkoutClip.productInfo)) {
+            return 1;
+          }
+          return getMaxOrderQuantity(matchedListing);
+        })()}
         checkoutDeliveryNotes={checkoutDeliveryNotes}
         checkoutShippingDetails={checkoutShippingDetails}
         checkoutPaymentMethod={checkoutPaymentMethod}
@@ -1897,7 +1914,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
             setCheckoutQuantity(1);
             return;
           }
-          setCheckoutQuantity(updater);
+          const targetId = checkoutClip?.productInfo?.id || checkoutClip?.productId;
+          const matchedListing = targetId ? [...allListings, ...listings].find(l => l.id === targetId) : undefined;
+          const cap = Math.max(1, getMaxOrderQuantity(matchedListing));
+          setCheckoutQuantity((prev) => Math.max(1, Math.min(cap, updater(prev))));
         }}
         onChangeDeliveryNotes={(notes) => setCheckoutDeliveryNotes(notes)}
         onChangeCheckoutShippingDetails={(details) => setCheckoutShippingDetails(details)}

@@ -157,9 +157,10 @@ import {
 } from '../lib/marketFilteredSearch';
 import {
   buildVerifiedOrderPayload,
+  cancelOrderInTransaction,
   completeDigitalAssetOrderInTransaction,
+  getAuthoritativeAvailableStock,
   MarketOrderRuleError,
-  shouldUnlockListingOnOrderCancel,
   validateListingForOrderCreation
 } from '../lib/marketOrderRules';
 import {
@@ -1093,6 +1094,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
           listingRef: any;
           orderData: Record<string, any>;
           validation: Extract<ReturnType<typeof validateListingForOrderCreation>, { ok: true }>;
+          quantity: number;
+          availableStock?: number;
         }[] = [];
 
         let requiresAnyShipping = false;
@@ -1114,7 +1117,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
           const freshData = docSnap.data();
           const title = getListingTitle(freshData || item, language);
-          const freshValidation = validateListingForOrderCreation(freshData, user.uid);
+          const orderQuantity = 1;
+          const freshValidation = validateListingForOrderCreation(freshData, user.uid, orderQuantity);
           if (!freshValidation.ok) {
             invalidItems.push({
               id: item.id,
@@ -1125,6 +1129,8 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             });
             continue;
           }
+
+          const availableStock = getAuthoritativeAvailableStock(freshData);
 
           if (freshValidation.requiresShipping) {
             requiresAnyShipping = true;
@@ -1139,7 +1145,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
             buyerInstructions: !freshValidation.requiresShipping
               ? (cartServiceInstructions[item.id]?.trim() || '')
               : '',
-            shippingDetails: freshValidation.requiresShipping ? shippingDetails : null,
+            shippingDetails: freshValidation.requiresShipping ? { ...shippingDetails, quantity: orderQuantity } : null,
             fallbackBuyerName: user.displayName,
             createdAt: serverTimestamp()
           });
@@ -1147,7 +1153,9 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
           verifiedOrders.push({
             listingRef: doc(db, 'listings', item.id),
             orderData,
-            validation: freshValidation
+            validation: freshValidation,
+            quantity: orderQuantity,
+            availableStock
           });
         }
 
@@ -1178,12 +1186,12 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
         }
 
         // 3. Commit all order creations and atomic listing locks
-        for (const { listingRef, orderData, validation } of verifiedOrders) {
+        for (const { listingRef, orderData, validation, quantity, availableStock } of verifiedOrders) {
           const newOrderRef = doc(collection(db, 'orders'));
           transaction.set(newOrderRef, orderData);
 
           if (validation.requiresAtomicListingLock) {
-            const lockUpdate = validation.buildListingLockUpdate(newOrderRef.id);
+            const lockUpdate = validation.buildListingLockUpdate(newOrderRef.id, quantity, availableStock);
             if (lockUpdate) {
               transaction.update(listingRef, lockUpdate);
             }
@@ -4066,10 +4074,13 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
         const freshData = listingSnap.data();
 
         // 2. Strict transaction-level re-validation against fresh Firestore snapshot for concurrency protection
-        const freshValidation = validateListingForOrderCreation(freshData, user.uid);
+        const orderQuantity = 1;
+        const freshValidation = validateListingForOrderCreation(freshData, user.uid, orderQuantity);
         if (!freshValidation.ok) {
           throw new Error(language === 'ka' ? freshValidation.messageKa : freshValidation.messageEn);
         }
+
+        const availableStock = getAuthoritativeAvailableStock(freshData);
 
         const verifiedOrderData = buildVerifiedOrderPayload({
           listingId: checkoutItem.id,
@@ -4078,7 +4089,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
           itemTitle: getListingTitle(freshData || checkoutItem, language),
           validation: freshValidation,
           buyerInstructions: !freshValidation.requiresShipping ? buyerInstructions : '',
-          shippingDetails: freshValidation.requiresShipping ? shippingDetails : null,
+          shippingDetails: freshValidation.requiresShipping ? { ...shippingDetails, quantity: orderQuantity } : null,
           fallbackBuyerName: user.displayName,
           createdAt: serverTimestamp()
         });
@@ -4087,7 +4098,7 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
         transaction.set(newOrderRef, verifiedOrderData);
 
         if (freshValidation.requiresAtomicListingLock) {
-          const lockUpdate = freshValidation.buildListingLockUpdate(newOrderRef.id);
+          const lockUpdate = freshValidation.buildListingLockUpdate(newOrderRef.id, orderQuantity, availableStock);
           if (lockUpdate) {
             transaction.update(listingRef, lockUpdate);
           }
@@ -4122,102 +4133,34 @@ export const MarketHub = React.memo(function MarketHub({ isActive = true, langua
 
     setIsCancellingOrder(true);
     try {
-      let restoredListingId: string | null = null;
-      await runTransaction(db, async (transaction) => {
-        const orderRef = doc(db, 'orders', order.id);
-        const orderSnap = await transaction.get(orderRef);
-        if (!orderSnap.exists()) {
-          throw new Error(language === 'ka' ? "შეკვეთა ვერ მოიძებნა." : "Order not found.");
-        }
-
-        const freshOrder = orderSnap.data();
-        const currentStatus = freshOrder.status;
-
-        // Authorization validation: only buyer or seller of the order can cancel
-        const isSeller = freshOrder.sellerId === user.uid;
-        const isBuyer = freshOrder.buyerId === user.uid;
-        if (!isBuyer && !isSeller) {
-          throw new Error(language === 'ka' ? "არაავტორიზებული ოპერაცია." : "Unauthorized to cancel this order.");
-        }
-
-        // Integrity check: buyer and seller cannot be the same user
-        if (freshOrder.buyerId === freshOrder.sellerId) {
-          throw new Error("Self-purchase integrity error: buyer and seller cannot be identical.");
-        }
-
-        // Terminal & progress checks
-        if (currentStatus === 'cancelled') {
-          throw new Error(language === 'ka' ? "შეკვეთა უკვე გაუქმებულია." : "This order has already been cancelled.");
-        }
-        if (currentStatus === 'completed') {
-          throw new Error(language === 'ka' ? "დასრულებული შეკვეთის გაუქმება შეუძლებელია." : "Completed orders cannot be cancelled.");
-        }
-        if (currentStatus === 'shipped') {
-          throw new Error(language === 'ka' ? "გაგზავნილი შეკვეთის გაუქმება შეუძლებელია." : "Shipped orders cannot be cancelled.");
-        }
-        if (currentStatus === 'processing') {
-          throw new Error(language === 'ka' ? "დამუშავების პროცესში მყოფი შეკვეთის გაუქმება შეუძლებელია." : "Orders currently being processed cannot be cancelled.");
-        }
-        if (currentStatus === 'in_progress') {
-          throw new Error(language === 'ka' ? "მიმდინარე სამუშაოს შეკვეთის გაუქმება შეუძლებელია." : "Orders with work in progress cannot be cancelled.");
-        }
-
-        // Only 'pending' (physical or unique digital asset) or 'booked' (service) orders can be cancelled
-        if (currentStatus !== 'pending' && currentStatus !== 'booked') {
-          throw new Error(
-            language === 'ka'
-              ? `შეკვეთის გაუქმება შეუძლებელია ამჟამინდელი სტატუსით (${currentStatus}).`
-              : `Order cannot be cancelled in status: ${currentStatus}.`
-          );
-        }
-
-        // Read listing document before any writes (all reads must precede all writes in Firestore transactions)
-        let shouldRestoreListing = false;
-        let listingRef: any = null;
-
-        if (freshOrder.listingId) {
-          listingRef = doc(db, 'listings', freshOrder.listingId);
-          const listingSnap = await transaction.get(listingRef);
-
-          if (listingSnap.exists()) {
-            const listingData = listingSnap.data() as Record<string, any>;
-            shouldRestoreListing = shouldUnlockListingOnOrderCancel(
-              listingData,
-              orderSnap.id || order.id,
-              freshOrder.sellerId,
-              freshOrder.orderType
-            );
-          }
-        }
-
-        // Atomically update the order status to 'cancelled'
-        transaction.update(orderRef, {
-          status: 'cancelled'
+      const cancelResult = await runTransaction(db, async (transaction) => {
+        return cancelOrderInTransaction({
+          tx: transaction,
+          orderRef: doc(db, 'orders', order.id),
+          getListingRef: (id: string) => doc(db, 'listings', id),
+          orderId: order.id,
+          callerUid: user.uid,
+          targetStatus: 'cancelled',
+          deleteSentinel: deleteField()
         });
-
-        // Atomically restore the listing to 'active' if provenance and asset-state guards pass
-        if (shouldRestoreListing && listingRef) {
-          restoredListingId = freshOrder.listingId;
-          transaction.update(listingRef, {
-            status: 'active',
-            isSold: false,
-            activeOrderId: deleteField()
-          });
-        }
       });
 
-      // Update local listings state immediately when the transaction actually restored the listing
-      if (restoredListingId) {
+      // Update local listings state immediately when the transaction actually restored the listing/stock
+      if (cancelResult.restoredListingId && cancelResult.restoredListingPatch) {
+        const patch = cancelResult.restoredListingPatch;
         setListings(prev => prev.map(item => {
-          if (item.id === restoredListingId && (item.activeOrderId === order.id || item.status === 'reserved' || (order.orderType !== 'project' && (item.status === 'sold' || item.isSold)))) {
-            return {
-              ...item,
-              status: 'active',
-              isSold: false,
-              activeOrderId: undefined
-            };
+          if (item.id !== cancelResult.restoredListingId) return item;
+          const nextItem: Listing = {
+            ...item,
+            status: patch.status,
+            isSold: patch.isSold,
+            ...(typeof patch.stock === 'number' ? { stock: patch.stock } : {}),
+            ...(typeof patch.lastRestoredOrderId === 'string' ? { lastRestoredOrderId: patch.lastRestoredOrderId } : {})
+          };
+          if ('activeOrderId' in patch) {
+            delete nextItem.activeOrderId;
           }
-          return item;
+          return nextItem;
         }));
       }
 

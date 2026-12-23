@@ -199,6 +199,8 @@ export type Listing = {
   serviceTerms?: string;
   stock?: number;
   quantity?: number;
+  lastOrderId?: string;
+  lastRestoredOrderId?: string;
 };
 
 export interface ShippingDetails {
@@ -224,6 +226,7 @@ export interface Order {
   buyerId: string;
   sellerId: string;
   amount: number;
+  unitPrice?: number;
   currency: string;
   itemTitle: string;
   status: 'booked' | 'completed' | 'pending' | 'processing' | 'shipped' | 'cancelled' | 'delivered' | string;
@@ -239,6 +242,8 @@ export interface Order {
   netAmount?: number;
   buyerName?: string;
   quantity?: number;
+  stockTracked?: boolean;
+  stockRestored?: boolean;
   deliveryAddress?: string;
   paymentMethod?: string;
 }

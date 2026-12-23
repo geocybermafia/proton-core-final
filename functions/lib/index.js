@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onOrderUpdated = exports.onMarketMessageCreated = exports.markMarketConversationRead = exports.DEFAULT_UNREAD_RECONCILE_CHUNK_SIZE = exports.onOrderCreated = exports.revokeAccessKey = exports.listAccessKeys = exports.createAccessKey = exports.ALLOWED_EXPIRATION_DAYS = exports.ALLOWED_ACCESS_KEY_SCOPES = exports.MAX_ACTIVE_ACCESS_KEYS = exports.updateUserEmail = exports.resetUserWorkspace = exports.updateSecurityPin = exports.verifyStepUpPin = exports.processSecureTransaction = exports.ALLOWED_SECURE_TRANSACTION_TYPES = void 0;
+exports.onClipDeleted = exports.onOrderUpdated = exports.onMarketMessageCreated = exports.markMarketConversationRead = exports.DEFAULT_UNREAD_RECONCILE_CHUNK_SIZE = exports.onOrderCreated = exports.revokeAccessKey = exports.listAccessKeys = exports.createAccessKey = exports.ALLOWED_EXPIRATION_DAYS = exports.ALLOWED_ACCESS_KEY_SCOPES = exports.MAX_ACTIVE_ACCESS_KEYS = exports.updateUserEmail = exports.resetUserWorkspace = exports.updateSecurityPin = exports.verifyStepUpPin = exports.processSecureTransaction = exports.ALLOWED_SECURE_TRANSACTION_TYPES = void 0;
 exports.handleProcessSecureTransaction = handleProcessSecureTransaction;
 exports.handleVerifyStepUpPin = handleVerifyStepUpPin;
 exports.handleUpdateSecurityPin = handleUpdateSecurityPin;
@@ -42,6 +42,7 @@ exports.handleUpdateUserEmail = handleUpdateUserEmail;
 exports.handleCreateAccessKey = handleCreateAccessKey;
 exports.handleListAccessKeys = handleListAccessKeys;
 exports.handleRevokeAccessKey = handleRevokeAccessKey;
+exports.verifyMarketMessageTrustSource = verifyMarketMessageTrustSource;
 exports.processMarketMessageNotification = processMarketMessageNotification;
 exports.extractTimestampMs = extractTimestampMs;
 exports.compareMessageOrder = compareMessageOrder;
@@ -49,6 +50,7 @@ exports.processMarketMessageConversationUpdate = processMarketMessageConversatio
 exports.processMarketMessageCreated = processMarketMessageCreated;
 exports.processMarkMarketConversationRead = processMarkMarketConversationRead;
 exports.processOrderUpdatedRestoration = processOrderUpdatedRestoration;
+exports.processClipDeletedCleanup = processClipDeletedCleanup;
 const https_1 = require("firebase-functions/v2/https");
 const firestore_1 = require("firebase-functions/v2/firestore");
 const app_1 = require("firebase-admin/app");
@@ -944,6 +946,108 @@ exports.onOrderCreated = (0, firestore_1.onDocumentCreated)({
 const getTrimmedNonEmptyString = (val) => {
     return typeof val === "string" ? val.trim() : "";
 };
+const MARKET_SAFE_DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+function hasMatchingStoredParticipants(docData, buyerId, sellerId) {
+    if (!("participants" in docData) || docData.participants === undefined) {
+        return true;
+    }
+    if (!Array.isArray(docData.participants) || docData.participants.length !== 2) {
+        return false;
+    }
+    const cleanParticipants = docData.participants.map((p) => getTrimmedNonEmptyString(p));
+    const participantSet = new Set(cleanParticipants);
+    return participantSet.size === 2 && participantSet.has(buyerId) && participantSet.has(sellerId);
+}
+/**
+ * Shared Dual-Branch Trust Verification (MH-03)
+ * Mirrors `isTrustedMarketMessageSource` in firestore.rules identically:
+ *   A. Active listing exists -> listing.sellerId MUST match incoming sellerId (never bypassed).
+ *   B. Listing deleted ->
+ *      B1. If market_conversations/{conversationId} exists -> listingId, buyerId, sellerId
+ *          (and participants when present) MUST strictly match.
+ *      B2. Else if valid orderId is provided and orders/{orderId} exists ->
+ *          listingId, buyerId, sellerId MUST strictly match.
+ *      Else -> deny with diagnostic reason `listing_not_found`.
+ */
+async function verifyMarketMessageTrustSource({ messageId, conversationId, listingId, buyerId, sellerId, orderId, firestore, logPrefix, logger = console }) {
+    // Branch A: Active listing exists -> strictly verify authoritative sellerId
+    const listingSnap = await firestore.collection("listings").doc(listingId).get();
+    if (listingSnap.exists) {
+        const listingData = listingSnap.data() || {};
+        const authoritativeSellerId = getTrimmedNonEmptyString(listingData.sellerId);
+        if (!authoritativeSellerId || authoritativeSellerId !== sellerId) {
+            const details = `listingId=${listingId} claimedSellerId=${sellerId} ` +
+                `authoritativeSellerId=${authoritativeSellerId || "missing"}`;
+            logger.warn(`${logPrefix} Forged or mismatched sellerId for message ${messageId}: ${details}.`);
+            return { trusted: false, reason: "seller_mismatch", details };
+        }
+        return {
+            trusted: true,
+            source: "listing",
+            listingData
+        };
+    }
+    // Branch B1: Listing deleted -> verify existing server-authoritative market_conversations doc
+    const convSnap = await firestore.collection("market_conversations").doc(conversationId).get();
+    if (convSnap.exists) {
+        const convData = convSnap.data() || {};
+        const convListingId = getTrimmedNonEmptyString(convData.listingId);
+        const convBuyerId = getTrimmedNonEmptyString(convData.buyerId);
+        const convSellerId = getTrimmedNonEmptyString(convData.sellerId);
+        const participantsOk = hasMatchingStoredParticipants(convData, buyerId, sellerId);
+        if (convListingId !== listingId ||
+            convBuyerId !== buyerId ||
+            convSellerId !== sellerId ||
+            !participantsOk) {
+            const details = `conversationId=${conversationId} ` +
+                `listingId=${listingId}(conv=${convListingId || "missing"}) ` +
+                `buyerId=${buyerId}(conv=${convBuyerId || "missing"}) ` +
+                `sellerId=${sellerId}(conv=${convSellerId || "missing"}) ` +
+                `participantsOk=${participantsOk}`;
+            logger.warn(`${logPrefix} Conversation participant mismatch for deleted listing message ${messageId}: ${details}.`);
+            return { trusted: false, reason: "conversation_participant_mismatch", details };
+        }
+        return {
+            trusted: true,
+            source: "conversation",
+            listingData: {},
+            conversationData: convData
+        };
+    }
+    // Branch B2: Listing deleted and no existing conversation -> verify referenced orders/{orderId}
+    const cleanOrderId = getTrimmedNonEmptyString(orderId);
+    if (cleanOrderId && MARKET_SAFE_DOC_ID_RE.test(cleanOrderId)) {
+        const orderSnap = await firestore.collection("orders").doc(cleanOrderId).get();
+        if (orderSnap.exists) {
+            const orderData = orderSnap.data() || {};
+            const orderListingId = getTrimmedNonEmptyString(orderData.listingId);
+            const orderBuyerId = getTrimmedNonEmptyString(orderData.buyerId);
+            const orderSellerId = getTrimmedNonEmptyString(orderData.sellerId);
+            if (orderListingId !== listingId ||
+                orderBuyerId !== buyerId ||
+                orderSellerId !== sellerId) {
+                const details = `orderId=${cleanOrderId} ` +
+                    `listingId=${listingId}(order=${orderListingId || "missing"}) ` +
+                    `buyerId=${buyerId}(order=${orderBuyerId || "missing"}) ` +
+                    `sellerId=${sellerId}(order=${orderSellerId || "missing"})`;
+                logger.warn(`${logPrefix} Order participant/listing mismatch for deleted listing message ${messageId}: ${details}.`);
+                return { trusted: false, reason: "order_mismatch", details };
+            }
+            return {
+                trusted: true,
+                source: "order",
+                listingData: {},
+                orderData
+            };
+        }
+    }
+    // Neither active listing, trusted conversation, nor matching order exists
+    const details = `listingId=${listingId} conversationId=${conversationId} ` +
+        `orderId=${cleanOrderId || "none"} buyerId=${buyerId} sellerId=${sellerId}`;
+    logger.warn(`${logPrefix} Unverified message source (listing deleted and no matching conversation/order) ` +
+        `for message ${messageId}: ${details}.`);
+    return { trusted: false, reason: "listing_not_found", details };
+}
 async function processMarketMessageNotification({ messageId, messageData, firestore, now = () => Date.now(), logger = console }) {
     const cleanMessageId = getTrimmedNonEmptyString(messageId);
     if (!cleanMessageId) {
@@ -995,19 +1099,24 @@ async function processMarketMessageNotification({ messageId, messageData, firest
         logger.warn(`[onMarketMessageCreated] Message ${cleanMessageId} participants mismatch.`);
         return { created: false, reason: "participants_mismatch" };
     }
-    // 6. Verify listing existence and authoritative seller ownership
-    const listingSnap = await firestore.collection("listings").doc(cleanListingId).get();
-    if (!listingSnap.exists) {
-        logger.warn(`[onMarketMessageCreated] Listing ${cleanListingId} does not exist for message ${cleanMessageId}. Skipping notification.`);
-        return { created: false, reason: "listing_not_found" };
+    // 6. Dual-branch trust verification (active listing OR existing conversation / matching order)
+    const trustResult = await verifyMarketMessageTrustSource({
+        messageId: cleanMessageId,
+        conversationId: canonicalConversationId,
+        listingId: cleanListingId,
+        buyerId: cleanBuyerId,
+        sellerId: cleanSellerId,
+        orderId: messageData.orderId,
+        firestore,
+        logPrefix: "[onMarketMessageCreated]",
+        logger
+    });
+    if (!trustResult.trusted) {
+        return { created: false, reason: trustResult.reason };
     }
-    const listingData = listingSnap.data() || {};
-    const authoritativeSellerId = getTrimmedNonEmptyString(listingData.sellerId);
-    if (!authoritativeSellerId || authoritativeSellerId !== cleanSellerId) {
-        logger.warn(`[onMarketMessageCreated] Forged or mismatched sellerId for message ${cleanMessageId}: ` +
-            `claimed=${cleanSellerId}, authoritative=${authoritativeSellerId || "missing"}. Skipping notification.`);
-        return { created: false, reason: "seller_mismatch" };
-    }
+    const listingData = trustResult.listingData;
+    const trustedConvData = trustResult.conversationData || {};
+    const trustedOrderData = trustResult.orderData || {};
     // 7. Determine two-way recipient (never notify sender)
     const isBuyerSending = cleanSenderId === cleanBuyerId;
     const recipientId = isBuyerSending ? cleanSellerId : cleanBuyerId;
@@ -1038,9 +1147,16 @@ async function processMarketMessageNotification({ messageId, messageData, firest
     }
     const itemLabel = getTrimmedNonEmptyString(messageData.listingTitle) ||
         getTrimmedNonEmptyString(listingData.title) ||
+        getTrimmedNonEmptyString(trustedConvData.listingTitle) ||
+        getTrimmedNonEmptyString(trustedOrderData.itemTitle) ||
         "Marketplace Item";
     const senderLabel = getTrimmedNonEmptyString(messageData.senderName) ||
-        (isBuyerSending ? "Buyer" : getTrimmedNonEmptyString(listingData.sellerName) || "Seller");
+        (isBuyerSending
+            ? (getTrimmedNonEmptyString(trustedConvData.buyerName) || "Buyer")
+            : (getTrimmedNonEmptyString(listingData.sellerName) ||
+                getTrimmedNonEmptyString(trustedConvData.sellerName) ||
+                getTrimmedNonEmptyString(trustedOrderData.sellerName) ||
+                "Seller"));
     const rawText = typeof messageData.text === "string" ? messageData.text.trim() : "";
     const snippet = rawText.length > 80 ? `${rawText.slice(0, 77)}...` : (rawText || "New message");
     const cleanOrderId = getTrimmedNonEmptyString(messageData.orderId);
@@ -1180,18 +1296,24 @@ async function processMarketMessageConversationUpdate({ messageId, messageData, 
         logger.warn(`[onMarketMessageCreated:conv] Message ${cleanMessageId} participants mismatch.`);
         return { updated: false, reason: "participants_mismatch" };
     }
-    const listingSnap = await firestore.collection("listings").doc(cleanListingId).get();
-    if (!listingSnap.exists) {
-        logger.warn(`[onMarketMessageCreated:conv] Listing ${cleanListingId} does not exist for message ${cleanMessageId}.`);
-        return { updated: false, reason: "listing_not_found" };
+    // Dual-branch trust verification (active listing OR existing conversation / matching order)
+    const trustResult = await verifyMarketMessageTrustSource({
+        messageId: cleanMessageId,
+        conversationId: canonicalConversationId,
+        listingId: cleanListingId,
+        buyerId: cleanBuyerId,
+        sellerId: cleanSellerId,
+        orderId: messageData.orderId,
+        firestore,
+        logPrefix: "[onMarketMessageCreated:conv]",
+        logger
+    });
+    if (!trustResult.trusted) {
+        return { updated: false, reason: trustResult.reason };
     }
-    const listingData = listingSnap.data() || {};
-    const authoritativeSellerId = getTrimmedNonEmptyString(listingData.sellerId);
-    if (!authoritativeSellerId || authoritativeSellerId !== cleanSellerId) {
-        logger.warn(`[onMarketMessageCreated:conv] Forged or mismatched sellerId for message ${cleanMessageId}: ` +
-            `claimed=${cleanSellerId}, authoritative=${authoritativeSellerId || "missing"}.`);
-        return { updated: false, reason: "seller_mismatch" };
-    }
+    const listingData = trustResult.listingData;
+    const trustedConvData = trustResult.conversationData || {};
+    const trustedOrderData = trustResult.orderData || {};
     const isBuyerSending = cleanSenderId === cleanBuyerId;
     const recipientId = isBuyerSending ? cleanSellerId : cleanBuyerId;
     if (!recipientId || recipientId === cleanSenderId) {
@@ -1210,6 +1332,8 @@ async function processMarketMessageConversationUpdate({ messageId, messageData, 
     const incomingOrderId = getTrimmedNonEmptyString(messageData.orderId) || null;
     const incomingListingTitle = getTrimmedNonEmptyString(messageData.listingTitle) ||
         getTrimmedNonEmptyString(listingData.title) ||
+        getTrimmedNonEmptyString(trustedConvData.listingTitle) ||
+        getTrimmedNonEmptyString(trustedOrderData.itemTitle) ||
         "Marketplace Item";
     const convRef = firestore.collection("market_conversations").doc(canonicalConversationId);
     const procRef = convRef.collection("processed_messages").doc(cleanMessageId);
@@ -1263,6 +1387,7 @@ async function processMarketMessageConversationUpdate({ messageId, messageData, 
         const nextSellerName = (!isBuyerSending ? getTrimmedNonEmptyString(messageData.senderName) : "") ||
             getTrimmedNonEmptyString(listingData.sellerName) ||
             getTrimmedNonEmptyString(existingConv?.sellerName) ||
+            getTrimmedNonEmptyString(trustedOrderData.sellerName) ||
             "Seller";
         const nextBuyerName = (isBuyerSending ? getTrimmedNonEmptyString(messageData.senderName) : "") ||
             getTrimmedNonEmptyString(messageData.buyerName) ||
@@ -1547,6 +1672,30 @@ exports.onMarketMessageCreated = (0, firestore_1.onDocumentCreated)({
         console.error(`[onMarketMessageCreated] Error processing market message ${event.params?.messageId}:`, error);
     }
 });
+function getAuthoritativeStockCF(data) {
+    if (!data)
+        return undefined;
+    if (typeof data.stock === "number" && Number.isFinite(data.stock)) {
+        return Math.max(0, Math.floor(data.stock));
+    }
+    if (typeof data.quantity === "number" && Number.isFinite(data.quantity)) {
+        return Math.max(0, Math.floor(data.quantity));
+    }
+    return undefined;
+}
+function isUniqueDigitalAssetListingCF(data) {
+    if (!data)
+        return false;
+    const cat = typeof data.category === "string" ? data.category.trim().toLowerCase() : "";
+    const type = typeof data.listingType === "string" ? data.listingType.trim().toLowerCase() : "";
+    return ["social-accounts", "youtube-channels", "digital-projects", "digital"].includes(cat) || type === "digital";
+}
+function normalizeOrderQtyCF(rawQty) {
+    if (typeof rawQty === "number" && Number.isInteger(rawQty) && rawQty >= 1) {
+        return rawQty;
+    }
+    return 1;
+}
 async function processOrderUpdatedRestoration({ orderId, beforeData, afterData, firestore, deleteSentinel = firestore_2.FieldValue.delete(), logger = console }) {
     if (!beforeData || !afterData) {
         return { restored: false, reason: "missing_snapshot" };
@@ -1563,15 +1712,31 @@ async function processOrderUpdatedRestoration({ orderId, beforeData, afterData, 
         logger.warn(`[onOrderUpdated] Order ${orderId} cancelled but missing listingId or sellerId.`);
         return { restored: false, reason: "missing_order_metadata" };
     }
-    const orderType = afterData.orderType || beforeData.orderType || "product";
-    const isPhysical = orderType === "product" && Boolean(afterData.shippingDetails || beforeData.shippingDetails);
+    const rawOrderType = afterData.orderType || beforeData.orderType || "product";
+    const orderType = typeof rawOrderType === "string" ? rawOrderType.trim().toLowerCase() : "product";
+    const isPhysical = orderType === "product";
     const isProjectAsset = orderType === "project";
     if (!isPhysical && !isProjectAsset) {
         logger.log(`[onOrderUpdated] Order ${orderId} cancelled for repeatable/non-exclusive order (${orderType}). No listing restoration needed.`);
         return { restored: false, reason: "non_restorable_order_type" };
     }
+    const orderRef = firestore.collection("orders").doc(orderId);
     const listingRef = firestore.collection("listings").doc(listingId);
     return await firestore.runTransaction(async (tx) => {
+        const freshOrderSnap = await tx.get(orderRef);
+        const hasFreshOrder = Boolean(freshOrderSnap && freshOrderSnap.exists);
+        const freshOrder = hasFreshOrder ? freshOrderSnap.data() : undefined;
+        if (freshOrder) {
+            if (freshOrder.stockRestored === true) {
+                return { restored: false, reason: "already_restored" };
+            }
+            if (freshOrder.status !== "cancelled" && freshOrder.status !== "refunded") {
+                return { restored: false, reason: "order_not_cancelled" };
+            }
+        }
+        else if (afterData.stockRestored === true) {
+            return { restored: false, reason: "already_restored" };
+        }
         const freshListingSnap = await tx.get(listingRef);
         if (!freshListingSnap.exists) {
             logger.log(`[onOrderUpdated] Order ${orderId} cancelled, but associated listing ${listingId} no longer exists.`);
@@ -1585,14 +1750,49 @@ async function processOrderUpdatedRestoration({ orderId, beforeData, afterData, 
             logger.warn(`[onOrderUpdated] Transaction aborted: sellerId mismatch for listing ${listingId}.`);
             return { restored: false, reason: "seller_mismatch" };
         }
+        const currentListingStatus = typeof freshListing.status === "string"
+            ? freshListing.status.trim().toLowerCase()
+            : "";
+        const isStockTracked = isPhysical && (freshOrder
+            ? freshOrder.stockTracked === true
+            : (afterData.stockTracked === true || beforeData.stockTracked === true));
+        if (isStockTracked) {
+            if (isUniqueDigitalAssetListingCF(freshListing)) {
+                logger.warn(`[onOrderUpdated] Protected digital asset ${listingId} from tracked stock restoration on order ${orderId}.`);
+                return { restored: false, reason: "digital_asset_protected" };
+            }
+            if (currentListingStatus !== "active" && currentListingStatus !== "sold") {
+                logger.log(`[onOrderUpdated] Tracked physical listing ${listingId} status is '${freshListing.status}'. No action taken.`);
+                return { restored: false, reason: "unexpected_status" };
+            }
+            const currentStock = getAuthoritativeStockCF(freshListing);
+            if (currentStock === undefined) {
+                logger.log(`[onOrderUpdated] Tracked order ${orderId} references listing ${listingId} with no numeric stock field.`);
+                return { restored: false, reason: "missing_tracked_stock" };
+            }
+            const orderQty = normalizeOrderQtyCF(freshOrder?.quantity ?? afterData.quantity ?? beforeData.quantity);
+            const nextStock = currentStock + orderQty;
+            const listingPatch = {
+                stock: nextStock,
+                status: "active",
+                isSold: false,
+                lastRestoredOrderId: orderId
+            };
+            if (freshListing.activeOrderId === orderId || (currentListingStatus === "sold" && freshListing.activeOrderId)) {
+                listingPatch.activeOrderId = deleteSentinel;
+            }
+            tx.update(listingRef, listingPatch);
+            if (hasFreshOrder) {
+                tx.update(orderRef, { stockRestored: true });
+            }
+            logger.log(`[onOrderUpdated] Safely restored +${orderQty} stock (${currentStock} -> ${nextStock}) on listing ${listingId} for order ${orderId}.`);
+            return { restored: true, reason: "restored_stock", nextStock };
+        }
         if (freshListing.activeOrderId !== orderId) {
             logger.warn(`[onOrderUpdated] Restoration skipped/aborted for listing ${listingId}: ` +
                 `activeOrderId '${freshListing.activeOrderId || ""}' does not match order '${orderId}'.`);
             return { restored: false, reason: "active_order_mismatch" };
         }
-        const currentListingStatus = typeof freshListing.status === "string"
-            ? freshListing.status.trim().toLowerCase()
-            : "";
         if (currentListingStatus === "active") {
             // Already restored atomically by client transaction; safe no-op prevents duplicate writes.
             return { restored: false, reason: "already_active" };
@@ -1623,11 +1823,12 @@ async function processOrderUpdatedRestoration({ orderId, beforeData, afterData, 
 /**
  * Backend Event Trigger: onOrderUpdated
  *
- * Safe Order Cancellation Audit & Transactional Listing Restoration:
+ * Safe Order Cancellation Audit & Transactional Listing/Stock Restoration:
  * - Handles cancellations/refunds from 'pending' or 'booked' state.
- * - Supports physical 'product' orders and unique digital asset 'project' orders.
- * - Requires strict sellerId + activeOrderId provenance match inside Firestore transaction.
- * - NEVER restores a 'sold' digital asset and safely no-ops if client transaction already restored 'active'.
+ * - Supports physical 'product' orders (regardless of shippingDetails) and unique digital asset 'project' orders.
+ * - Tracked-stock physical orders restore `stock += order.quantity` idempotently using `order.stockRestored === true`.
+ * - Untracked/digital asset orders require strict sellerId + activeOrderId provenance match inside Firestore transaction.
+ * - NEVER restores a 'sold' digital asset and safely no-ops if client transaction already restored.
  */
 exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({
     document: "orders/{orderId}",
@@ -1649,6 +1850,62 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({
     }
     catch (error) {
         console.error(`[onOrderUpdated] Error handling cancellation event for order ${event.params?.orderId}:`, error);
+    }
+});
+/**
+ * Helper to delete a subcollection on a deleted Clip document in bounded batches.
+ */
+async function deleteClipSubcollectionBatch(firestore, clipId, subcollectionName, batchSize = 400) {
+    const subRef = firestore.collection("clips").doc(clipId).collection(subcollectionName);
+    let totalDeleted = 0;
+    // Sweep in bounded chunks so large clips with > 400 likes/comments never hit batch limits
+    while (true) {
+        const snap = await subRef.limit(batchSize).get();
+        if (!snap || snap.empty || !Array.isArray(snap.docs) || snap.docs.length === 0) {
+            break;
+        }
+        const batch = firestore.batch();
+        for (const docSnap of snap.docs) {
+            batch.delete(docSnap.ref);
+        }
+        await batch.commit();
+        totalDeleted += snap.docs.length;
+        if (snap.docs.length < batchSize) {
+            break;
+        }
+    }
+    return totalDeleted;
+}
+async function processClipDeletedCleanup(params) {
+    const { clipId, firestore } = params;
+    if (!clipId || typeof clipId !== "string" || !clipId.trim()) {
+        return { likesDeleted: 0, commentsDeleted: 0 };
+    }
+    const likesDeleted = await deleteClipSubcollectionBatch(firestore, clipId, "likes");
+    const commentsDeleted = await deleteClipSubcollectionBatch(firestore, clipId, "comments");
+    return { likesDeleted, commentsDeleted };
+}
+/**
+ * Backend Event Trigger: onClipDeleted
+ *
+ * Cleans up per-user `likes/{userId}` documents (which have `allow list: if false`)
+ * and any overflow `comments/{commentId}` documents when a Clip document is deleted.
+ */
+exports.onClipDeleted = (0, firestore_1.onDocumentDeleted)({
+    document: "clips/{clipId}",
+    database: DATABASE_ID
+}, async (event) => {
+    try {
+        const snap = event.data;
+        const clipId = event.params?.clipId || snap?.id;
+        if (!clipId)
+            return;
+        const firestore = snap?.ref?.firestore || db;
+        const result = await processClipDeletedCleanup({ clipId, firestore });
+        console.log(`[onClipDeleted] Cleaned up clip ${clipId}: ${result.likesDeleted} likes, ${result.commentsDeleted} comments removed.`);
+    }
+    catch (error) {
+        console.error(`[onClipDeleted] Error cleaning up subcollections for clip ${event.params?.clipId}:`, error);
     }
 });
 //# sourceMappingURL=index.js.map
