@@ -199,17 +199,11 @@ export default function CabinetView({ profile, onUpdateProfile }: CabinetViewPro
                      </div>
                   </div>
                </button>
-               <div className="absolute -bottom-2 -right-2 w-8 h-8 bg-proton-accent rounded-xl flex items-center justify-center border-4 border-proton-card shadow-lg text-proton-bg">
-                  <ShieldCheck size={16} />
-               </div>
             </div>
 
             <div className="flex-1 text-center md:text-left min-w-0">
                <div className="flex flex-col md:flex-row md:items-center gap-3">
                   <h2 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tighter uppercase text-proton-text truncate">{profile.name}</h2>
-                  <div className="px-3 py-1 bg-proton-accent/10 border border-proton-accent/20 text-proton-accent text-[10px] font-black rounded-lg uppercase tracking-widest animate-pulse h-fit w-fit mx-auto md:mx-0">
-                     {t.verified}
-                  </div>
                </div>
                <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 text-proton-muted font-bold text-xs sm:text-sm mt-3">
                   <span className="flex items-center gap-2 hover:text-proton-text transition-colors"><Mail size={15} className="text-proton-accent" /> {profile.email}</span>
