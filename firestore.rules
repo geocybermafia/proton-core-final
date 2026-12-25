@@ -92,7 +92,7 @@ service cloud.firestore {
     function isEmptyOrValidPhone(val) {
       return val is string
         && val.size() <= 40
-        && (val == '' || val.matches('^\\+?[0-9(][0-9() -]{5,38}[0-9]$'));
+        && (val == '' || val.matches('^\\+?[0-9(][0-9() \\-]{5,38}[0-9]$'));
     }
 
     function isEmptyOrValidWhatsapp(val) {
@@ -101,7 +101,7 @@ service cloud.firestore {
         && (
           val == ''
           || val.matches('^https?://(wa\\.me|([a-zA-Z0-9\\-]+\\.)?whatsapp\\.com)/[^\\s]+$')
-          || val.matches('^\\+?[0-9(][0-9() -]{5,38}[0-9]$')
+          || val.matches('^\\+?[0-9(][0-9() \\-]{5,38}[0-9]$')
         );
     }
 
