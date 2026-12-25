@@ -136,6 +136,40 @@ async function callServerGemini<T>(action: string, args: any[], signal?: AbortSi
   return response.json();
 }
 
+export function getChatPersonaErrorMessage(
+  error: unknown,
+  appLanguage: 'en' | 'ka' = 'en'
+): string {
+  const isKa = appLanguage === 'ka';
+  const errStr = error instanceof Error ? error.message : String(error ?? '');
+  const lowerErr = errStr.toLowerCase();
+
+  const isAuthError =
+    errStr.includes("401") ||
+    lowerErr.includes("unauthorized") ||
+    lowerErr.includes("authentication required");
+  if (isAuthError) {
+    return isKa
+      ? "AI ფუნქციების გამოსაყენებლად გთხოვთ გაიაროთ ავტორიზაცია."
+      : "Please sign in to your PROTON account to use AI features.";
+  }
+
+  const isRateLimit =
+    errStr.includes("429") ||
+    errStr.includes("RESOURCE_EXHAUSTED") ||
+    lowerErr.includes("quota") ||
+    lowerErr.includes("limit");
+  if (isRateLimit) {
+    return isKa
+      ? "დღიური AI მოთხოვნების ლიმიტი ამოიწურა. შეგიძლიათ Settings-იდან ჩართოთ ოფლაინ რეჟიმი ან ცოტა ხანში სცადოთ თავიდან."
+      : "Daily AI request limit reached. You can turn on Offline Mode in Settings or try again shortly.";
+  }
+
+  return isKa
+    ? "AI დროებით მიუწვდომელია. გთხოვთ, ცოტა ხანში სცადოთ თავიდან."
+    : "AI is temporarily unavailable. Please try again shortly.";
+}
+
 export async function chatWithPersona(
   persona: Persona, 
   message: string, 
@@ -149,10 +183,27 @@ export async function chatWithPersona(
   signal?: AbortSignal
 ): Promise<{ text: string, metadata: GeminiMetadata }> {
   try {
-    const res = await callServerGemini<{ text: string, metadata: GeminiMetadata }>('chatWithPersona', [
+    const res = await callServerGemini<{
+      text: string;
+      metadata: GeminiMetadata;
+      error?: boolean;
+      errorCode?: string;
+    }>('chatWithPersona', [
       persona, message, history, model, includeMaps, includeSearch, temperature, globalInstruction, appLanguage
     ], signal);
-    return res;
+    if (res?.error) {
+      if (res.errorCode === 'gemini/rate-limit') {
+        throw new Error(`429 ResourceExhausted: ${res.text || 'Rate limit reached.'}`);
+      }
+      if (res.errorCode === 'gemini/service-unavailable') {
+        throw new Error(`503 ServiceUnavailable: ${res.text || 'AI service is unavailable.'}`);
+      }
+      throw new Error(`502 BadGateway: ${res.text || 'AI request failed.'}`);
+    }
+    if (!res || typeof res.text !== 'string' || !res.text.trim()) {
+      throw new Error("502 BadGateway: AI returned an empty response.");
+    }
+    return { text: res.text, metadata: res.metadata };
   } catch (error: any) {
     if (error?.name === 'AbortError' || error?.message?.includes('aborted')) {
       console.log("chatWithPersona request aborted");
@@ -162,33 +213,7 @@ export async function chatWithPersona(
       };
     }
     console.error("Gemini API Client Proxy Error:", error);
-    const isKa = appLanguage === 'ka';
-    const errStr = error?.message || String(error);
-    const isAuthError = errStr.includes("401") || errStr.toLowerCase().includes("unauthorized") || errStr.toLowerCase().includes("authentication required");
-    if (isAuthError) {
-      return {
-        text: isKa
-          ? "AI ფუნქციების გამოსაყენებლად გთხოვთ გაიაროთ ავტორიზაცია."
-          : "Please sign in to your PROTON account to use AI features.",
-        metadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0, latency: 0 }
-      };
-    }
-    const isRateLimit = errStr.includes("429") || errStr.includes("RESOURCE_EXHAUSTED") || errStr.toLowerCase().includes("quota") || errStr.toLowerCase().includes("limit");
-    
-    if (isRateLimit) {
-      return {
-        text: isKa
-          ? "დღიური AI მოთხოვნების ლიმიტი ამოიწურა. შეგიძლიათ Settings-იდან ჩართოთ ოფლაინ რეჟიმი ან ცოტა ხანში სცადოთ თავიდან."
-          : "Daily AI request limit reached. You can turn on Offline Mode in Settings or try again shortly.",
-        metadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0, latency: 0 }
-      };
-    }
-    return {
-      text: isKa 
-        ? "AI დროებით მიუწვდომელია. გთხოვთ, ცოტა ხანში სცადოთ თავიდან."
-        : "AI is temporarily unavailable. Please try again shortly.",
-      metadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0, latency: 0 }
-    };
+    throw error instanceof Error ? error : new Error(String(error ?? "AI request failed."));
   }
 }
 

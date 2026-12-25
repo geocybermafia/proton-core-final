@@ -16,10 +16,11 @@ import {
   Bookmark,
   Store,
   ShoppingBag,
-  ExternalLink
+  ExternalLink,
+  AlertCircle
 } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { chatWithPersona } from '../lib/gemini';
+import { chatWithPersona, getChatPersonaErrorMessage } from '../lib/gemini';
 import { Persona } from '../types';
 import { useToast } from './Toast';
 import { useSeller } from '../contexts/SellerContext';
@@ -399,6 +400,7 @@ export const CopywritingView: React.FC<{
   const [tone, setTone] = useState('creative');
   const [targetLang, setTargetLang] = useState('both');
   const [loading, setLoading] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
   const [exportingDraft, setExportingDraft] = useState(false);
   const [lastCreatedListingId, setLastCreatedListingId] = useState<string | null>(null);
@@ -481,6 +483,7 @@ export const CopywritingView: React.FC<{
     const permitted = await checkAndIncrementAiQuota();
     if (!permitted) return;
 
+    setGenerationError(null);
     setLoading(true);
     try {
       const languageGuidance =
@@ -545,11 +548,20 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
         language
       );
 
+      if (!aiResponse || typeof aiResponse.text !== 'string' || !aiResponse.text.trim()) {
+        throw new Error('502 BadGateway: AI returned an empty copywriting response.');
+      }
+
       const parsedCopy = parseAdCopyResponse(aiResponse.text, brandName.trim(), isKa);
       const finalHook = parsedCopy.hook;
       const finalBody = parsedCopy.body;
       const finalCta = parsedCopy.cta;
 
+      if (!finalBody.trim() && !finalHook.trim()) {
+        throw new Error('502 BadGateway: AI returned an empty copywriting response.');
+      }
+
+      setGenerationError(null);
       setResult({
         hook: finalHook,
         body: finalBody,
@@ -575,7 +587,25 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
 
     } catch (err) {
       console.error(err);
-      showToast(isKa ? 'კოპირაიტინგის გენერაცია ვერ მოხერხდა. გთხოვთ სცადოთ მოგვიანებით.' : 'Ad generation node failure. Please try again later.', 'error');
+      const errStr = err instanceof Error ? err.message : String(err ?? '');
+      const lowerErr = errStr.toLowerCase();
+      const isSpecificClientError =
+        errStr.includes('401') ||
+        lowerErr.includes('unauthorized') ||
+        lowerErr.includes('authentication required') ||
+        errStr.includes('429') ||
+        errStr.includes('RESOURCE_EXHAUSTED') ||
+        lowerErr.includes('quota') ||
+        lowerErr.includes('limit');
+
+      const errorMessage = isSpecificClientError
+        ? getChatPersonaErrorMessage(err, language)
+        : (isKa
+          ? 'სარეკლამო ტექსტის გენერაცია ვერ შესრულდა. გთხოვთ, სცადოთ მოგვიანებით.'
+          : 'Ad copy generation failed. Please try again later.');
+
+      setGenerationError(errorMessage);
+      showToast(errorMessage, 'error');
     } finally {
       setLoading(false);
     }
@@ -737,6 +767,28 @@ Return strictly valid JSON matching { "hook": "...", "body": "...", "cta": "..."
 
         {/* Output Mockup Column (7 cols) */}
         <div className="lg:col-span-7 space-y-6">
+          {generationError && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 flex items-start gap-3 text-red-200 animate-in fade-in duration-200"
+            >
+              <AlertCircle size={18} className="text-red-400 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs leading-relaxed">
+                <p className="font-bold text-red-300">
+                  {isKa ? 'გენერაცია ვერ შესრულდა' : 'Generation Failed'}
+                </p>
+                <p>{generationError}</p>
+                {result && (
+                  <p className="text-red-200/80">
+                    {isKa
+                      ? 'წინა წარმატებით გენერირებული სარეკლამო ტექსტი შენარჩუნებულია.'
+                      : 'Your previous successful ad copy has been preserved below.'}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
           {result ? (
             <div className="space-y-6">
               {/* Tool Output Container */}

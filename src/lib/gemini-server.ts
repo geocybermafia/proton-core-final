@@ -227,8 +227,20 @@ ${globalInstruction ? `\n\n${globalInstruction}` : ''}`.trim();
       latency: Math.round(endTime - startTime)
     };
 
+    const responseText = typeof response.text === "string" ? response.text.trim() : "";
+    if (!responseText) {
+      return {
+        text: appLanguage === 'ka'
+          ? "AI დროებით მიუწვდომელია. გთხოვთ, ცოტა ხანში სცადოთ თავიდან."
+          : "AI is temporarily unavailable. Please try again shortly.",
+        metadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0, latency: Math.round(endTime - startTime) },
+        error: true,
+        errorCode: "gemini/empty-response"
+      } as { text: string; metadata: GeminiMetadata; error: true; errorCode: string };
+    }
+
     return { 
-      text: response.text || "I'm sorry, I couldn't process that request.", 
+      text: responseText, 
       metadata 
     };
   } catch (error: any) {
@@ -243,9 +255,13 @@ ${globalInstruction ? `\n\n${globalInstruction}` : ''}`.trim();
           { role: 'user', content: message }
         ];
         const cfResult = await callCloudflareWorkersAI(cfMessages, { temperature });
+        const cfText = typeof cfResult?.text === "string" ? cfResult.text.trim() : "";
+        if (!cfText) {
+          throw new Error("Cloudflare Workers AI returned an empty response.");
+        }
         const endTime = performance.now();
         return {
-          text: cfResult.text,
+          text: cfText,
           metadata: {
             promptTokenCount: cfResult.usage?.prompt_tokens || 0,
             candidatesTokenCount: cfResult.usage?.completion_tokens || 0,
@@ -260,21 +276,37 @@ ${globalInstruction ? `\n\n${globalInstruction}` : ''}`.trim();
     }
 
     const endTime = performance.now();
-    let text = "";
-    if (errStr.includes("429") || errStr.toLowerCase().includes("quota") || errStr.toLowerCase().includes("limit") || errStr.toLowerCase().includes("resource_exhausted")) {
-      text = appLanguage === 'ka'
-        ? "დღიური AI მოთხოვნების ლიმიტი ამოიწურა. შეგიძლიათ Settings-იდან ჩართოთ ოფლაინ რეჟიმი ან ცოტა ხანში სცადოთ თავიდან."
-        : "Daily AI request limit reached. You can turn on Offline Mode in Settings or try again shortly.";
-    } else {
-      text = appLanguage === 'ka'
-        ? "AI დროებით მიუწვდომელია. გთხოვთ, ცოტა ხანში სცადოთ თავიდან."
-        : "AI is temporarily unavailable. Please try again shortly.";
-    }
+    const lowerErr = errStr.toLowerCase();
+    const isRateLimit =
+      errStr.includes("429") ||
+      lowerErr.includes("quota") ||
+      lowerErr.includes("limit") ||
+      errStr.includes("RESOURCE_EXHAUSTED");
+    const isMissingConfig =
+      errStr.includes("GEMINI_API_KEY") ||
+      lowerErr.includes("not initialized") ||
+      lowerErr.includes("api key not found");
 
-    return { 
-      text, 
-      metadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0, latency: Math.round(endTime - startTime) } 
-    };
+    const text = isRateLimit
+      ? (appLanguage === 'ka'
+          ? "დღიური AI მოთხოვნების ლიმიტი ამოიწურა. შეგიძლიათ Settings-იდან ჩართოთ ოფლაინ რეჟიმი ან ცოტა ხანში სცადოთ თავიდან."
+          : "Daily AI request limit reached. You can turn on Offline Mode in Settings or try again shortly.")
+      : (appLanguage === 'ka'
+          ? "AI დროებით მიუწვდომელია. გთხოვთ, ცოტა ხანში სცადოთ თავიდან."
+          : "AI is temporarily unavailable. Please try again shortly.");
+
+    const errorCode = isRateLimit
+      ? "gemini/rate-limit"
+      : isMissingConfig
+        ? "gemini/service-unavailable"
+        : "gemini/upstream-error";
+
+    return {
+      text,
+      metadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0, latency: Math.round(endTime - startTime) },
+      error: true,
+      errorCode
+    } as { text: string; metadata: GeminiMetadata; error: true; errorCode: string };
   }
 }
 

@@ -12,7 +12,7 @@ import { translations } from '../translations';
 import { motion, AnimatePresence } from 'framer-motion';
 import Markdown from 'react-markdown';
 import { createPortal } from 'react-dom';
-import { chatWithPersona, generateOrEditImage } from '../lib/gemini';
+import { chatWithPersona, generateOrEditImage, getChatPersonaErrorMessage } from '../lib/gemini';
 import { useSellerStats } from '../contexts/SellerContext';
 import { formatOrderAmountWithCurrency } from '../lib/sellerStats';
 import { buildPersonaGlobalInstruction } from '../lib/personaContext';
@@ -657,16 +657,7 @@ export default function PersonasView({
       console.warn("Failed to send message or process via Gemini:", error);
       setIsSending(false);
       
-      const errorMsg = error?.message || String(error);
-      let friendlyError = language === 'ka' 
-        ? "AI დროებით მიუწვდომელია. გთხოვთ, ცოტა ხანში სცადოთ თავიდან."
-        : "AI is temporarily unavailable. Please try again shortly.";
-      
-      if (errorMsg.includes("429") || errorMsg.includes("RESOURCE_EXHAUSTED") || errorMsg.toLowerCase().includes("quota") || errorMsg.toLowerCase().includes("limit")) {
-        friendlyError = language === 'ka'
-          ? "დღიური AI მოთხოვნების ლიმიტი ამოიწურა. შეგიძლიათ Settings-იდან ჩართოთ ოფლაინ რეჟიმი ან ცოტა ხანში სცადოთ თავიდან."
-          : "Daily AI request limit reached. You can turn on Offline Mode in Settings or try again shortly.";
-      }
+      const friendlyError = getChatPersonaErrorMessage(error, language);
 
       const systemErrorMessage: ChatMessage = {
         id: (Date.now() + 2).toString(),

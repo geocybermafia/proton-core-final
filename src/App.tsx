@@ -720,6 +720,12 @@ Return ONLY the enhanced prompt string. Do NOT include markdown blocks, quotes, 
       }
     } catch (err) {
       console.error("Failed to enhance prompt:", err);
+      showToast(
+        isKa
+          ? 'პრომპტის გაუმჯობესება ვერ შესრულდა. გთხოვთ სცადოთ მოგვიანებით.'
+          : 'Failed to enhance prompt. Please try again later.',
+        'error'
+      );
     } finally {
       setEnhancing(false);
     }
