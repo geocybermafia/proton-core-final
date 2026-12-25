@@ -226,7 +226,7 @@ export interface ClipsViewProps {
   language: 'en' | 'ka';
   listings?: MarketplaceItem[];
   onOpenAuthModal?: () => void;
-  onOpenCreatorProfile?: (creatorId: string, creatorName: string, creatorAvatar?: string) => void;
+  onOpenCreatorProfile?: (creatorId: string, creatorName: string, creatorAvatar?: string) => boolean | void | Promise<boolean | void>;
   setActiveView?: (view: any) => void;
   user?: any;
   userProfile?: any;
@@ -250,6 +250,8 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
   const [likedClipIds, setLikedClipIds] = useState<{ [clipId: string]: boolean }>({});
   const likingInFlightRef = useRef<Set<string>>(new Set());
   const pendingActionInFlightRef = useRef<boolean>(false);
+  const creatorProfileReqIdRef = useRef<number>(0);
+  const isClipsMountedRef = useRef<boolean>(true);
 
   // Comment Drawer State
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
@@ -306,7 +308,10 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
 
   // Revoke on component unmount
   useEffect(() => {
+    isClipsMountedRef.current = true;
     return () => {
+      isClipsMountedRef.current = false;
+      creatorProfileReqIdRef.current += 1;
       revokeActiveObjectUrl();
     };
   }, []);
@@ -1680,10 +1685,36 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
                 }}
                 onDeleteClip={(c) => handleDeleteClip(c)}
                 onOpenCreatorProfile={(id, name, avatar) => {
-                  if (onOpenCreatorProfileProp) onOpenCreatorProfileProp(id, name, avatar);
-                  setSelectedTag(null);
-                  setSearchQuery(`@${name}`);
-                  resetPlayback();
+                  const applyFallbackFilter = () => {
+                    setSelectedTag(null);
+                    setSearchQuery(`@${name}`);
+                    resetPlayback();
+                  };
+
+                  const requestId = ++creatorProfileReqIdRef.current;
+                  const cleanId = typeof id === 'string' ? id.trim() : '';
+
+                  if (!onOpenCreatorProfileProp || !cleanId || cleanId.startsWith('proton-system')) {
+                    applyFallbackFilter();
+                    return;
+                  }
+
+                  void (async () => {
+                    try {
+                      const opened = await onOpenCreatorProfileProp(cleanId, name, avatar);
+                      if (!isClipsMountedRef.current || requestId !== creatorProfileReqIdRef.current) {
+                        return;
+                      }
+                      if (opened !== true) {
+                        applyFallbackFilter();
+                      }
+                    } catch {
+                      if (!isClipsMountedRef.current || requestId !== creatorProfileReqIdRef.current) {
+                        return;
+                      }
+                      applyFallbackFilter();
+                    }
+                  })();
                 }}
                 onHashtagClick={(tag) => {
                   setSelectedTag(tag);

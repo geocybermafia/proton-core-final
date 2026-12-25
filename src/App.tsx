@@ -51,6 +51,7 @@ const BusinessHubView = lazyWithRetry(() => import('./components/BusinessHubView
 const WorkflowsView = lazyWithRetry(() => import('./components/WorkflowsView').then(module => ({ default: module.default })), 'WorkflowsView');
 const PersonasView = lazyWithRetry(() => import('./components/PersonasView').then(module => ({ default: module.default })), 'PersonasView');
 const SmartMagnifierView = lazyWithRetry(() => import('./components/SmartMagnifierView').then(module => ({ default: module.SmartMagnifierView || module.default })), 'SmartMagnifierView');
+import { ConsciousnessNetworkIcon } from './components/icons/ConsciousnessNetworkIcon';
 import { 
   handleFirestoreError, 
   OperationType 
@@ -148,6 +149,7 @@ import {
 import { flushPendingMutationsBeforeLogout } from './lib/logoutSyncFlush';
 import { translations } from './translations';
 import { PERSONAS, chatWithPersona, generateOrEditImage } from './lib/gemini';
+import { getPublicProfileSummaryByUid } from './services/publicProfileService';
 
 // --- Types ---
 
@@ -1949,6 +1951,46 @@ export default function App() {
     }
   }, [sidebarDisplayMode, viewportWidth]);
 
+  const clipCreatorProfileReqRef = useRef(0);
+
+  useEffect(() => {
+    if (activeView !== 'clips') {
+      clipCreatorProfileReqRef.current += 1;
+    }
+  }, [activeView]);
+
+  const handleOpenClipCreatorProfile = useCallback(
+    async (creatorId: string): Promise<boolean> => {
+      const cleanId = typeof creatorId === 'string' ? creatorId.trim() : '';
+      if (!cleanId || cleanId.startsWith('proton-system')) {
+        return false;
+      }
+
+      const requestId = ++clipCreatorProfileReqRef.current;
+      try {
+        const summary = await getPublicProfileSummaryByUid(cleanId);
+        if (requestId !== clipCreatorProfileReqRef.current) {
+          return true; // Superseded by a newer click or view change; never navigate stale
+        }
+        const cleanHandle =
+          summary && typeof summary.handle === 'string'
+            ? summary.handle.trim().toLowerCase()
+            : '';
+        if (!cleanHandle) {
+          return false;
+        }
+        navigate(`/u/${encodeURIComponent(cleanHandle)}`);
+        return true;
+      } catch {
+        if (requestId !== clipCreatorProfileReqRef.current) {
+          return true;
+        }
+        return false;
+      }
+    },
+    [navigate]
+  );
+
   const handleViewChange = React.useCallback((view: View, personaId?: string) => {
     if (view === 'finance') {
       if (!user) {
@@ -3474,6 +3516,14 @@ export default function App() {
                       expanded={isSidebarExpanded}
                       uiMode={uiMode}
                     />
+                    <SidebarItem 
+                      icon={ConsciousnessNetworkIcon} 
+                      label={t.sidebar.personas} 
+                      active={activeView === 'personas'} 
+                      onClick={() => handleViewChange('personas')} 
+                      expanded={isSidebarExpanded}
+                      uiMode={uiMode}
+                    />
                   </div>
 
                   {/* GROUP 3: MANAGEMENT & FINANCE */}
@@ -4133,6 +4183,7 @@ export default function App() {
                   <div className="space-y-1">
                     {[
                       { id: 'clips', label: language === 'ka' ? 'PROTON კლიპები' : 'PROTON Clips', icon: Video, badge: language === 'ka' ? 'პირდაპირი' : 'LIVE' },
+                      { id: 'personas', label: t.sidebar.personas, icon: ConsciousnessNetworkIcon },
                       { id: 'blueprints', label: t.sidebar.blueprints, icon: WorkflowIcon },
                       { id: 'image', label: t.sidebar.image, icon: ImageIcon },
                       { id: 'translator', label: t.sidebar.translator, icon: Languages },
@@ -4881,6 +4932,7 @@ export default function App() {
                         user={user} 
                         userProfile={userProfile}
                         onOpenAuthModal={() => openAuthModal('login')}
+                        onOpenCreatorProfile={handleOpenClipCreatorProfile}
                       />
                     </Suspense>
                   )}
