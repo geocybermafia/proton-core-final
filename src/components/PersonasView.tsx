@@ -14,7 +14,8 @@ import Markdown from 'react-markdown';
 import { createPortal } from 'react-dom';
 import { chatWithPersona, generateOrEditImage } from '../lib/gemini';
 import { useSellerStats } from '../contexts/SellerContext';
-import { formatCurrencyBreakdown, formatOrderAmountWithCurrency } from '../lib/sellerStats';
+import { formatOrderAmountWithCurrency } from '../lib/sellerStats';
+import { buildPersonaGlobalInstruction } from '../lib/personaContext';
 import {
   ProtonCard,
   ProtonButton,
@@ -401,7 +402,7 @@ export default function PersonasView({
 
     const personasRef = collection(db, 'users', auth.currentUser.uid, 'personas');
     const unsubscribe = onSnapshot(personasRef, (snapshot) => {
-      const loadedPersonas = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Persona));
+      const loadedPersonas = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Persona));
       setPersonas(loadedPersonas);
       if (loadedPersonas.length > 0 && !selectedPersona) {
         setSelectedPersona(loadedPersonas[0]);
@@ -604,31 +605,12 @@ export default function PersonasView({
           : `Here is your generated visual:\n\n![Generated Visual](${imageUrl})`;
         metadata = { promptTokenCount: 150, candidatesTokenCount: 500, totalTokenCount: 650, latency: 1200 };
       } else {
-        const storeContextString = `
-[REAL-TIME MERCHANT STORE TELEMETRY & CONTEXT]
-• Completed Sales Revenue: ${formatCurrencyBreakdown(sellerStats.revenueByCurrency, 'salesRevenue')}
-• Today's Sales Revenue: ${formatCurrencyBreakdown(sellerStats.revenueByCurrency, 'todaySalesRevenue')}
-• Active Listings Count: ${sellerStats.activeListingCount}
-• Low Stock Inventory Items (${sellerStats.lowStockItems.length}): ${
-  sellerStats.lowStockItems.length > 0
-    ? sellerStats.lowStockItems.map(i => `${i.title} (Qty: ${i.quantity})`).join(', ')
-    : 'All listings sufficiently stocked'
-}
-• Order Pipeline Status: ${sellerStats.pendingOrderCount} Pending Fulfillment, ${sellerStats.completedOrderCount} Completed Orders
-• Shoppable Video Clips Sales: ${sellerStats.clipOrdersCount} completed orders (${formatCurrencyBreakdown(sellerStats.clipRevenueByCurrency)})
-${
-  sellerStats.pendingOrders.length > 0
-    ? `• Pending Orders Details:\n${sellerStats.pendingOrders
-        .map(
-          o =>
-            `  - Order #${o.id} | Item: "${o.itemTitle || 'Market Listing'}" | Amount: ${formatOrderAmountWithCurrency(o)} | Buyer: ${o.buyerId}${o.buyerInstructions ? ` | Instructions: "${o.buyerInstructions}"` : ''}`
-        )
-        .join('\n')}`
-    : '• Pending Orders Details: None'
-}
-`;
-
-        const dynamicGlobalInstruction = `${selectedPersona.systemInstruction || ''}\n\n${storeContextString}\n\n${aiSettings?.systemInstruction || ''}`.trim();
+        const dynamicGlobalInstruction = buildPersonaGlobalInstruction({
+          persona: selectedPersona,
+          sellerStats,
+          customGlobalInstruction: aiSettings?.systemInstruction,
+          formatOrderAmount: (o) => formatOrderAmountWithCurrency(o),
+        });
 
         const result = await chatWithPersona(
           selectedPersona,

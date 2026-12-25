@@ -2479,7 +2479,9 @@ export default function App() {
         // Fetch Personas
         const personasRef = collection(db, 'users', user.uid, 'personas');
         const pSnapshot = await getDocs(personasRef).catch(() => null);
-        let loadedPersonas = pSnapshot ? pSnapshot.docs.map((doc: any) => doc.data() as Persona) : [];
+        let loadedPersonas = pSnapshot
+          ? pSnapshot.docs.map((d: any) => ({ ...d.data(), id: d.id } as Persona))
+          : [];
         
         if (loadedPersonas.length === 0) {
           loadedPersonas = PERSONAS;
