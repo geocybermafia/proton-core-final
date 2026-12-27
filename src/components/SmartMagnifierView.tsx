@@ -652,7 +652,13 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
       previewCtx.clearRect(0, 0, targetW, targetH);
       previewCtx.imageSmoothingEnabled = true;
-      previewCtx.drawImage(sourceCanvas, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, targetW, targetH);
+
+      const fitScale = Math.min(targetW / rect.sw, targetH / rect.sh);
+      const drawW = rect.sw * fitScale;
+      const drawH = rect.sh * fitScale;
+      const drawX = (targetW - drawW) / 2;
+      const drawY = (targetH - drawH) / 2;
+      previewCtx.drawImage(sourceCanvas, rect.sx, rect.sy, rect.sw, rect.sh, drawX, drawY, drawW, drawH);
     },
     [readingAreaActive]
   );
@@ -713,6 +719,20 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       }
     };
   }, [applyFrozenFrameProcessing, isFrozen, panOffset]);
+
+  // Keep Reading Area preview aligned when the stage resizes (e.g. window resize or desktop drawer toggle)
+  useEffect(() => {
+    if (!isFrozen || !readingAreaActive) return;
+    const stage = stageRef.current;
+    const canvas = frozenCanvasRef.current;
+    if (!stage || !canvas || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => {
+      renderReadingAreaCrop(canvas, effectiveFrozenScale, panOffsetRef.current);
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [effectiveFrozenScale, isFrozen, readingAreaActive, renderReadingAreaCrop]);
 
   // Keep pan offset within bounds whenever zoom or mode changes
   useEffect(() => {
@@ -1085,7 +1105,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
             >
-              <div className="w-[76%] max-w-[320px] h-[92px] sm:h-[112px] relative rounded-xl border-2 border-proton-accent shadow-[0_0_0_9999px_rgba(0,0,0,0.58)]">
+              <div className="w-[76%] max-w-[300px] h-[22%] min-h-[56px] max-h-[120px] shrink-0 relative rounded-xl border-2 border-proton-accent shadow-[0_0_0_9999px_rgba(0,0,0,0.58)]">
                 <span className="absolute -top-0.5 -left-0.5 w-4 h-4 border-t-2 border-l-2 border-white rounded-tl-md" />
                 <span className="absolute -top-0.5 -right-0.5 w-4 h-4 border-t-2 border-r-2 border-white rounded-tr-md" />
                 <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 border-b-2 border-l-2 border-white rounded-bl-md" />
