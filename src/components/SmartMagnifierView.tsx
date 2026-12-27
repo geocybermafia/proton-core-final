@@ -188,6 +188,17 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     return () => unsubscribe();
   }, []);
 
+  useEffect(() => {
+    if (!showExpiryModal || !aiExpiryResult) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowExpiryModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showExpiryModal, aiExpiryResult]);
+
   const formatExpiryHttpError = useCallback(
     (status: number, serverBodyText: string): string => {
       const isKa = languageRef.current === 'ka';
@@ -1630,8 +1641,12 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       {/* AI Expiry Confirmation Modal */}
       {showExpiryModal && aiExpiryResult && (
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-proton-card border border-proton-border rounded-2xl max-w-md w-full p-6 shadow-2xl text-proton-text flex flex-col gap-4">
-            <div className="flex items-center justify-between">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-proton-card border border-proton-border rounded-2xl max-w-md w-full p-6 shadow-2xl text-proton-text flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="text-proton-accent" size={22} />
                 <h3 className="text-lg font-bold">
@@ -1639,8 +1654,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setShowExpiryModal(false)}
-                className="p-1.5 rounded-lg bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-text hover:border-proton-accent/50 cursor-pointer"
+                aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 p-1.5 rounded-lg bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-text hover:border-proton-accent/50 cursor-pointer"
               >
                 <X size={18} />
               </button>
