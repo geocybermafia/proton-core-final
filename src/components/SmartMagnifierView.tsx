@@ -1605,12 +1605,12 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
       {/* AI Expiry Recognition Button when Frozen */}
       {isFrozen && (
-        <div className="shrink-0 bg-slate-950/90 border-t border-proton-border px-2.5 py-1.5 flex items-center justify-center">
+        <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-1.5 flex items-center justify-center">
           <button
             type="button"
             onClick={handleRecognizeExpiry}
             disabled={isAnalyzingExpiry || controlsDisabled}
-            className="w-full max-w-md h-11 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+            className="w-full max-w-md h-11 min-h-[44px] px-4 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer disabled:opacity-50"
           >
             {isAnalyzingExpiry ? (
               <>
@@ -1619,7 +1619,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               </>
             ) : (
               <>
-                <Sparkles size={18} className="shrink-0 text-cyan-300" />
+                <Sparkles size={18} className="shrink-0" />
                 <span>{language === 'ka' ? 'ამოიცანი ვადა (AI)' : 'Recognize Expiry (AI)'}</span>
               </>
             )}
@@ -1629,35 +1629,35 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
       {/* AI Expiry Confirmation Modal */}
       {showExpiryModal && aiExpiryResult && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-100 flex flex-col gap-4">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-proton-card border border-proton-border rounded-2xl max-w-md w-full p-6 shadow-2xl text-proton-text flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="text-purple-400" size={22} />
+                <Sparkles className="text-proton-accent" size={22} />
                 <h3 className="text-lg font-bold">
                   {language === 'ka' ? 'ვადის AI ამოცნობის შედეგი' : 'AI Expiry Analysis Result'}
                 </h3>
               </div>
               <button
                 onClick={() => setShowExpiryModal(false)}
-                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-text hover:border-proton-accent/50 cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
             <div className="flex flex-col gap-3 text-sm">
-              <div className="flex items-center justify-between bg-slate-800/80 p-3 rounded-xl border border-slate-700/60">
-                <span className="text-slate-400 text-xs font-medium">
+              <div className="flex items-center justify-between bg-proton-bg p-3 rounded-xl border border-proton-border">
+                <span className="text-proton-muted text-xs font-medium">
                   {language === 'ka' ? 'თარიღის ტიპი' : 'Date Type'}
                 </span>
-                <span className="px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 font-mono text-xs font-bold">
+                <span className="px-2.5 py-1 rounded-lg bg-proton-accent/15 border border-proton-accent/40 text-proton-text font-mono text-xs font-bold">
                   {aiExpiryResult.dateType}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between bg-slate-800/80 p-3 rounded-xl border border-slate-700/60">
-                <span className="text-slate-400 text-xs font-medium">
+              <div className="flex items-center justify-between bg-proton-bg p-3 rounded-xl border border-proton-border">
+                <span className="text-proton-muted text-xs font-medium">
                   {language === 'ka' ? 'სანდოობის ინდექსი' : 'Confidence'}
                 </span>
                 <span className="font-mono text-xs font-bold text-emerald-400">
@@ -1666,7 +1666,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-slate-300">
+                <label className="text-xs font-medium text-proton-text">
                   {language === 'ka' ? 'ამოცნობილი / შესწორებადი თარიღი' : 'Detected / Editable Date'}
                 </label>
                 <input
@@ -1677,19 +1677,19 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                     if (expiryError) setExpiryError(null);
                   }}
                   placeholder="DD.MM.YYYY, YYYY-MM-DD, MM/YYYY"
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-sm focus:outline-none focus:border-purple-500"
+                  className="w-full px-3.5 py-2.5 bg-proton-bg border border-proton-border rounded-xl text-proton-text placeholder:text-proton-muted font-mono text-sm focus:outline-none focus:border-proton-accent"
                 />
               </div>
 
               {aiExpiryResult.originalText && (
-                <div className="flex flex-col gap-1 bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs font-mono">
-                  <span className="text-slate-500">{language === 'ka' ? 'ორიგინალი ტექსტი:' : 'Original Text:'}</span>
-                  <span className="text-slate-300">{aiExpiryResult.originalText}</span>
+                <div className="flex flex-col gap-1 bg-proton-bg p-3 rounded-xl border border-proton-border text-xs font-mono">
+                  <span className="text-proton-muted">{language === 'ka' ? 'ორიგინალი ტექსტი:' : 'Original Text:'}</span>
+                  <span className="text-proton-text">{aiExpiryResult.originalText}</span>
                 </div>
               )}
 
-              <div className="text-xs text-slate-300 bg-slate-800/50 p-3 rounded-xl border border-slate-700/40">
-                <span className="font-semibold text-purple-300 block mb-1">
+              <div className="text-xs text-proton-text bg-proton-bg p-3 rounded-xl border border-proton-border">
+                <span className="font-semibold text-proton-accent block mb-1">
                   {language === 'ka' ? 'AI ანალიზი:' : 'AI Explanation:'}
                 </span>
                 {aiExpiryResult.explanation}
@@ -1697,7 +1697,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               {expiryError && (
                 <div
                   role="alert"
-                  className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2 flex items-center gap-2"
+                  className="text-xs text-rose-500 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2 flex items-center gap-2"
                 >
                   <AlertCircle size={15} className="shrink-0" />
                   <span>{expiryError}</span>
@@ -1711,7 +1711,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 onClick={() => {
                   handleRecognizeExpiry();
                 }}
-                className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-proton-bg hover:border-proton-accent/50 border border-proton-border text-proton-text font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RefreshCw size={15} />
                 <span>{language === 'ka' ? 'თავიდან სინჯე' : 'Retry'}</span>
@@ -1720,7 +1720,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               <button
                 type="button"
                 onClick={handleConfirmExpiry}
-                className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-lg"
+                className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-lg"
               >
                 <CheckCircle2 size={16} />
                 <span>{language === 'ka' ? 'დადასტურება' : 'Confirm'}</span>
