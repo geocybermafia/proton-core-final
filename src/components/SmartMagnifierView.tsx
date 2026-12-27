@@ -1677,9 +1677,30 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 <span className="text-proton-muted text-xs font-medium">
                   {language === 'ka' ? 'სანდოობის ინდექსი' : 'Confidence'}
                 </span>
-                <span className="font-mono text-xs font-bold text-emerald-400">
-                  {Math.round(aiExpiryResult.confidence * 100)}%
-                </span>
+                {(() => {
+                  const rawConfidence = aiExpiryResult.confidence;
+                  const isValidConfidence =
+                    typeof rawConfidence === 'number' &&
+                    Number.isFinite(rawConfidence) &&
+                    rawConfidence >= 0 &&
+                    rawConfidence <= 1;
+                  const confidencePercent = isValidConfidence
+                    ? Math.round(rawConfidence * 100)
+                    : null;
+                  const confidenceColorClass =
+                    confidencePercent === null
+                      ? 'text-rose-500'
+                      : confidencePercent >= 80
+                        ? 'text-emerald-400'
+                        : confidencePercent >= 50
+                          ? 'text-amber-400'
+                          : 'text-rose-500';
+                  return (
+                    <span className={`font-mono text-xs font-bold ${confidenceColorClass}`}>
+                      {confidencePercent !== null ? `${confidencePercent}%` : '—'}
+                    </span>
+                  );
+                })()}
               </div>
 
               <div className="flex flex-col gap-1.5">
