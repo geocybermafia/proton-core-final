@@ -40,6 +40,8 @@ import {
   getTorchCapability,
   setTorchEnabled,
   applyTapToFocus,
+  validateExpiryDateInput,
+  isDuplicateExpiryCheck,
   type CameraErrorInfo,
   type HardwareZoomRange,
   type Point2D,
@@ -319,25 +321,41 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   };
 
   const handleConfirmExpiry = () => {
-    const trimmedDate = editableDate.trim();
-    if (!trimmedDate) {
+    const validation = validateExpiryDateInput(editableDate);
+    if (!validation.valid) {
       setExpiryError(
-        language === 'ka'
-          ? 'გთხოვთ შეიყვანოთ თარიღი დადასტურებამდე.'
-          : 'Please enter a date before confirming.'
+        validation.reason === 'empty'
+          ? language === 'ka'
+            ? 'გთხოვთ შეიყვანოთ თარიღი დადასტურებამდე.'
+            : 'Please enter a date before confirming.'
+          : language === 'ka'
+            ? 'არასწორი თარიღი. გამოიყენეთ რეალური თარიღი ფორმატით: DD.MM.YYYY, YYYY-MM-DD ან MM/YYYY.'
+            : 'Invalid date. Please enter a valid calendar date in DD.MM.YYYY, YYYY-MM-DD, or MM/YYYY format.'
       );
       return;
     }
 
     const uid = auth.currentUser?.uid || currentUid || 'guest';
+    const existingChecks = loadSavedExpiryChecks(uid);
+    const rawText = aiExpiryResult?.originalText || '';
+
+    if (isDuplicateExpiryCheck(existingChecks, { expDate: validation.value, rawText })) {
+      setExpiryError(
+        language === 'ka'
+          ? 'ეს ჩანაწერი (იგივე თარიღი და ამოცნობილი ტექსტი) უკვე შენახულია.'
+          : 'This entry (same date and recognized text) is already saved.'
+      );
+      return;
+    }
+
     const entry: SavedExpiryCheck = {
       id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      expDate: trimmedDate,
+      expDate: validation.value,
       confirmedAt: Date.now(),
-      rawText: aiExpiryResult?.originalText || '',
+      rawText,
     };
 
-    const nextChecks = [entry, ...loadSavedExpiryChecks(uid)];
+    const nextChecks = [entry, ...existingChecks];
     persistSavedExpiryChecks(uid, nextChecks);
     setSavedChecks(nextChecks);
     setExpiryError(null);
@@ -1536,8 +1554,11 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 <input
                   type="text"
                   value={editableDate}
-                  onChange={(e) => setEditableDate(e.target.value)}
-                  placeholder="YYYY-MM-DD or MM/YY"
+                  onChange={(e) => {
+                    setEditableDate(e.target.value);
+                    if (expiryError) setExpiryError(null);
+                  }}
+                  placeholder="DD.MM.YYYY, YYYY-MM-DD, MM/YYYY"
                   className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-sm focus:outline-none focus:border-purple-500"
                 />
               </div>

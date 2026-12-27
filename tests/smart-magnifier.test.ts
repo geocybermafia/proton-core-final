@@ -15,7 +15,9 @@ import {
   getCameraErrorByCode,
   getHardwareZoomRange,
   getTouchDistance,
+  isDuplicateExpiryCheck,
   stepZoom,
+  validateExpiryDateInput,
 } from '../src/lib/magnifierUtils.js';
 import { resolveRouteSeoMetadata } from '../src/lib/seo.js';
 import { matchCommandRoute } from '../src/lib/commandRoutes.js';
@@ -437,6 +439,101 @@ describe('PROTON Smart Magnifier Phase 1 — Readability & Image Processing', as
     assert.equal(viewSource.includes('handleRecognizeExpiry'), true);
     assert.equal(viewSource.includes('Recognize Expiry'), true);
     assert.equal(viewSource.includes('AI Expiry Analysis Result'), true);
+  });
+
+  it('19. Validates expiry dates strictly against DD.MM.YYYY, YYYY-MM-DD, and MM/YYYY with real calendar checks', () => {
+    assert.deepEqual(validateExpiryDateInput(''), { valid: false, reason: 'empty' });
+    assert.deepEqual(validateExpiryDateInput('   '), { valid: false, reason: 'empty' });
+
+    // Valid supported formats
+    assert.deepEqual(validateExpiryDateInput('15.10.2026'), {
+      valid: true,
+      value: '15.10.2026',
+      format: 'DD.MM.YYYY',
+      normalizedKey: '2026-10-15',
+    });
+    assert.deepEqual(validateExpiryDateInput(' 2026-10-15 '), {
+      valid: true,
+      value: '2026-10-15',
+      format: 'YYYY-MM-DD',
+      normalizedKey: '2026-10-15',
+    });
+    assert.deepEqual(validateExpiryDateInput('08/2027'), {
+      valid: true,
+      value: '08/2027',
+      format: 'MM/YYYY',
+      normalizedKey: '2027-08',
+    });
+    // Leap year valid date
+    assert.equal(validateExpiryDateInput('29.02.2024').valid, true);
+    assert.equal(validateExpiryDateInput('2024-02-29').valid, true);
+
+    // Invalid calendar dates & unsupported formats
+    for (const invalid of [
+      '32.13.2027',
+      '31.04.2026',
+      '29.02.2025',
+      '2025-02-29',
+      '2026-13-01',
+      '2026-02-30',
+      '00/2027',
+      '13/2027',
+      '08/27',
+      'abc',
+      '15/10/2026',
+      '2026.10.15',
+      '1.1.2026',
+    ]) {
+      assert.deepEqual(
+        validateExpiryDateInput(invalid),
+        { valid: false, reason: 'invalid' },
+        `Expected invalid for "${invalid}"`
+      );
+    }
+  });
+
+  it('20. Detects duplicate expiry entries matching normalized date and recognized raw text', () => {
+    const saved = [
+      { expDate: '15.10.2026', rawText: 'EXP 15.10.2026' },
+      { expDate: '08/2027', rawText: 'BB 08/2027' },
+      { expDate: 'legacy-text-date', rawText: 'OLD LABEL' },
+    ];
+
+    // Exact duplicate
+    assert.equal(
+      isDuplicateExpiryCheck(saved, { expDate: '15.10.2026', rawText: 'EXP 15.10.2026' }),
+      true
+    );
+    // Same calendar date in another supported format + extra whitespace/case
+    assert.equal(
+      isDuplicateExpiryCheck(saved, { expDate: '2026-10-15', rawText: '  exp   15.10.2026 ' }),
+      true
+    );
+    // Same month/year format
+    assert.equal(
+      isDuplicateExpiryCheck(saved, { expDate: '08/2027', rawText: 'bb 08/2027' }),
+      true
+    );
+    // Legacy non-standard entry remains safely readable and deduplicated by trimmed string
+    assert.equal(
+      isDuplicateExpiryCheck(saved, { expDate: 'legacy-text-date', rawText: 'old label' }),
+      true
+    );
+    // Different raw text -> not duplicate
+    assert.equal(
+      isDuplicateExpiryCheck(saved, { expDate: '15.10.2026', rawText: 'LOT B2 EXP 15.10.2026' }),
+      false
+    );
+    // Different date -> not duplicate
+    assert.equal(
+      isDuplicateExpiryCheck(saved, { expDate: '16.10.2026', rawText: 'EXP 15.10.2026' }),
+      false
+    );
+    // Same date, empty raw text vs non-empty raw text -> not duplicate
+    assert.equal(
+      isDuplicateExpiryCheck(saved, { expDate: '15.10.2026', rawText: '' }),
+      false
+    );
   });
 });
 

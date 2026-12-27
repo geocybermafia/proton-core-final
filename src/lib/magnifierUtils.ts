@@ -379,3 +379,117 @@ export function classifyCameraError(
 
   return getCameraErrorByCode('unknown', language);
 }
+
+export type ExpiryDateFormat = 'DD.MM.YYYY' | 'YYYY-MM-DD' | 'MM/YYYY';
+
+export type ExpiryDateValidationResult =
+  | {
+      valid: true;
+      value: string;
+      format: ExpiryDateFormat;
+      normalizedKey: string;
+    }
+  | {
+      valid: false;
+      reason: 'empty' | 'invalid';
+    };
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+/**
+ * Validates expiry date strings against strictly supported formats:
+ * DD.MM.YYYY, YYYY-MM-DD, and MM/YYYY, verifying real calendar dates.
+ */
+export function validateExpiryDateInput(raw: string): ExpiryDateValidationResult {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) {
+    return { valid: false, reason: 'empty' };
+  }
+
+  const dotMatch = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(trimmed);
+  if (dotMatch) {
+    const day = Number(dotMatch[1]);
+    const month = Number(dotMatch[2]);
+    const year = Number(dotMatch[3]);
+    if (!isValidCalendarDate(year, month, day)) {
+      return { valid: false, reason: 'invalid' };
+    }
+    return {
+      valid: true,
+      value: trimmed,
+      format: 'DD.MM.YYYY',
+      normalizedKey: `${dotMatch[3]}-${dotMatch[2]}-${dotMatch[1]}`,
+    };
+  }
+
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    if (!isValidCalendarDate(year, month, day)) {
+      return { valid: false, reason: 'invalid' };
+    }
+    return {
+      valid: true,
+      value: trimmed,
+      format: 'YYYY-MM-DD',
+      normalizedKey: `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`,
+    };
+  }
+
+  const monthYearMatch = /^(\d{2})\/(\d{4})$/.exec(trimmed);
+  if (monthYearMatch) {
+    const month = Number(monthYearMatch[1]);
+    const year = Number(monthYearMatch[2]);
+    if (year < 1900 || year > 2100 || month < 1 || month > 12) {
+      return { valid: false, reason: 'invalid' };
+    }
+    return {
+      valid: true,
+      value: trimmed,
+      format: 'MM/YYYY',
+      normalizedKey: `${monthYearMatch[2]}-${monthYearMatch[1]}`,
+    };
+  }
+
+  return { valid: false, reason: 'invalid' };
+}
+
+function normalizeExpiryDateKey(expDate: string): string {
+  const result = validateExpiryDateInput(expDate);
+  return result.valid ? result.normalizedKey : (typeof expDate === 'string' ? expDate.trim().toLowerCase() : '');
+}
+
+function normalizeExpiryRawText(rawText: string): string {
+  return (typeof rawText === 'string' ? rawText : '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * Checks whether a candidate expiry entry duplicates an existing record
+ * with the same normalized date and recognized raw text.
+ */
+export function isDuplicateExpiryCheck(
+  existingChecks: ReadonlyArray<{ expDate: string; rawText: string }>,
+  candidate: { expDate: string; rawText: string }
+): boolean {
+  const candidateDateKey = normalizeExpiryDateKey(candidate.expDate);
+  const candidateRawKey = normalizeExpiryRawText(candidate.rawText);
+
+  return existingChecks.some(
+    (item) =>
+      normalizeExpiryDateKey(item.expDate) === candidateDateKey &&
+      normalizeExpiryRawText(item.rawText) === candidateRawKey
+  );
+}
+
