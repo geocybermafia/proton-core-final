@@ -18,6 +18,9 @@ import {
   Trash2,
   AlertCircle,
   Zap,
+  ChevronDown,
+  ChevronUp,
+  History,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../firebase';
@@ -170,6 +173,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   } | null>(null);
   const [editableDate, setEditableDate] = useState('');
   const [showExpiryModal, setShowExpiryModal] = useState(false);
+  const [showSavedChecks, setShowSavedChecks] = useState(false);
   const [savedChecks, setSavedChecks] = useState<SavedExpiryCheck[]>(() =>
     loadSavedExpiryChecks(auth?.currentUser?.uid)
   );
@@ -945,15 +949,76 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     { id: 'sharp_text', label: t.modeSharpText },
   ];
 
+  const renderSavedChecksList = () => (
+    <>
+      {savedChecks.length === 0 ? (
+        <p className="text-[11px] text-proton-muted leading-snug py-2">
+          {language === 'ka'
+            ? 'დადასტურებული ვადები აქ გამოჩნდება.'
+            : 'Confirmed expiry dates will appear here.'}
+        </p>
+      ) : (
+        <ul className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+          {savedChecks.map((check) => {
+            let formattedTime = '';
+            try {
+              formattedTime = new Date(check.confirmedAt).toLocaleString(
+                language === 'ka' ? 'ka-GE' : 'en-US',
+                { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
+              );
+            } catch {
+              formattedTime = '';
+            }
+            return (
+              <li
+                key={check.id}
+                className="flex items-center justify-between gap-2 bg-proton-bg border border-proton-border rounded-xl px-3 py-1.5"
+              >
+                <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs sm:text-sm font-bold text-proton-text">
+                      {check.expDate}
+                    </span>
+                    {formattedTime && (
+                      <span className="text-[11px] text-proton-muted">
+                        {formattedTime}
+                      </span>
+                    )}
+                  </div>
+                  {check.rawText && (
+                    <span className="text-[11px] font-mono text-proton-muted truncate">
+                      {check.rawText}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSavedCheck(check.id)}
+                  aria-label={language === 'ka' ? 'ჩანაწერის წაშლა' : 'Delete check'}
+                  title={language === 'ka' ? 'ჩანაწერის წაშლა' : 'Delete check'}
+                  className="min-w-[44px] min-h-[44px] rounded-xl border border-proton-border hover:border-rose-500/40 text-proton-muted hover:text-rose-500 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+
   return (
     <section
       aria-label={t.title}
-      className="flex flex-col h-full w-full min-h-0 bg-proton-bg text-proton-text overflow-hidden select-none"
+      className="flex flex-col lg:flex-row h-full w-full min-h-0 bg-proton-bg text-proton-text overflow-hidden select-none"
     >
       <h1 className="sr-only">{t.title}</h1>
 
-      {/* Main Camera Preview Stage + Floating Bottom Sheet Wrapper */}
-      <div className="relative flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+      {/* Primary Camera Workspace Column */}
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        {/* Main Camera Preview Stage + Floating Bottom Sheet Wrapper */}
+        <div className="relative flex-1 min-h-0 w-full flex flex-col overflow-hidden">
         <div
           ref={stageRef}
           aria-label={t.cameraPreview}
@@ -1362,11 +1427,56 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             </div>
           </div>
         )}
+
+        {/* Mobile Floating Drawer: Saved Expiry Checks (Collapsed by default, overlays bottom of stage) */}
+        {showSavedChecks && (
+          <div
+            aria-label={language === 'ka' ? 'შენახული ვადის შემოწმებები' : 'Saved Expiry Checks'}
+            className="lg:hidden absolute bottom-2 inset-x-2 sm:inset-x-4 z-30 bg-proton-card/95 backdrop-blur-md border border-proton-border rounded-2xl shadow-2xl px-3 py-2.5 max-h-[68%] flex flex-col gap-2 overflow-hidden"
+          >
+            <div aria-hidden="true" className="w-10 h-1 rounded-full bg-proton-border mx-auto shrink-0" />
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <History size={15} className="text-proton-accent shrink-0" />
+                <span className="text-xs sm:text-sm font-bold text-proton-text truncate">
+                  {language === 'ka' ? 'შენახული შემოწმებები' : 'Saved Checks'}
+                </span>
+                <span className="px-2 py-0.5 rounded-lg bg-proton-bg border border-proton-border text-[11px] font-mono font-bold text-proton-muted shrink-0">
+                  {savedChecks.length}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {savedChecks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearSavedChecks}
+                    className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-proton-bg border border-proton-border hover:border-rose-500/40 text-xs font-semibold text-rose-500 inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                  >
+                    <Trash2 size={14} className="shrink-0" />
+                    <span>{language === 'ka' ? 'გასუფთავება' : 'Clear all'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowSavedChecks(false)}
+                  aria-label={language === 'ka' ? 'შენახული შემოწმებების დახურვა' : 'Close saved checks'}
+                  title={language === 'ka' ? 'დახურვა' : 'Close'}
+                  className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {renderSavedChecksList()}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Non-Scrolling Accessible Tools & Readability Modes Dock */}
-      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 pt-2 pb-1.5 sm:px-6">
-        <div className="max-w-4xl mx-auto space-y-1.5">
+      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 pt-1.5 pb-1 sm:px-6">
+        <div className="max-w-4xl mx-auto space-y-1">
           {/* Quick Preset & Inspection Tools — Always Visible Without Horizontal Scroll */}
           <div className="grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center gap-1.5 sm:gap-2">
             {/* Smart Readability Quick Preset (High-contrast inverted ink style — distinct from Resume CTA) */}
@@ -1408,7 +1518,15 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             {/* Floating Bottom-Sheet Adjustments Toggle */}
             <button
               type="button"
-              onClick={() => setShowAdjustments((prev) => !prev)}
+              onClick={() => {
+                setShowAdjustments((prev) => {
+                  const next = !prev;
+                  if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+                    setShowSavedChecks(false);
+                  }
+                  return next;
+                });
+              }}
               disabled={controlsDisabled}
               aria-expanded={showAdjustments}
               title={t.adjustments}
@@ -1487,12 +1605,12 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
       {/* AI Expiry Recognition Button when Frozen */}
       {isFrozen && (
-        <div className="shrink-0 bg-slate-950/90 border-t border-proton-border px-3 py-2 flex items-center justify-center">
+        <div className="shrink-0 bg-slate-950/90 border-t border-proton-border px-2.5 py-1.5 flex items-center justify-center">
           <button
             type="button"
             onClick={handleRecognizeExpiry}
             disabled={isAnalyzingExpiry || controlsDisabled}
-            className="w-full max-w-md h-12 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+            className="w-full max-w-md h-11 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer disabled:opacity-50"
           >
             {isAnalyzingExpiry ? (
               <>
@@ -1613,7 +1731,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       )}
 
       {/* Large Ergonomic Mobile Control Bar (Primary Zoom & Freeze/Resume) */}
-      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-2 sm:px-6 sm:py-3">
+      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-1.5 sm:px-6 sm:py-2.5">
         <div className="max-w-4xl mx-auto flex items-center gap-2 sm:gap-3">
           {/* Zoom Out */}
           <button
@@ -1695,89 +1813,86 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         </div>
       </div>
 
-      {/* Compact Mobile-Friendly Saved Expiry Checks List */}
-      <div
-        aria-label={language === 'ka' ? 'შენახული ვადის შემოწმებები' : 'Saved Expiry Checks'}
-        className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-2 sm:px-6"
-      >
-        <div className="max-w-4xl mx-auto space-y-1.5">
-          <div className="flex items-center justify-between gap-2 min-h-[36px]">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-bold text-proton-text truncate">
+      {/* Compact Collapsible Toggle Bar for Saved Expiry Checks */}
+      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-1 sm:px-6">
+        <div className="max-w-4xl mx-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setShowSavedChecks((prev) => {
+                const next = !prev;
+                if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setShowAdjustments(false);
+                }
+                return next;
+              });
+            }}
+            aria-expanded={showSavedChecks}
+            aria-label={language === 'ka' ? 'შენახული ვადის შემოწმებები' : 'Saved Expiry Checks'}
+            className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-proton-bg border border-proton-border hover:border-proton-accent/50 text-proton-text flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <History size={15} className="text-proton-accent shrink-0" />
+              <span className="text-xs font-bold truncate">
                 {language === 'ka' ? 'შენახული შემოწმებები' : 'Saved Checks'}
               </span>
-              <span className="px-2 py-0.5 rounded-lg bg-proton-bg border border-proton-border text-[11px] font-mono font-bold text-proton-muted">
+              <span className="px-2 py-0.5 rounded-lg bg-proton-card border border-proton-border text-[11px] font-mono font-bold text-proton-muted shrink-0">
+                {savedChecks.length}
+              </span>
+            </span>
+            {showSavedChecks ? (
+              <ChevronDown size={18} className="text-proton-muted shrink-0" />
+            ) : (
+              <ChevronUp size={18} className="text-proton-muted shrink-0" />
+            )}
+          </button>
+        </div>
+      </div>
+      </div>
+
+      {/* Desktop Side Drawer: Saved Expiry Checks (Collapsed by default, keeps camera unobstructed) */}
+      {showSavedChecks && (
+        <aside
+          aria-label={language === 'ka' ? 'შენახული ვადის შემოწმებები' : 'Saved Expiry Checks'}
+          className="hidden lg:flex lg:w-80 xl:w-96 lg:shrink-0 flex-col min-h-0 bg-proton-card border-l border-proton-border p-4 gap-3 overflow-hidden"
+        >
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <History size={16} className="text-proton-accent shrink-0" />
+              <span className="text-sm font-bold text-proton-text truncate">
+                {language === 'ka' ? 'შენახული შემოწმებები' : 'Saved Checks'}
+              </span>
+              <span className="px-2 py-0.5 rounded-lg bg-proton-bg border border-proton-border text-[11px] font-mono font-bold text-proton-muted shrink-0">
                 {savedChecks.length}
               </span>
             </div>
-            {savedChecks.length > 0 && (
-              <button
-                type="button"
-                onClick={handleClearSavedChecks}
-                className="min-h-[44px] px-3 py-1.5 rounded-xl bg-proton-bg border border-proton-border hover:border-rose-500/40 text-xs font-semibold text-rose-500 inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
-              >
-                <Trash2 size={14} className="shrink-0" />
-                <span>{language === 'ka' ? 'გასუფთავება' : 'Clear all'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowSavedChecks(false)}
+              aria-label={language === 'ka' ? 'შენახული შემოწმებების დახურვა' : 'Close saved checks'}
+              title={language === 'ka' ? 'დახურვა' : 'Close'}
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            >
+              <X size={18} />
+            </button>
           </div>
 
-          {savedChecks.length === 0 ? (
-            <p className="text-[11px] text-proton-muted leading-snug">
-              {language === 'ka'
-                ? 'დადასტურებული ვადები აქ გამოჩნდება.'
-                : 'Confirmed expiry dates will appear here.'}
-            </p>
-          ) : (
-            <ul className="max-h-32 sm:max-h-40 overflow-y-auto space-y-1.5 pr-0.5">
-              {savedChecks.map((check) => {
-                let formattedTime = '';
-                try {
-                  formattedTime = new Date(check.confirmedAt).toLocaleString(
-                    language === 'ka' ? 'ka-GE' : 'en-US',
-                    { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
-                  );
-                } catch {
-                  formattedTime = '';
-                }
-                return (
-                  <li
-                    key={check.id}
-                    className="flex items-center justify-between gap-2 bg-proton-bg border border-proton-border rounded-xl px-3 py-1.5"
-                  >
-                    <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-xs sm:text-sm font-bold text-proton-text">
-                          {check.expDate}
-                        </span>
-                        {formattedTime && (
-                          <span className="text-[11px] text-proton-muted">
-                            {formattedTime}
-                          </span>
-                        )}
-                      </div>
-                      {check.rawText && (
-                        <span className="text-[11px] font-mono text-proton-muted truncate">
-                          {check.rawText}
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteSavedCheck(check.id)}
-                      aria-label={language === 'ka' ? 'ჩანაწერის წაშლა' : 'Delete check'}
-                      title={language === 'ka' ? 'ჩანაწერის წაშლა' : 'Delete check'}
-                      className="min-w-[44px] min-h-[44px] rounded-xl border border-proton-border hover:border-rose-500/40 text-proton-muted hover:text-rose-500 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+          {savedChecks.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearSavedChecks}
+              className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-proton-bg border border-proton-border hover:border-rose-500/40 text-xs font-semibold text-rose-500 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
+            >
+              <Trash2 size={14} className="shrink-0" />
+              <span>{language === 'ka' ? 'გასუფთავება' : 'Clear all'}</span>
+            </button>
           )}
-        </div>
-      </div>
+
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            {renderSavedChecksList()}
+          </div>
+        </aside>
+      )}
     </section>
   );
 };
