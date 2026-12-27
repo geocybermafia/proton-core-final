@@ -201,13 +201,14 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
   const formatExpiryHttpError = useCallback(
     (status: number, serverBodyText: string): string => {
-      const isKa = languageRef.current === 'ka';
+      const lang = languageRef.current;
+      const mt = translations[lang].magnifier;
       let parsedMessage = '';
       if (serverBodyText) {
         try {
           const parsed = JSON.parse(serverBodyText);
           parsedMessage =
-            (isKa ? parsed?.messageKa : parsed?.messageEn) ||
+            (lang === 'ka' ? parsed?.messageKa : parsed?.messageEn) ||
             parsed?.error ||
             parsed?.message ||
             '';
@@ -217,28 +218,20 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       }
 
       if (status === 401) {
-        return isKa
-          ? 'ავტორიზაცია ვერ დადასტურდა ან სესია ამოიწურა (HTTP 401). გთხოვთ შეხვიდეთ თავიდან.'
-          : 'Authentication required or session expired (HTTP 401). Please sign in again.';
+        return mt.errAuth401;
       }
       if (status === 429) {
-        return isKa
-          ? 'AI მოთხოვნების ლიმიტი ამოიწურა (HTTP 429). გთხოვთ სცადოთ მცირე ხნით მოგვიანებით.'
-          : 'AI rate limit reached (HTTP 429). Please wait a moment and try again.';
+        return mt.errRateLimit429;
       }
       if (status === 502 || status === 503) {
-        return isKa
-          ? `AI სერვისი დროებით მიუწვდომელია (HTTP ${status}). გთხოვთ სცადოთ მოგვიანებით.`
-          : `AI service is temporarily unavailable (HTTP ${status}). Please try again later.`;
+        return mt.errUnavailable.replace('{status}', String(status));
       }
       if (parsedMessage) {
-        return isKa
-          ? `AI ანალიზის შეცდომა (HTTP ${status}): ${parsedMessage}`
-          : `AI analysis failed (HTTP ${status}): ${parsedMessage}`;
+        return mt.errAnalysisFailed
+          .replace('{status}', String(status))
+          .replace('{message}', parsedMessage);
       }
-      return isKa
-        ? `სერვერის შეცდომა (HTTP ${status}). გთხოვთ სცადოთ თავიდან.`
-        : `Server error (HTTP ${status}). Please try again.`;
+      return mt.errServer.replace('{status}', String(status));
     },
     []
   );
@@ -257,11 +250,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       }
 
       if (!token) {
-        const signInMsg =
-          language === 'ka'
-            ? 'ვადის AI ამოცნობისთვის საჭიროა ანგარიშში შესვლა (ავტორიზაცია).'
-            : 'Please sign in to use AI expiry date recognition.';
-        setExpiryError(signInMsg);
+        setExpiryError(t.errSignInRequired);
         setShowExpiryModal(false);
         return;
       }
@@ -324,10 +313,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       setEditableDate(data.detectedDate || '');
       setShowExpiryModal(true);
     } catch (err: any) {
-      const fallbackMsg =
-        language === 'ka'
-          ? `მოხდა შეცდომა AI ანალიზისას: ${err?.message || 'ქსელური შეცდომა'}`
-          : `AI analysis error: ${err?.message || 'Network error'}`;
+      const fallbackMsg = t.errAnalysisFallback.replace(
+        '{message}',
+        err?.message || t.errNetwork
+      );
       setExpiryError(err?.message || fallbackMsg);
       setShowExpiryModal(false);
     } finally {
@@ -340,12 +329,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     if (!validation.valid) {
       setExpiryError(
         validation.reason === 'empty'
-          ? language === 'ka'
-            ? 'გთხოვთ შეიყვანოთ თარიღი დადასტურებამდე.'
-            : 'Please enter a date before confirming.'
-          : language === 'ka'
-            ? 'არასწორი თარიღი. გამოიყენეთ რეალური თარიღი ფორმატით: DD.MM.YYYY, YYYY-MM-DD ან MM/YYYY.'
-            : 'Invalid date. Please enter a valid calendar date in DD.MM.YYYY, YYYY-MM-DD, or MM/YYYY format.'
+          ? t.errDateRequired
+          : t.errDateInvalid
       );
       return;
     }
@@ -355,11 +340,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     const rawText = aiExpiryResult?.originalText || '';
 
     if (isDuplicateExpiryCheck(existingChecks, { expDate: validation.value, rawText })) {
-      setExpiryError(
-        language === 'ka'
-          ? 'ეს ჩანაწერი (იგივე თარიღი და ამოცნობილი ტექსტი) უკვე შენახულია.'
-          : 'This entry (same date and recognized text) is already saved.'
-      );
+      setExpiryError(t.errDuplicateEntry);
       return;
     }
 
@@ -980,13 +961,28 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     { id: 'sharp_text', label: t.modeSharpText },
   ];
 
+  const formatDateTypeLabel = (rawType: string): string => {
+    switch (String(rawType || '').trim().toUpperCase()) {
+      case 'EXP':
+        return t.dateTypeExp;
+      case 'MFG':
+        return t.dateTypeMfg;
+      case 'BB':
+      case 'BBE':
+        return t.dateTypeBb;
+      case 'AMBIGUOUS':
+        return t.dateTypeAmbiguous;
+      case 'OTHER':
+      default:
+        return t.dateTypeOther;
+    }
+  };
+
   const renderSavedChecksList = () => (
     <>
       {savedChecks.length === 0 ? (
         <p className="text-[11px] text-proton-muted leading-snug py-2">
-          {language === 'ka'
-            ? 'დადასტურებული ვადები აქ გამოჩნდება.'
-            : 'Confirmed expiry dates will appear here.'}
+          {t.savedChecksEmpty}
         </p>
       ) : (
         <ul className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
@@ -994,7 +990,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             let formattedTime = '';
             try {
               formattedTime = new Date(check.confirmedAt).toLocaleString(
-                language === 'ka' ? 'ka-GE' : 'en-US',
+                t.locale,
                 { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
               );
             } catch {
@@ -1025,8 +1021,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleDeleteSavedCheck(check.id)}
-                  aria-label={language === 'ka' ? 'ჩანაწერის წაშლა' : 'Delete check'}
-                  title={language === 'ka' ? 'ჩანაწერის წაშლა' : 'Delete check'}
+                  aria-label={t.deleteEntry}
+                  title={t.deleteEntry}
                   className="min-w-[44px] min-h-[44px] rounded-xl border border-proton-border hover:border-rose-500/40 text-proton-muted hover:text-rose-500 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 >
                   <Trash2 size={15} />
@@ -1462,7 +1458,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         {/* Mobile Floating Drawer: Saved Expiry Checks (Collapsed by default, overlays bottom of stage) */}
         {showSavedChecks && (
           <div
-            aria-label={language === 'ka' ? 'შენახული ვადის შემოწმებები' : 'Saved Expiry Checks'}
+            aria-label={t.savedChecksTitle}
             className="lg:hidden absolute bottom-2 inset-x-2 sm:inset-x-4 z-30 bg-proton-card/95 backdrop-blur-md border border-proton-border rounded-2xl shadow-2xl px-3 py-2.5 max-h-[68%] flex flex-col gap-2 overflow-hidden"
           >
             <div aria-hidden="true" className="w-10 h-1 rounded-full bg-proton-border mx-auto shrink-0" />
@@ -1470,7 +1466,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <History size={15} className="text-proton-accent shrink-0" />
                 <span className="text-xs sm:text-sm font-bold text-proton-text truncate">
-                  {language === 'ka' ? 'შენახული შემოწმებები' : 'Saved Checks'}
+                  {t.savedChecksTitle}
                 </span>
                 <span className="px-2 py-0.5 rounded-lg bg-proton-bg border border-proton-border text-[11px] font-mono font-bold text-proton-muted shrink-0">
                   {savedChecks.length}
@@ -1484,14 +1480,14 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                     className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-proton-bg border border-proton-border hover:border-rose-500/40 text-xs font-semibold text-rose-500 inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
                   >
                     <Trash2 size={14} className="shrink-0" />
-                    <span>{language === 'ka' ? 'გასუფთავება' : 'Clear all'}</span>
+                    <span>{t.clearSavedChecks}</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setShowSavedChecks(false)}
-                  aria-label={language === 'ka' ? 'შენახული შემოწმებების დახურვა' : 'Close saved checks'}
-                  title={language === 'ka' ? 'დახურვა' : 'Close'}
+                  aria-label={t.closeSavedChecks}
+                  title={t.close}
                   className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 flex items-center justify-center cursor-pointer transition-colors shrink-0"
                 >
                   <X size={18} />
@@ -1625,7 +1621,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             <button
               type="button"
               onClick={() => setExpiryError(null)}
-              aria-label={language === 'ka' ? 'შეტყობინების დახურვა' : 'Dismiss error'}
+              aria-label={t.dismissError}
               className="min-w-[44px] min-h-[44px] rounded-xl border border-rose-500/30 hover:bg-rose-500/15 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
               <X size={16} />
@@ -1646,12 +1642,12 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             {isAnalyzingExpiry ? (
               <>
                 <Loader2 size={18} className="animate-spin shrink-0" />
-                <span>{language === 'ka' ? 'AI აანალიზებს თარიღს...' : 'AI Analyzing Date...'}</span>
+                <span>{t.aiAnalyzingDate}</span>
               </>
             ) : (
               <>
                 <Sparkles size={18} className="shrink-0" />
-                <span>{language === 'ka' ? 'ამოიცანი ვადა (AI)' : 'Recognize Expiry (AI)'}</span>
+                <span>{t.recognizeExpiry}</span>
               </>
             )}
           </button>
@@ -1670,13 +1666,13 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               <div className="flex items-center gap-2">
                 <Sparkles className="text-proton-accent" size={22} />
                 <h3 className="text-lg font-bold">
-                  {language === 'ka' ? 'ვადის AI ამოცნობის შედეგი' : 'AI Expiry Analysis Result'}
+                  {t.aiResultTitle}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowExpiryModal(false)}
-                aria-label={language === 'ka' ? 'დახურვა' : 'Close'}
+                aria-label={t.close}
                 className="min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 p-1.5 rounded-lg bg-proton-bg border border-proton-border text-proton-muted hover:text-proton-text hover:border-proton-accent/50 cursor-pointer"
               >
                 <X size={18} />
@@ -1686,16 +1682,16 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             <div className="flex flex-col gap-3 text-sm">
               <div className="flex items-center justify-between bg-proton-bg p-3 rounded-xl border border-proton-border">
                 <span className="text-proton-muted text-xs font-medium">
-                  {language === 'ka' ? 'თარიღის ტიპი' : 'Date Type'}
+                  {t.aiDateType}
                 </span>
                 <span className="px-2.5 py-1 rounded-lg bg-proton-accent/15 border border-proton-accent/40 text-proton-text font-mono text-xs font-bold">
-                  {aiExpiryResult.dateType}
+                  {formatDateTypeLabel(aiExpiryResult.dateType)}
                 </span>
               </div>
 
               <div className="flex items-center justify-between bg-proton-bg p-3 rounded-xl border border-proton-border">
                 <span className="text-proton-muted text-xs font-medium">
-                  {language === 'ka' ? 'სანდოობის ინდექსი' : 'Confidence'}
+                  {t.aiConfidence}
                 </span>
                 {(() => {
                   const rawConfidence = aiExpiryResult.confidence;
@@ -1725,7 +1721,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium text-proton-text">
-                  {language === 'ka' ? 'ამოცნობილი / შესწორებადი თარიღი' : 'Detected / Editable Date'}
+                  {t.aiEditableDate}
                 </label>
                 <input
                   type="text"
@@ -1741,14 +1737,14 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
               {aiExpiryResult.originalText && (
                 <div className="flex flex-col gap-1 bg-proton-bg p-3 rounded-xl border border-proton-border text-xs font-mono">
-                  <span className="text-proton-muted">{language === 'ka' ? 'ორიგინალი ტექსტი:' : 'Original Text:'}</span>
+                  <span className="text-proton-muted">{t.aiOriginalText}</span>
                   <span className="text-proton-text">{aiExpiryResult.originalText}</span>
                 </div>
               )}
 
               <div className="text-xs text-proton-text bg-proton-bg p-3 rounded-xl border border-proton-border">
                 <span className="font-semibold text-proton-accent block mb-1">
-                  {language === 'ka' ? 'AI ანალიზი:' : 'AI Explanation:'}
+                  {t.aiExplanation}
                 </span>
                 {aiExpiryResult.explanation}
               </div>
@@ -1772,7 +1768,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-proton-bg hover:border-proton-accent/50 border border-proton-border text-proton-text font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RefreshCw size={15} />
-                <span>{language === 'ka' ? 'თავიდან სინჯე' : 'Retry'}</span>
+                <span>{t.retry}</span>
               </button>
 
               <button
@@ -1781,7 +1777,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-lg"
               >
                 <CheckCircle2 size={16} />
-                <span>{language === 'ka' ? 'დადასტურება' : 'Confirm'}</span>
+                <span>{t.confirm}</span>
               </button>
             </div>
           </div>
@@ -1886,13 +1882,13 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               });
             }}
             aria-expanded={showSavedChecks}
-            aria-label={language === 'ka' ? 'შენახული ვადის შემოწმებები' : 'Saved Expiry Checks'}
+            aria-label={t.savedChecksTitle}
             className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-proton-bg border border-proton-border hover:border-proton-accent/50 text-proton-text flex items-center justify-between gap-2 cursor-pointer transition-colors"
           >
             <span className="flex items-center gap-2 min-w-0">
               <History size={15} className="text-proton-accent shrink-0" />
               <span className="text-xs font-bold truncate">
-                {language === 'ka' ? 'შენახული შემოწმებები' : 'Saved Checks'}
+                {t.savedChecksTitle}
               </span>
               <span className="px-2 py-0.5 rounded-lg bg-proton-card border border-proton-border text-[11px] font-mono font-bold text-proton-muted shrink-0">
                 {savedChecks.length}
@@ -1911,14 +1907,14 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       {/* Desktop Side Drawer: Saved Expiry Checks (Collapsed by default, keeps camera unobstructed) */}
       {showSavedChecks && (
         <aside
-          aria-label={language === 'ka' ? 'შენახული ვადის შემოწმებები' : 'Saved Expiry Checks'}
+          aria-label={t.savedChecksTitle}
           className="hidden lg:flex lg:w-80 xl:w-96 lg:shrink-0 flex-col min-h-0 bg-proton-card border-l border-proton-border p-4 gap-3 overflow-hidden"
         >
           <div className="flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <History size={16} className="text-proton-accent shrink-0" />
               <span className="text-sm font-bold text-proton-text truncate">
-                {language === 'ka' ? 'შენახული შემოწმებები' : 'Saved Checks'}
+                {t.savedChecksTitle}
               </span>
               <span className="px-2 py-0.5 rounded-lg bg-proton-bg border border-proton-border text-[11px] font-mono font-bold text-proton-muted shrink-0">
                 {savedChecks.length}
@@ -1927,8 +1923,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             <button
               type="button"
               onClick={() => setShowSavedChecks(false)}
-              aria-label={language === 'ka' ? 'შენახული შემოწმებების დახურვა' : 'Close saved checks'}
-              title={language === 'ka' ? 'დახურვა' : 'Close'}
+              aria-label={t.closeSavedChecks}
+              title={t.close}
               className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 flex items-center justify-center cursor-pointer transition-colors shrink-0"
             >
               <X size={18} />
@@ -1942,7 +1938,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-proton-bg border border-proton-border hover:border-rose-500/40 text-xs font-semibold text-rose-500 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
             >
               <Trash2 size={14} className="shrink-0" />
-              <span>{language === 'ka' ? 'გასუფთავება' : 'Clear all'}</span>
+              <span>{t.clearSavedChecks}</span>
             </button>
           )}
 

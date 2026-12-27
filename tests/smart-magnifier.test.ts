@@ -21,6 +21,7 @@ import {
 } from '../src/lib/magnifierUtils.js';
 import { resolveRouteSeoMetadata } from '../src/lib/seo.js';
 import { matchCommandRoute } from '../src/lib/commandRoutes.js';
+import { translations } from '../src/translations.js';
 
 describe('PROTON Smart Magnifier Utilities & Routing', () => {
   it('1. Clamps and steps zoom strictly within [1, 6]', () => {
@@ -437,8 +438,16 @@ describe('PROTON Smart Magnifier Phase 1 — Readability & Image Processing', as
     assert.equal(serverFile.includes('export async function analyzeExpiryDate'), true);
     assert.equal(serverAppFile.includes('/gemini/analyze-expiry'), true);
     assert.equal(viewSource.includes('handleRecognizeExpiry'), true);
-    assert.equal(viewSource.includes('Recognize Expiry'), true);
-    assert.equal(viewSource.includes('AI Expiry Analysis Result'), true);
+    assert.equal(viewSource.includes('t.recognizeExpiry'), true);
+    assert.equal(viewSource.includes('t.aiResultTitle'), true);
+    assert.equal(typeof translations.en.magnifier.recognizeExpiry, 'string');
+    assert.equal(translations.en.magnifier.recognizeExpiry.length > 0, true);
+    assert.equal(typeof translations.ka.magnifier.recognizeExpiry, 'string');
+    assert.equal(translations.ka.magnifier.recognizeExpiry.length > 0, true);
+    assert.equal(typeof translations.en.magnifier.aiResultTitle, 'string');
+    assert.equal(translations.en.magnifier.aiResultTitle.length > 0, true);
+    assert.equal(typeof translations.ka.magnifier.aiResultTitle, 'string');
+    assert.equal(translations.ka.magnifier.aiResultTitle.length > 0, true);
   });
 
   it('19. Validates expiry dates strictly against DD.MM.YYYY, YYYY-MM-DD, and MM/YYYY with real calendar checks', () => {
