@@ -117,7 +117,8 @@ export const translations = {
       energy_high: "Hard / Focus Required",
       energy_filter: "Filter by effort:",
       daily_budget: "Remaining Tasks",
-      estimated_time: "Duration (min)"
+      estimated_time: "Duration (min)",
+      clear_filters: "Clear all filters"
     },
     market: {
       title: "Global Marketplace",
@@ -748,7 +749,8 @@ export const translations = {
       energy_high: "რთული / ფოკუსირება",
       energy_filter: "გაფილტრეთ ძალისხმევის მიხედვით:",
       daily_budget: "დარჩენილი საქმეები",
-      estimated_time: "ხანგრძლივობა (წთ)"
+      estimated_time: "ხანგრძლივობა (წთ)",
+      clear_filters: "ყველა ფილტრის გასუფთავება"
     },
     market: {
       title: "გლობალური მარკეტი",

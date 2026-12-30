@@ -237,6 +237,7 @@ export const OrganizerView = ({
   // Project modal form states
   const [projectName, setProjectName] = useState('');
   const [projectNameGe, setProjectNameGe] = useState('');
+  const [projectNameError, setProjectNameError] = useState(false);
   const [projectDescription, setProjectDescription] = useState('');
   const [projectDescriptionGe, setProjectDescriptionGe] = useState('');
   const [projectColor, setProjectColor] = useState('#00F2FE');
@@ -270,7 +271,11 @@ export const OrganizerView = ({
 
   const handleSaveProject = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!projectName.trim()) return;
+    if (!projectName.trim()) {
+      setProjectNameError(true);
+      return;
+    }
+    setProjectNameError(false);
 
     if (editingProject && onEditProject) {
       onEditProject(editingProject.id, {
@@ -1550,13 +1555,29 @@ export const OrganizerView = ({
              {viewLayout === 'list' ? (
                 // Flat simple list layout
                 filteredTasks.length === 0 ? (
-                  <div className={cn("p-8 sm:p-12 md:p-16 rounded-2xl text-center space-y-3", currentTheme.card)}>
+                  <div className={cn("p-8 sm:p-12 md:p-16 rounded-2xl text-center space-y-4", currentTheme.card)}>
                      <p className="font-bold text-xs uppercase tracking-widest opacity-60">
                        {language === 'ka' ? 'დავალებები არ მოიძებნა' : 'No tasks match your chosen filters'}
                      </p>
                      <p className="text-[10px] uppercase opacity-40 font-semibold tracking-wider">
                        {language === 'ka' ? 'დაამატეთ ახალი საქმე ან შეცვალეთ ძებნის პარამეტრები' : 'Create a task or clear filters to start'}
                      </p>
+                     {(searchQuery.trim() !== '' || filterStatus !== 'all' || energyFilter !== 'all' || categoryFilter !== null || isCalendarFilterActive) && tasks.length > 0 && (
+                       <button
+                         type="button"
+                         onClick={() => {
+                           setSearchQuery('');
+                           setFilterStatus('all');
+                           setEnergyFilter('all');
+                           setCategoryFilter(null);
+                           setIsCalendarFilterActive(false);
+                           setSelectedCalendarDate(null);
+                         }}
+                         className={cn("mt-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer", currentTheme.button)}
+                       >
+                         {t.clear_filters || (language === 'ka' ? 'ყველა ფილტრის გასუფთავება' : 'Clear all filters')}
+                       </button>
+                     )}
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -2715,17 +2736,34 @@ export const OrganizerView = ({
             <form onSubmit={handleSaveProject} className="space-y-4">
               {/* Project Name (En & Ge) */}
               <div className="space-y-1.5">
-                <label className={cn("text-[9px] uppercase tracking-wider block", currentTheme.label)}>
-                  {language === 'ka' ? 'პროექტის სახელი (სავალდებულო)' : 'Project Name (Required)'}
+                <label className={cn("text-[9px] uppercase tracking-wider block flex items-center justify-between", currentTheme.label)}>
+                  <span>{language === 'ka' ? 'პროექტის სახელი *' : 'Project Name *'}</span>
+                  {projectNameError && (
+                    <span className="text-rose-500 font-bold lowercase">
+                      {language === 'ka' ? 'სავალდებულო' : 'required'}
+                    </span>
+                  )}
                 </label>
                 <input
                   type="text"
-                  required
                   placeholder={language === 'ka' ? 'მაგ: პროდუქტის რედიზაინი' : 'e.g. Q3 Growth Campaign'}
                   value={projectName}
-                  onChange={(e) => setProjectName(e.target.value)}
-                  className={cn("w-full px-4 py-2.5 rounded-xl text-xs font-bold focus:outline-none transition-all", currentTheme.input)}
+                  onChange={(e) => {
+                    setProjectName(e.target.value);
+                    if (projectNameError && e.target.value.trim()) {
+                      setProjectNameError(false);
+                    }
+                  }}
+                  className={cn(
+                    "w-full px-4 py-2.5 rounded-xl text-xs font-bold focus:outline-none transition-all",
+                    projectNameError ? "border-2 border-rose-500 bg-rose-500/10 text-rose-200 placeholder-rose-400/50" : currentTheme.input
+                  )}
                 />
+                {projectNameError && (
+                  <p className="text-[11px] text-rose-500 font-medium mt-1">
+                    {language === 'ka' ? 'პროექტის სახელი სავალდებულოა' : 'Project name is required'}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
