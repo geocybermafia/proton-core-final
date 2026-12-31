@@ -218,7 +218,7 @@ export function ClipUploadModal({
                   onDrop={handleDrop}
                   onClick={() => fileInputRef.current?.click()}
                   className={cn(
-                    "border-2 border-dashed rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center text-center cursor-pointer transition-colors",
+                    "border-2 border-dashed rounded-2xl p-5 sm:p-10 flex flex-col items-center justify-center text-center cursor-pointer transition-colors",
                     dragActive
                       ? "border-proton-accent bg-proton-accent/10"
                       : "border-white/[0.15] bg-white/[0.02] hover:border-proton-accent/50 hover:bg-white/[0.04]"
