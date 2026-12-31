@@ -400,7 +400,7 @@ export function ClipStoreDrawer({
                   </div>
 
                   {/* Tagged Product Header Card */}
-                  {checkoutClip.productInfo && (
+                  {checkoutClip.productInfo ? (
                     <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center gap-3">
                       <div className="w-14 h-14 rounded-xl bg-zinc-900 border border-white/[0.1] overflow-hidden flex-shrink-0 flex items-center justify-center">
                         {checkoutClip.productInfo.image && !failedImgUrls[checkoutClip.productInfo.image] ? (
@@ -426,6 +426,13 @@ export function ClipStoreDrawer({
                           ${checkoutClip.productInfo.price} USD
                         </p>
                       </div>
+                    </div>
+                  ) : (
+                    <div className="p-6 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-center space-y-2">
+                      <ShoppingBag size={28} className="mx-auto text-zinc-500" />
+                      <p className="text-xs font-semibold text-zinc-300">
+                        {language === 'ka' ? 'პროდუქტი აღარ არის ხელმისაწვდომი' : 'Product is no longer available'}
+                      </p>
                     </div>
                   )}
 
