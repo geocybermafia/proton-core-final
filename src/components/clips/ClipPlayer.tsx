@@ -1114,7 +1114,7 @@ export function ClipPlayer({
           </div>
 
           {/* MOBILE RIGHT THUMB ACTION RAIL (Screens < md, positioned safely above Cinema Transport Dock) */}
-          <div className="flex md:hidden absolute right-2.5 bottom-[92px] z-20 flex-col items-center gap-2 pointer-events-none">
+          <div className="flex md:hidden absolute right-3 bottom-[92px] z-20 flex-col items-center gap-2 pointer-events-none">
             {/* Creator Avatar (unified 44x44 tap target) */}
             <button
               type="button"
