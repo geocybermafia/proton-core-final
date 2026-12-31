@@ -813,7 +813,7 @@ export function ClipPlayer({
             // Mobile: edge-to-edge full bleed canvas
             'w-full h-full rounded-none border-0 shadow-none',
             // Desktop: sculpted obsidian Cinema Stage (video stage + below-video transport dock)
-            !isFullscreen && 'md:rounded-[24px] md:border md:border-white/[0.1] md:shadow-[0_24px_80px_rgba(0,0,0,0.85)]',
+            !isFullscreen && 'md:rounded-[24px] md:border md:border-white/[0.1] md:shadow-[0_24px_80px_rgba(0,0,0,0.85)] md:shrink-0',
             !isFullscreen && !isLandscape && !isSquare && 'md:h-full md:max-h-[min(100%,860px)] md:w-fit md:min-w-[310px] md:max-w-[min(calc(100%-5.5rem),520px)]',
             !isFullscreen && isSquare && 'md:h-full md:max-h-[min(100%,720px)] md:w-fit md:min-w-[340px] md:max-w-[min(calc(100%-5.5rem),680px)]',
             !isFullscreen && isLandscape && 'md:w-[min(calc(100%-5.5rem),920px)] md:h-auto md:max-h-full',
@@ -826,7 +826,7 @@ export function ClipPlayer({
           <div
             className={cn(
               'relative w-full flex-1 min-h-0 overflow-hidden bg-black',
-              !isFullscreen && 'md:[aspect-ratio:var(--clip-ratio)]',
+              !isFullscreen && 'md:[aspect-ratio:var(--clip-ratio)] md:shrink-0',
               !isFullscreen && !isLandscape && 'md:w-auto md:mx-auto md:max-w-full'
             )}
           >
