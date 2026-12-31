@@ -1592,8 +1592,8 @@ export const ClipsView: React.FC<ClipsViewProps> = ({
             </div>
           ) : filteredClips.length === 0 ? (
             <div className="w-full h-full flex flex-col items-center justify-center gap-4 text-center p-6 my-auto">
-              <div className="p-5 rounded-3xl bg-white/[0.04] border border-white/[0.08] text-zinc-400">
-                <Video size={36} className="opacity-60" />
+              <div className="p-5 rounded-3xl bg-proton-accent/10 border border-proton-accent/30 text-proton-accent">
+                <Video size={36} />
               </div>
               <div className="space-y-1.5 max-w-xs">
                 <h3 className="text-base font-semibold text-white">
