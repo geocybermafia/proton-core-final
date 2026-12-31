@@ -1628,7 +1628,10 @@ export function ClipPlayer({
           <div className="flex flex-col items-center gap-1">
             <button
               type="button"
-              onClick={onOpenComments}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenComments();
+              }}
               aria-label={language === 'ka' ? `კომენტარები (${commentsCount})` : `Comments (${commentsCount})`}
               className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-white/[0.1] text-white backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center"
             >
@@ -1642,7 +1645,10 @@ export function ClipPlayer({
           {/* Share */}
           <button
             type="button"
-            onClick={() => onShareClip(clip)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onShareClip(clip);
+            }}
             aria-label={language === 'ka' ? 'კლიპის გაზიარება' : 'Share clip'}
             title={language === 'ka' ? 'გაზიარება' : 'Share'}
             className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-white/[0.1] text-white backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center"
@@ -1653,7 +1659,10 @@ export function ClipPlayer({
           {/* Filters */}
           <button
             type="button"
-            onClick={onToggleFiltersPanel}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFiltersPanel();
+            }}
             aria-label={language === 'ka' ? 'ფილტრები' : 'Filters'}
             title={language === 'ka' ? 'ფილტრები' : 'Filters'}
             className={cn(
@@ -1719,7 +1728,10 @@ export function ClipPlayer({
           {clip.creatorId === currentUser?.uid && (
             <button
               type="button"
-              onClick={() => onDeleteClip(clip)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeleteClip(clip);
+              }}
               aria-label={language === 'ka' ? 'კლიპის წაშლა' : 'Delete Clip'}
               title={language === 'ka' ? 'კლიპის წაშლა' : 'Delete Clip'}
               className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-400 backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center"
