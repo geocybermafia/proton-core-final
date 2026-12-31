@@ -177,8 +177,19 @@ export const OrganizerView = ({
     }
   }, [tasks, dailyAnchorTaskId]);
 
+  const [scratchpadStatus, setScratchpadStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+
   useEffect(() => {
-    safeStorage.set('organizer_scratchpad', scratchpad);
+    setScratchpadStatus('saving');
+    const timer = setTimeout(() => {
+      try {
+        safeStorage.set('organizer_scratchpad', scratchpad);
+        setScratchpadStatus('saved');
+      } catch {
+        setScratchpadStatus('idle');
+      }
+    }, 400);
+    return () => clearTimeout(timer);
   }, [scratchpad]);
 
   // UI Toggles & Filter states
@@ -1843,7 +1854,17 @@ export const OrganizerView = ({
                   <label className={cn("text-[9px] uppercase tracking-[0.1em] block ml-1", currentTheme.label)}>
                     {language === 'ka' ? 'სწრაფი ჩანაწერები' : 'Offline Daily Scratchpad'}
                   </label>
-                  <PenTool size={11} className={currentTheme.muted} />
+                  <div className="flex items-center gap-2">
+                    {scratchpadStatus !== 'idle' && (
+                      <span className={cn(
+                        "text-[9px] font-mono px-2 py-0.5 rounded-full transition-all",
+                        scratchpadStatus === 'saving' ? "bg-amber-500/20 text-amber-300 animate-pulse" : "bg-emerald-500/20 text-emerald-300"
+                      )}>
+                        {scratchpadStatus === 'saving' ? (language === 'ka' ? 'ინახება...' : 'Saving...') : (language === 'ka' ? 'შენახულია' : 'Saved')}
+                      </span>
+                    )}
+                    <PenTool size={11} className={currentTheme.muted} />
+                  </div>
                 </div>
                 <textarea
                   placeholder={language === 'ka' 
@@ -2250,6 +2271,14 @@ export const OrganizerView = ({
                     <PenTool size={16} className="text-proton-accent" />
                     {language === 'ka' ? 'დაგეგმვის ჩანიშვნები' : 'Planning Scratchpad'}
                   </h4>
+                  {scratchpadStatus !== 'idle' && (
+                    <span className={cn(
+                      "text-[10px] font-mono px-2.5 py-0.5 rounded-full transition-all",
+                      scratchpadStatus === 'saving' ? "bg-amber-500/20 text-amber-300 animate-pulse" : "bg-emerald-500/20 text-emerald-300"
+                    )}>
+                      {scratchpadStatus === 'saving' ? (language === 'ka' ? 'ინახება...' : 'Saving...') : (language === 'ka' ? 'შენახულია' : 'Saved')}
+                    </span>
+                  )}
                 </div>
                 <textarea
                   placeholder={language === 'ka' 
