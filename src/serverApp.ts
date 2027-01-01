@@ -23,7 +23,7 @@ import {
   analyzeExpiryDate,
   GeminiServiceError
 } from "./lib/gemini-server.js";
-import { GEMINI_LIMITS, validateGeminiRequest } from "./lib/geminiValidation.js";
+import { GEMINI_LIMITS, validateAnalyzeExpiryRequest, validateGeminiRequest } from "./lib/geminiValidation.js";
 import {
   AnalyticsConfigError,
   MarketAnalyticsService,
@@ -985,13 +985,25 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
   apiRouter.post("/gemini", geminiHandler);
 
   apiRouter.post("/gemini/analyze-expiry", async (req, res) => {
-    const lang: 'en' | 'ka' = req.body?.language === 'ka' ? 'ka' : 'en';
+    const validation = validateAnalyzeExpiryRequest(req.body, {
+      contentLengthHeader: req.headers['content-length'],
+      customApiKeyHeader: req.headers['x-custom-api-key'],
+    });
+    if (!validation.ok) {
+      return res.status(validation.status).json({
+        error: validation.error,
+        code: validation.code,
+      });
+    }
+
+    const lang = validation.language;
     try {
-      const { imageBase64, apiKeyOverride } = req.body || {};
-      if (!imageBase64 || typeof imageBase64 !== 'string') {
-        return res.status(400).json({ error: "Missing or invalid imageBase64" });
-      }
-      const result = await analyzeExpiryDate(imageBase64, lang, apiKeyOverride);
+      const result = await analyzeExpiryDate(
+        validation.imageBase64,
+        lang,
+        validation.customApiKey,
+        { mimeType: validation.mimeType }
+      );
       res.json(result);
     } catch (error: any) {
       const safeFallbackByCode: Record<string, { en: string; ka: string }> = {
@@ -1039,6 +1051,14 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
         messageKa: fallback.ka,
       });
     }
+  });
+
+  apiRouter.all("/gemini/analyze-expiry", (_req, res) => {
+    res.setHeader("Allow", "POST");
+    return res.status(405).json({
+      error: "Method Not Allowed. Use POST for /api/gemini/analyze-expiry.",
+      code: "gemini/method-not-allowed",
+    });
   });
 
   // Market Hub Analytics & Healthy Competition Rate Limiters

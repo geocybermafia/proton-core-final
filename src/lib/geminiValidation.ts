@@ -85,14 +85,35 @@ export interface ValidatedGeminiRequest {
 
 export interface RejectedGeminiRequest {
   ok: false;
-  status: 400 | 413;
+  status: 400 | 413 | 415;
   code: string;
   error: string;
 }
 
 export type GeminiValidationResult = ValidatedGeminiRequest | RejectedGeminiRequest;
 
-function fail(status: 400 | 413, code: string, error: string): RejectedGeminiRequest {
+export const ALLOWED_EXPIRY_IMAGE_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+
+export type ExpiryImageMimeType = (typeof ALLOWED_EXPIRY_IMAGE_MIME_TYPES)[number];
+
+export const MAX_EXPIRY_IMAGE_BYTES = Math.floor((GEMINI_LIMITS.MAX_IMAGE_BASE64_CHARS * 3) / 4);
+
+export interface ValidatedAnalyzeExpiryRequest {
+  ok: true;
+  imageBase64: string;
+  mimeType: ExpiryImageMimeType;
+  byteLength: number;
+  language: "en" | "ka";
+  customApiKey?: string;
+}
+
+export type AnalyzeExpiryValidationResult = ValidatedAnalyzeExpiryRequest | RejectedGeminiRequest;
+
+function fail(status: 400 | 413 | 415, code: string, error: string): RejectedGeminiRequest {
   return { ok: false, status, code, error };
 }
 
@@ -919,3 +940,195 @@ export function validateGeminiRequest(
     }
   }
 }
+
+/**
+ * Verifies real image bytes (JPEG, PNG, WebP) so validation never relies on
+ * Content-Type headers or data URI labels alone.
+ */
+export function detectExpiryImageMimeType(buffer: Buffer): ExpiryImageMimeType | null {
+  if (!buffer || buffer.length < 3) return null;
+  // JPEG magic bytes: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "image/jpeg";
+  }
+  // PNG magic bytes: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  // WebP magic bytes: RIFF (0..3) and WEBP (8..11)
+  if (
+    buffer.length >= 12 &&
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+const STRICT_BASE64_REGEX = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * Strict server-side request validator for POST /api/gemini/analyze-expiry.
+ * Validates body object shape, allowed keys, header API key format, language,
+ * MIME allowlist, canonical Base64 encoding, decoded binary magic bytes,
+ * declared-vs-actual MIME consistency, and real payload size limits.
+ */
+export function validateAnalyzeExpiryRequest(
+  body: unknown,
+  options?: {
+    contentLengthHeader?: string | string[] | undefined;
+    customApiKeyHeader?: string | string[] | undefined;
+  }
+): AnalyzeExpiryValidationResult {
+  const keyResult = sanitizeCustomApiKeyHeader(options?.customApiKeyHeader);
+  if (!keyResult.ok) {
+    return keyResult;
+  }
+
+  const rawContentLength = Array.isArray(options?.contentLengthHeader)
+    ? options?.contentLengthHeader[0]
+    : options?.contentLengthHeader;
+  if (typeof rawContentLength === "string" && rawContentLength.trim().length > 0) {
+    const declaredBytes = Number(rawContentLength);
+    if (Number.isFinite(declaredBytes) && declaredBytes > GEMINI_LIMITS.MAX_IMAGE_BODY_BYTES) {
+      return fail(
+        413,
+        "gemini/payload-too-large",
+        `Request payload exceeds maximum allowed size (${GEMINI_LIMITS.MAX_IMAGE_BODY_BYTES} bytes).`
+      );
+    }
+  }
+
+  if (!isPlainObject(body)) {
+    return fail(400, "gemini/invalid-body", "Request body must be a JSON object.");
+  }
+
+  const unexpectedKeys = Object.keys(body).filter((k) => k !== "imageBase64" && k !== "language");
+  if (unexpectedKeys.length > 0) {
+    return fail(
+      400,
+      "gemini/unexpected-fields",
+      `Unexpected field(s) in request body: ${unexpectedKeys.slice(0, 5).join(", ")}.`
+    );
+  }
+
+  const langRes = validateOptionalAppLanguage(body.language, "language");
+  if (!langRes.ok) {
+    return langRes;
+  }
+
+  const rawImage = body.imageBase64;
+  if (rawImage === undefined || rawImage === null) {
+    return fail(400, "gemini/missing-parameter", "Parameter 'imageBase64' is required.");
+  }
+  if (typeof rawImage !== "string") {
+    return fail(400, "gemini/invalid-parameter", "Invalid parameter 'imageBase64': expected string.");
+  }
+
+  const trimmedImage = rawImage.trim();
+  if (trimmedImage.length === 0) {
+    return fail(400, "gemini/missing-parameter", "Parameter 'imageBase64' must be a non-empty string.");
+  }
+  if (trimmedImage.length > GEMINI_LIMITS.MAX_IMAGE_BASE64_CHARS) {
+    return fail(
+      413,
+      "gemini/payload-too-large",
+      `Parameter 'imageBase64' exceeds maximum allowed length (${GEMINI_LIMITS.MAX_IMAGE_BASE64_CHARS} characters).`
+    );
+  }
+
+  const serializedBytes = Buffer.byteLength(JSON.stringify(body), "utf8");
+  if (serializedBytes > GEMINI_LIMITS.MAX_IMAGE_BODY_BYTES) {
+    return fail(
+      413,
+      "gemini/payload-too-large",
+      `Request payload size exceeds maximum allowed limit (${GEMINI_LIMITS.MAX_IMAGE_BODY_BYTES} bytes).`
+    );
+  }
+
+  const dataUriMatch = /^data:([a-zA-Z0-9.+\/-]+);base64,(.*)$/s.exec(trimmedImage);
+  if (!dataUriMatch) {
+    return fail(
+      400,
+      "gemini/invalid-image-format",
+      "Invalid 'imageBase64': expected a valid Base64 image data URI (JPEG, PNG, or WebP)."
+    );
+  }
+
+  const rawMime = dataUriMatch[1].toLowerCase();
+  const normalizedDeclaredMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  if (!ALLOWED_EXPIRY_IMAGE_MIME_TYPES.includes(normalizedDeclaredMime as ExpiryImageMimeType)) {
+    return fail(
+      415,
+      "gemini/unsupported-media-type",
+      "Unsupported image MIME type. Allowed types: image/jpeg, image/png, image/webp."
+    );
+  }
+  const declaredMime = normalizedDeclaredMime as ExpiryImageMimeType;
+
+  const base64Data = dataUriMatch[2];
+  if (
+    base64Data.length < 4 ||
+    base64Data.length % 4 !== 0 ||
+    !STRICT_BASE64_REGEX.test(base64Data)
+  ) {
+    return fail(400, "gemini/invalid-base64", "Invalid Base64 image payload.");
+  }
+
+  const decodedBuffer = Buffer.from(base64Data, "base64");
+  if (decodedBuffer.length === 0 || decodedBuffer.toString("base64") !== base64Data) {
+    return fail(400, "gemini/invalid-base64", "Corrupted or non-canonical Base64 image payload.");
+  }
+
+  if (decodedBuffer.length > MAX_EXPIRY_IMAGE_BYTES) {
+    return fail(
+      413,
+      "gemini/payload-too-large",
+      `Decoded image exceeds maximum allowed size (${MAX_EXPIRY_IMAGE_BYTES} bytes).`
+    );
+  }
+
+  const detectedMime = detectExpiryImageMimeType(decodedBuffer);
+  if (!detectedMime) {
+    return fail(
+      400,
+      "gemini/invalid-image-content",
+      "Image content does not match a valid JPEG, PNG, or WebP binary signature."
+    );
+  }
+
+  if (detectedMime !== declaredMime) {
+    return fail(
+      400,
+      "gemini/mime-mismatch",
+      "Declared image MIME type does not match the actual image content."
+    );
+  }
+
+  return {
+    ok: true,
+    imageBase64: `data:${detectedMime};base64,${base64Data}`,
+    mimeType: detectedMime,
+    byteLength: decodedBuffer.length,
+    language: langRes.value,
+    customApiKey: keyResult.value,
+  };
+}
+

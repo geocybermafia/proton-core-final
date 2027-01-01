@@ -1256,7 +1256,7 @@ export async function analyzeExpiryDate(
   imageBase64: string,
   appLanguage: 'en' | 'ka' = 'ka',
   apiKeyOverride?: string,
-  deps?: { aiClient?: Pick<GoogleGenAI, 'models'> }
+  deps?: { aiClient?: Pick<GoogleGenAI, 'models'>; mimeType?: 'image/jpeg' | 'image/png' | 'image/webp' }
 ): Promise<ExpiryAnalysisResult> {
   const startTime = performance.now();
   const isKa = appLanguage === 'ka';
@@ -1275,7 +1275,7 @@ export async function analyzeExpiryDate(
     const cleanBase64 = imageBase64.replace(/^data:image\/[a-z0-9]+;base64,/, "");
     const imagePart = {
       inlineData: {
-        mimeType: "image/jpeg",
+        mimeType: deps?.mimeType || "image/jpeg",
         data: cleanBase64,
       },
     };
