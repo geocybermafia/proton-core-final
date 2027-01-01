@@ -335,6 +335,45 @@ export function processPixelBuffer(
   return output;
 }
 
+export const AI_CROP_MIN_DIMENSION = 16;
+export const AI_CROP_MAX_DIMENSION = 1600;
+export const AI_READING_AREA_PADDING_RATIO = 0.12;
+export const AI_MIN_DATA_URL_LENGTH = 100;
+
+function clipSourceRect(
+  rawSx: number,
+  rawSy: number,
+  rawSw: number,
+  rawSh: number,
+  source: ViewportSize,
+  minDimension: number = 1
+): SourceCropRect | null {
+  if (
+    !Number.isFinite(rawSx) ||
+    !Number.isFinite(rawSy) ||
+    !Number.isFinite(rawSw) ||
+    !Number.isFinite(rawSh) ||
+    rawSw <= 0 ||
+    rawSh <= 0
+  ) {
+    return null;
+  }
+
+  const left = Math.max(0, Math.floor(rawSx));
+  const top = Math.max(0, Math.floor(rawSy));
+  const right = Math.min(source.width, Math.ceil(rawSx + rawSw));
+  const bottom = Math.min(source.height, Math.ceil(rawSy + rawSh));
+
+  const sw = right - left;
+  const sh = bottom - top;
+
+  if (sw < minDimension || sh < minDimension) {
+    return null;
+  }
+
+  return { sx: left, sy: top, sw, sh };
+}
+
 /**
  * Maps a centered Reading Area overlay on the stage back to exact source pixel coordinates
  * accounting for `object-cover`, `panOffset`, and `scale`.
@@ -352,7 +391,9 @@ export function computeReadingAreaSourceRect(
     source.width <= 0 ||
     source.height <= 0 ||
     !Number.isFinite(scale) ||
-    scale <= 0
+    scale <= 0 ||
+    !Number.isFinite(panOffset.x) ||
+    !Number.isFinite(panOffset.y)
   ) {
     return null;
   }
@@ -374,10 +415,136 @@ export function computeReadingAreaSourceRect(
   const rawSw = boxWidth / effectiveDenominator;
   const rawSh = boxHeight / effectiveDenominator;
 
-  const sx = Math.max(0, Math.min(source.width - 1, Math.floor(rawSx)));
-  const sy = Math.max(0, Math.min(source.height - 1, Math.floor(rawSy)));
-  const sw = Math.max(1, Math.min(source.width - sx, Math.round(rawSw)));
-  const sh = Math.max(1, Math.min(source.height - sy, Math.round(rawSh)));
+  return clipSourceRect(rawSx, rawSy, rawSw, rawSh, source, 1);
+}
 
-  return { sx, sy, sw, sh };
+/**
+ * Computes the source pixel rectangle to send to AI expiry analysis.
+ * - When Reading Area is active: crops the Reading Area (with small context margin so edge digits aren't sliced)
+ *   accounting for `object-cover`, `panOffset`, and `scale`.
+ * - When Reading Area is inactive: crops the exact visible stage viewport accounting for `object-cover`,
+ *   `panOffset`, and `scale`.
+ * Returns `null` if coordinates are invalid, out of bounds, or smaller than `minDimension`.
+ */
+export function computeAiCropSourceRect(
+  stage: ViewportSize,
+  source: ViewportSize,
+  panOffset: Point2D,
+  scale: number,
+  readingAreaActive: boolean,
+  options?: {
+    areaFraction?: { widthRatio: number; heightRatio: number };
+    paddingRatio?: number;
+    minDimension?: number;
+  }
+): SourceCropRect | null {
+  if (
+    stage.width <= 0 ||
+    stage.height <= 0 ||
+    source.width <= 0 ||
+    source.height <= 0 ||
+    !Number.isFinite(scale) ||
+    scale <= 0 ||
+    !Number.isFinite(panOffset.x) ||
+    !Number.isFinite(panOffset.y)
+  ) {
+    return null;
+  }
+
+  const minDimension = options?.minDimension ?? AI_CROP_MIN_DIMENSION;
+
+  if (readingAreaActive) {
+    const coverScale = Math.max(stage.width / source.width, stage.height / source.height);
+    const effectiveDenominator = coverScale * scale;
+    if (effectiveDenominator <= 0) return null;
+
+    const areaFraction = options?.areaFraction ?? { widthRatio: 0.76, heightRatio: 0.22 };
+    const boxWidth = Math.min(300, stage.width * areaFraction.widthRatio);
+    const boxHeight = Math.min(120, Math.max(56, stage.height * areaFraction.heightRatio));
+
+    const stageCenterX = stage.width / 2;
+    const stageCenterY = stage.height / 2;
+    const boxLeft = stageCenterX - boxWidth / 2;
+    const boxTop = stageCenterY - boxHeight / 2;
+
+    const baseSx = source.width / 2 + (boxLeft - stageCenterX - panOffset.x) / effectiveDenominator;
+    const baseSy = source.height / 2 + (boxTop - stageCenterY - panOffset.y) / effectiveDenominator;
+    const baseSw = boxWidth / effectiveDenominator;
+    const baseSh = boxHeight / effectiveDenominator;
+
+    // Verify the Reading Area itself actually intersects the frame before adding padding
+    const baseClipped = clipSourceRect(baseSx, baseSy, baseSw, baseSh, source, minDimension);
+    if (!baseClipped) {
+      return null;
+    }
+
+    const paddingRatio = Math.max(0, options?.paddingRatio ?? AI_READING_AREA_PADDING_RATIO);
+    const padX = baseSw * paddingRatio;
+    const padY = baseSh * paddingRatio;
+
+    return clipSourceRect(
+      baseSx - padX,
+      baseSy - padY,
+      baseSw + padX * 2,
+      baseSh + padY * 2,
+      source,
+      minDimension
+    );
+  }
+
+  // Full visible stage viewport (accounts for object-cover, zoom, and pan)
+  const coverScale = Math.max(stage.width / source.width, stage.height / source.height);
+  const effectiveDenominator = coverScale * scale;
+  if (effectiveDenominator <= 0) return null;
+
+  const rawSx = source.width / 2 + (-stage.width / 2 - panOffset.x) / effectiveDenominator;
+  const rawSy = source.height / 2 + (-stage.height / 2 - panOffset.y) / effectiveDenominator;
+  const rawSw = stage.width / effectiveDenominator;
+  const rawSh = stage.height / effectiveDenominator;
+
+  return clipSourceRect(rawSx, rawSy, rawSw, rawSh, source, minDimension);
+}
+
+/**
+ * Computes aspect-preserving target dimensions for the AI crop canvas,
+ * capping the largest dimension to `maxDimension` without upscaling blurry pixels.
+ */
+export function computeAiTargetDimensions(
+  crop: SourceCropRect,
+  maxDimension: number = AI_CROP_MAX_DIMENSION
+): ViewportSize | null {
+  if (
+    !Number.isFinite(crop.sw) ||
+    !Number.isFinite(crop.sh) ||
+    crop.sw <= 0 ||
+    crop.sh <= 0 ||
+    !Number.isFinite(maxDimension) ||
+    maxDimension < 1
+  ) {
+    return null;
+  }
+
+  const maxSide = Math.max(crop.sw, crop.sh);
+  if (maxSide <= maxDimension) {
+    return {
+      width: Math.max(1, Math.round(crop.sw)),
+      height: Math.max(1, Math.round(crop.sh)),
+    };
+  }
+
+  const ratio = maxDimension / maxSide;
+  return {
+    width: Math.max(1, Math.round(crop.sw * ratio)),
+    height: Math.max(1, Math.round(crop.sh * ratio)),
+  };
+}
+
+/**
+ * Validates that an encoded canvas output is a non-empty JPEG base64 data URI before sending to AI.
+ */
+export function validateAiEncodedImageDataUrl(dataUrl: unknown): boolean {
+  if (typeof dataUrl !== 'string') return false;
+  if (!dataUrl.startsWith('data:image/jpeg;base64,')) return false;
+  const base64Part = dataUrl.slice('data:image/jpeg;base64,'.length).trim();
+  return base64Part.length >= AI_MIN_DATA_URL_LENGTH;
 }

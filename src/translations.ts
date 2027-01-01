@@ -630,7 +630,8 @@ export const translations = {
       errAnalysisFallback: "AI analysis error: {message}",
       errDateRequired: "Please enter a date before confirming.",
       errDateInvalid: "Invalid date. Please enter a valid calendar date in DD.MM.YYYY, YYYY-MM-DD, or MM/YYYY format.",
-      errDuplicateEntry: "This entry (same date and recognized text) is already saved."
+      errDuplicateEntry: "This entry (same date and recognized text) is already saved.",
+      errCropFailed: "Could not capture the selected reading area. Adjust the frame and try again."
     }
   },
   ka: {
@@ -1264,7 +1265,8 @@ export const translations = {
       errAnalysisFallback: "მოხდა შეცდომა AI ანალიზისას: {message}",
       errDateRequired: "გთხოვთ შეიყვანოთ თარიღი დადასტურებამდე.",
       errDateInvalid: "არასწორი თარიღი. გამოიყენეთ რეალური თარიღი ფორმატით: DD.MM.YYYY, YYYY-MM-DD ან MM/YYYY.",
-      errDuplicateEntry: "ეს ჩანაწერი (იგივე თარიღი და ამოცნობილი ტექსტი) უკვე შენახულია."
+      errDuplicateEntry: "ეს ჩანაწერი (იგივე თარიღი და ამოცნობილი ტექსტი) უკვე შენახულია.",
+      errCropFailed: "არჩეული წაკითხვის ზონის ამოჭრა ვერ მოხერხდა. გაასწორეთ კადრი და სცადეთ ხელახლა."
     }
   }
 };

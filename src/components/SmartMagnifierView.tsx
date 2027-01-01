@@ -53,10 +53,13 @@ import {
   ADJUSTMENT_LIMITS,
   buildLiveVideoCssFilter,
   clampAdjustment,
+  computeAiCropSourceRect,
+  computeAiTargetDimensions,
   computeReadingAreaSourceRect,
   hasActiveEnhancements,
   processPixelBuffer,
   resolveReadabilityParams,
+  validateAiEncodedImageDataUrl,
   type ReadabilityAdjustments,
   type ReadabilityMode,
 } from '../lib/magnifierImageProcessing';
@@ -237,8 +240,15 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   );
 
   const handleRecognizeExpiry = async () => {
-    if (!isFrozen || !frozenCanvasRef.current) return;
+    if (!isFrozen) return;
     setExpiryError(null);
+
+    if (!originalFrozenImageDataRef.current || !stageRef.current) {
+      setExpiryError(t.errCropFailed);
+      setShowExpiryModal(false);
+      return;
+    }
+
     setIsAnalyzingExpiry(true);
 
     try {
@@ -255,8 +265,73 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         return;
       }
 
-      const canvas = frozenCanvasRef.current;
-      const base64 = canvas.toDataURL('image/jpeg', 0.9);
+      const originalFrame = originalFrozenImageDataRef.current;
+      const stage = stageRef.current;
+      const activeCropScale = computeFrozenScale(zoomRef.current, frozenBaseHwZoom);
+      const cropRect = computeAiCropSourceRect(
+        { width: stage.clientWidth, height: stage.clientHeight },
+        { width: originalFrame.width, height: originalFrame.height },
+        panOffsetRef.current,
+        activeCropScale,
+        readingAreaActive
+      );
+
+      if (!cropRect) {
+        setExpiryError(t.errCropFailed);
+        setShowExpiryModal(false);
+        return;
+      }
+
+      const targetSize = computeAiTargetDimensions(cropRect);
+      if (!targetSize) {
+        setExpiryError(t.errCropFailed);
+        setShowExpiryModal(false);
+        return;
+      }
+
+      // Draw from the untouched original frame so visual preview filters (invert, high_contrast, sharp_text)
+      // never distort characters or degrade AI recognition accuracy.
+      const sourceCanvas = document.createElement('canvas');
+      sourceCanvas.width = originalFrame.width;
+      sourceCanvas.height = originalFrame.height;
+      const sourceCtx = sourceCanvas.getContext('2d');
+      if (!sourceCtx) {
+        setExpiryError(t.errCropFailed);
+        setShowExpiryModal(false);
+        return;
+      }
+      sourceCtx.putImageData(originalFrame, 0, 0);
+
+      const cropCanvas = document.createElement('canvas');
+      cropCanvas.width = targetSize.width;
+      cropCanvas.height = targetSize.height;
+      const cropCtx = cropCanvas.getContext('2d');
+      if (!cropCtx) {
+        setExpiryError(t.errCropFailed);
+        setShowExpiryModal(false);
+        return;
+      }
+
+      cropCtx.imageSmoothingEnabled = true;
+      cropCtx.imageSmoothingQuality = 'high';
+      cropCtx.drawImage(
+        sourceCanvas,
+        cropRect.sx,
+        cropRect.sy,
+        cropRect.sw,
+        cropRect.sh,
+        0,
+        0,
+        targetSize.width,
+        targetSize.height
+      );
+
+      const base64 = cropCanvas.toDataURL('image/jpeg', 0.92);
+      if (!validateAiEncodedImageDataUrl(base64)) {
+        setExpiryError(t.errCropFailed);
+        setShowExpiryModal(false);
+        return;
+      }
 
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
