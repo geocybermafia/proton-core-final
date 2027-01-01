@@ -516,3 +516,140 @@ export function isDuplicateExpiryCheck(
   );
 }
 
+/**
+ * Matches the existing confidence color scale already used in SmartMagnifierView:
+ * - >= 0.80 (80%): high confidence (green)
+ * - 0.50 .. 0.79 (50%..79%): medium confidence (amber)
+ * - < 0.50 (<50%) or invalid: low confidence (red)
+ */
+export const EXPIRY_HIGH_CONFIDENCE_THRESHOLD = 0.8;
+export const EXPIRY_MEDIUM_CONFIDENCE_THRESHOLD = 0.5;
+
+const CONFIRMABLE_EXPIRY_DATE_TYPES = new Set(['EXP', 'BB']);
+
+export interface ExpiryConfirmationCandidate {
+  detectedDate: string;
+  dateType: string;
+  confidence: number;
+  needsConfirmation: boolean;
+}
+
+export type ExpiryConfirmationRejectionReason =
+  | 'missing_result'
+  | 'ambiguous_date'
+  | 'mfg_date'
+  | 'unsupported_date_type'
+  | 'empty_detected_date'
+  | 'invalid_detected_date'
+  | 'empty_date'
+  | 'invalid_date'
+  | 'low_confidence'
+  | 'needs_confirmation';
+
+export type ExpiryConfirmationEvaluation =
+  | {
+      canConfirm: true;
+      requiresManualVerification: boolean;
+      value: string;
+      format: ExpiryDateFormat;
+      normalizedKey: string;
+    }
+  | {
+      canConfirm: false;
+      requiresManualVerification: boolean;
+      reason: ExpiryConfirmationRejectionReason;
+    };
+
+/**
+ * Single authoritative guard for confirming an AI-recognized expiry date.
+ * Must be executed inside the confirmation handler itself (not only in UI button state).
+ */
+export function evaluateExpiryConfirmation(
+  aiResult: ExpiryConfirmationCandidate | null | undefined,
+  editableDate: string,
+  userVerified: boolean = false
+): ExpiryConfirmationEvaluation {
+  if (!aiResult) {
+    return {
+      canConfirm: false,
+      requiresManualVerification: false,
+      reason: 'missing_result',
+    };
+  }
+
+  const normalizedType = typeof aiResult.dateType === 'string'
+    ? aiResult.dateType.trim().toUpperCase()
+    : '';
+
+  if (normalizedType === 'AMBIGUOUS') {
+    return {
+      canConfirm: false,
+      requiresManualVerification: false,
+      reason: 'ambiguous_date',
+    };
+  }
+
+  if (normalizedType === 'MFG') {
+    return {
+      canConfirm: false,
+      requiresManualVerification: false,
+      reason: 'mfg_date',
+    };
+  }
+
+  if (!CONFIRMABLE_EXPIRY_DATE_TYPES.has(normalizedType)) {
+    return {
+      canConfirm: false,
+      requiresManualVerification: false,
+      reason: 'unsupported_date_type',
+    };
+  }
+
+  const detectedValidation = validateExpiryDateInput(aiResult.detectedDate);
+  if (!detectedValidation.valid) {
+    return {
+      canConfirm: false,
+      requiresManualVerification: false,
+      reason: detectedValidation.reason === 'empty'
+        ? 'empty_detected_date'
+        : 'invalid_detected_date',
+    };
+  }
+
+  const editableValidation = validateExpiryDateInput(editableDate);
+  if (!editableValidation.valid) {
+    return {
+      canConfirm: false,
+      requiresManualVerification: false,
+      reason: editableValidation.reason === 'empty' ? 'empty_date' : 'invalid_date',
+    };
+  }
+
+  const hasValidConfidence =
+    typeof aiResult.confidence === 'number' &&
+    Number.isFinite(aiResult.confidence) &&
+    aiResult.confidence >= 0 &&
+    aiResult.confidence <= 1;
+  const isLowConfidence =
+    !hasValidConfidence || aiResult.confidence < EXPIRY_HIGH_CONFIDENCE_THRESHOLD;
+  const requiresManualVerification =
+    aiResult.needsConfirmation === true || isLowConfidence;
+
+  if (requiresManualVerification && !userVerified) {
+    return {
+      canConfirm: false,
+      requiresManualVerification: true,
+      reason: isLowConfidence ? 'low_confidence' : 'needs_confirmation',
+    };
+  }
+
+  return {
+    canConfirm: true,
+    requiresManualVerification,
+    value: editableValidation.value,
+    format: editableValidation.format,
+    normalizedKey: editableValidation.normalizedKey,
+  };
+}
+
+

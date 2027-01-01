@@ -43,8 +43,11 @@ import {
   getTorchCapability,
   setTorchEnabled,
   applyTapToFocus,
-  validateExpiryDateInput,
   isDuplicateExpiryCheck,
+  evaluateExpiryConfirmation,
+  EXPIRY_HIGH_CONFIDENCE_THRESHOLD,
+  EXPIRY_MEDIUM_CONFIDENCE_THRESHOLD,
+  type ExpiryConfirmationRejectionReason,
   type CameraErrorInfo,
   type HardwareZoomRange,
   type Point2D,
@@ -175,6 +178,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     needsConfirmation: boolean;
   } | null>(null);
   const [editableDate, setEditableDate] = useState('');
+  const [manualVerificationChecked, setManualVerificationChecked] = useState(false);
   const [showExpiryModal, setShowExpiryModal] = useState(false);
   const [showSavedChecks, setShowSavedChecks] = useState(false);
   const [savedChecks, setSavedChecks] = useState<SavedExpiryCheck[]>(() =>
@@ -386,6 +390,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       setExpiryError(null);
       setAiExpiryResult(data);
       setEditableDate(data.detectedDate || '');
+      setManualVerificationChecked(false);
       setShowExpiryModal(true);
     } catch (err: any) {
       const fallbackMsg = t.errAnalysisFallback.replace(
@@ -399,14 +404,43 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     }
   };
 
+  const getConfirmationErrorMessage = (reason: ExpiryConfirmationRejectionReason): string => {
+    switch (reason) {
+      case 'ambiguous_date':
+        return t.errConfirmAmbiguous;
+      case 'mfg_date':
+        return t.errConfirmMfg;
+      case 'unsupported_date_type':
+        return t.errConfirmUnsupportedType;
+      case 'empty_detected_date':
+      case 'invalid_detected_date':
+      case 'missing_result':
+        return t.errConfirmInvalidDetectedDate;
+      case 'empty_date':
+        return t.errDateRequired;
+      case 'invalid_date':
+        return t.errDateInvalid;
+      case 'low_confidence':
+      case 'needs_confirmation':
+        return t.errConfirmVerificationRequired;
+    }
+  };
+
+  const confirmationEvaluation = evaluateExpiryConfirmation(
+    aiExpiryResult,
+    editableDate,
+    manualVerificationChecked
+  );
+
   const handleConfirmExpiry = () => {
-    const validation = validateExpiryDateInput(editableDate);
-    if (!validation.valid) {
-      setExpiryError(
-        validation.reason === 'empty'
-          ? t.errDateRequired
-          : t.errDateInvalid
-      );
+    // Re-validate authoritatively on every invocation (never trust UI button state alone)
+    const check = evaluateExpiryConfirmation(
+      aiExpiryResult,
+      editableDate,
+      manualVerificationChecked
+    );
+    if (!check.canConfirm) {
+      setExpiryError(getConfirmationErrorMessage(check.reason));
       return;
     }
 
@@ -414,14 +448,14 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     const existingChecks = loadSavedExpiryChecks(uid);
     const rawText = aiExpiryResult?.originalText || '';
 
-    if (isDuplicateExpiryCheck(existingChecks, { expDate: validation.value, rawText })) {
+    if (isDuplicateExpiryCheck(existingChecks, { expDate: check.value, rawText })) {
       setExpiryError(t.errDuplicateEntry);
       return;
     }
 
     const entry: SavedExpiryCheck = {
       id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      expDate: validation.value,
+      expDate: check.value,
       confirmedAt: Date.now(),
       rawText,
     };
@@ -430,6 +464,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     persistSavedExpiryChecks(uid, nextChecks);
     setSavedChecks(nextChecks);
     setExpiryError(null);
+    setManualVerificationChecked(false);
     onConfirm?.(entry);
     setShowExpiryModal(false);
   };
@@ -1781,9 +1816,9 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                   const confidenceColorClass =
                     confidencePercent === null
                       ? 'text-rose-500'
-                      : confidencePercent >= 80
+                      : confidencePercent >= EXPIRY_HIGH_CONFIDENCE_THRESHOLD * 100
                         ? 'text-emerald-400'
-                        : confidencePercent >= 50
+                        : confidencePercent >= EXPIRY_MEDIUM_CONFIDENCE_THRESHOLD * 100
                           ? 'text-amber-400'
                           : 'text-rose-500';
                   return (
@@ -1823,6 +1858,48 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                 </span>
                 {aiExpiryResult.explanation}
               </div>
+
+              {confirmationEvaluation.requiresManualVerification && (
+                <label className="text-xs text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2.5 flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={manualVerificationChecked}
+                    onChange={(e) => {
+                      setManualVerificationChecked(e.target.checked);
+                      if (expiryError) setExpiryError(null);
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-proton-accent shrink-0 cursor-pointer"
+                  />
+                  <span className="leading-snug">
+                    <span className="font-semibold block mb-0.5">
+                      {!confirmationEvaluation.canConfirm && confirmationEvaluation.reason === 'low_confidence'
+                        ? t.manualVerifyTitleLowConfidence
+                        : typeof aiExpiryResult.confidence !== 'number' ||
+                            !Number.isFinite(aiExpiryResult.confidence) ||
+                            aiExpiryResult.confidence < 0 ||
+                            aiExpiryResult.confidence > 1 ||
+                            aiExpiryResult.confidence < EXPIRY_HIGH_CONFIDENCE_THRESHOLD
+                          ? t.manualVerifyTitleLowConfidence
+                          : t.manualVerifyTitleNeedsConfirmation}
+                    </span>
+                    <span className="text-proton-text">{t.manualVerifyCheckbox}</span>
+                  </span>
+                </label>
+              )}
+
+              {!confirmationEvaluation.canConfirm &&
+                !confirmationEvaluation.requiresManualVerification &&
+                confirmationEvaluation.reason !== 'empty_date' &&
+                confirmationEvaluation.reason !== 'invalid_date' && (
+                  <div
+                    role="alert"
+                    className="text-xs text-rose-500 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2 flex items-start gap-2"
+                  >
+                    <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                    <span>{getConfirmationErrorMessage(confirmationEvaluation.reason)}</span>
+                  </div>
+                )}
+
               {expiryError && (
                 <div
                   role="alert"
@@ -1849,7 +1926,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               <button
                 type="button"
                 onClick={handleConfirmExpiry}
-                className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-lg"
+                disabled={!confirmationEvaluation.canConfirm}
+                className="flex-1 h-11 min-h-[44px] px-4 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-lg disabled:opacity-40 disabled:pointer-events-none"
               >
                 <CheckCircle2 size={16} />
                 <span>{t.confirm}</span>

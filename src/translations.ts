@@ -631,7 +631,15 @@ export const translations = {
       errDateRequired: "Please enter a date before confirming.",
       errDateInvalid: "Invalid date. Please enter a valid calendar date in DD.MM.YYYY, YYYY-MM-DD, or MM/YYYY format.",
       errDuplicateEntry: "This entry (same date and recognized text) is already saved.",
-      errCropFailed: "Could not capture the selected reading area. Adjust the frame and try again."
+      errCropFailed: "Could not capture the selected reading area. Adjust the frame and try again.",
+      errConfirmAmbiguous: "Unclear / ambiguous results cannot be saved as a confirmed expiry date. Retake a clearer photo and try again.",
+      errConfirmMfg: "This is a manufacturing date (MFG), not an expiry date (EXP). It cannot be saved as an expiry entry.",
+      errConfirmUnsupportedType: "Only expiry (EXP) or best-before (BB) dates can be saved as confirmed expiry entries.",
+      errConfirmInvalidDetectedDate: "No valid expiry date was detected by AI, so this result cannot be saved as confirmed. Retake a clearer photo and retry.",
+      errConfirmVerificationRequired: "Additional verification required. Inspect the package label carefully and check the confirmation box below.",
+      manualVerifyTitleLowConfidence: "Low confidence result — please inspect the printed date on the package before confirming.",
+      manualVerifyTitleNeedsConfirmation: "This result requires manual confirmation — verify the printed date on the package before saving.",
+      manualVerifyCheckbox: "I personally checked the printed date on the package and confirm it is an expiry date."
     }
   },
   ka: {
@@ -1266,7 +1274,15 @@ export const translations = {
       errDateRequired: "გთხოვთ შეიყვანოთ თარიღი დადასტურებამდე.",
       errDateInvalid: "არასწორი თარიღი. გამოიყენეთ რეალური თარიღი ფორმატით: DD.MM.YYYY, YYYY-MM-DD ან MM/YYYY.",
       errDuplicateEntry: "ეს ჩანაწერი (იგივე თარიღი და ამოცნობილი ტექსტი) უკვე შენახულია.",
-      errCropFailed: "არჩეული წაკითხვის ზონის ამოჭრა ვერ მოხერხდა. გაასწორეთ კადრი და სცადეთ ხელახლა."
+      errCropFailed: "არჩეული წაკითხვის ზონის ამოჭრა ვერ მოხერხდა. გაასწორეთ კადრი და სცადეთ ხელახლა.",
+      errConfirmAmbiguous: "გაურკვეველი (AMBIGUOUS) შედეგი ვერ შეინახება დადასტურებულ ვადად. გადაიღეთ უფრო მკაფიო კადრი და სცადეთ თავიდან.",
+      errConfirmMfg: "ეს არის დამზადების თარიღი (MFG) და არა ვარგისიანობის ვადა (EXP). მისი შენახვა ვარგისიანობის ვადად შეუძლებელია.",
+      errConfirmUnsupportedType: "დადასტურებულ ვადად შეიძლება შეინახოს მხოლოდ ვარგისიანობის (EXP) ან Best Before (BB) თარიღი.",
+      errConfirmInvalidDetectedDate: "AI-მ ვერ ამოიცნო ვალიდური თარიღი, ამიტომ შედეგი ვერ შეინახება დადასტურებულ ვადად. გადაიღეთ უფრო მკაფიო კადრი და სცადეთ თავიდან.",
+      errConfirmVerificationRequired: "საჭიროა დამატებითი გადამოწმება. გადაამოწმეთ თარიღი შეფუთვაზე და მონიშნეთ დადასტურების უჯრა ქვემოთ.",
+      manualVerifyTitleLowConfidence: "დაბალი სანდოობის შედეგი — დადასტურებამდე გადაამოწმეთ ეტიკეტზე დაბეჭდილი თარიღი.",
+      manualVerifyTitleNeedsConfirmation: "ეს შედეგი საჭიროებს დამატებით გადამოწმებას — დადასტურებამდე შეამოწმეთ თარიღი შეფუთვაზე.",
+      manualVerifyCheckbox: "პირადად გადავამოწმე შეფუთვაზე დაბეჭდილი თარიღი და ვადასტურებ, რომ ეს ვარგისიანობის ვადაა."
     }
   }
 };
