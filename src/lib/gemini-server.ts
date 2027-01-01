@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type, Modality } from "@google/genai";
 import { Persona, GeminiMetadata, ClipIssue } from "../types";
 import { GEMINI_LIMITS } from "./geminiValidation";
+import { SUPPORTED_EXPIRY_DATE_FORMATS, validateExpiryDateInput } from "./magnifierUtils";
 
 export interface TaskPlan {
   materials: { item: string; cost: string }[];
@@ -1279,16 +1280,20 @@ export async function analyzeExpiryDate(
       },
     };
 
+    const formatsList = SUPPORTED_EXPIRY_DATE_FORMATS.join(", ");
     const prompt = appLanguage === 'ka'
       ? `შენ ხარ ექსპერტი კომპიუტერული მხედველობისა და ვარგისიანობის ვადების ანალიზის ინჟინერი. შეისწავლე მოწოდებული სურათი (რომელიც ასახავს პროდუქტის, ბოთლის ან ქილის ეტიკეტს/წარწერას). 
 ამოიცანი ვარგისიანობის თარიღი, დამზადების თარიღი ან Best Before თარიღი. 
 გაითვალისწინე:
 - არასდროს გამოიგონო ან მიაწერო გამოტოვებული ციფრები.
+- detectedDate-ში დაშვებულია მხოლოდ შემდეგი ფორმატები: ${formatsList}.
+- არ გამოიყენო MM-YYYY ან სხვა არასტანდარტული ფორმატი.
+- თუ ეტიკეტზე მხოლოდ თვე და წელია (მაგ: 10/2026 ან 10.2026), დააბრუნე ზუსტად MM/YYYY ან MM.YYYY ფორმატში და არასდროს გამოიგონო დღე.
 - გაარჩიე დამზადების თარიღი (MFG), ვარგისიანობის ვადა (EXP) და Best Before (BB).
-- თუ თარიღი ბუნდოვანია ან ვერ იკითხება, დააფიქსირე detectedDate როგორც "", dateType როგორც "AMBIGUOUS" და explanation-ში აღწერე რა ჩანს.
+- თუ თარიღი ბუნდოვანია, არასრულია, არარსებულია ან ვერ იკითხება, დააფიქსირე detectedDate როგორც "", dateType როგორც "AMBIGUOUS", needsConfirmation როგორც true და explanation-ში აღწერე რა ჩანს.
 პასუხი დააბრუნე ექსკლუზიურად JSON ფორმატში შემდეგი სქემით:
 {
-  "detectedDate": "თარიღი (მაგ: 2026-10-15 ან 10.2026) ან ცარიელი სტრიქონი თუ ვერ მოიძებნა",
+  "detectedDate": "მხოლოდ ერთ-ერთი ფორმატი: ${formatsList} (მაგ: 15.10.2026, 2026-10-15, 10/2026 ან 10.2026) ან ცარიელი სტრიქონი თუ ვერ მოიძებნა",
   "dateType": "EXP" | "MFG" | "BB" | "OTHER" | "AMBIGUOUS",
   "confidence": 0.0 - 1.0,
   "originalText": "სურათზე ნაპოვნი ზუსტი ორიგინალი ტექსტი",
@@ -1297,10 +1302,16 @@ export async function analyzeExpiryDate(
 }`
       : `You are an expert computer vision and expiry date recognition specialist for retail inventory. Analyze the provided product package image.
 Identify printed dates (Expiry Date, Best Before, Manufacturing Date).
-Distinguish carefully between MFG, EXP, BB, or other markings. Do not fabricate missing digits. If unreadable, set detectedDate to "", dateType to "AMBIGUOUS".
+Rules:
+- Distinguish carefully between MFG, EXP, BB, or other markings.
+- Do not fabricate missing digits.
+- detectedDate MUST use ONLY one of these exact formats: ${formatsList}.
+- Do NOT output MM-YYYY or any other unapproved format.
+- If only month and year are printed (e.g., 10/2026 or 10.2026), return MM/YYYY or MM.YYYY exactly and NEVER invent a day.
+- If the date is unreadable, incomplete, ambiguous, or invalid, set detectedDate to "", dateType to "AMBIGUOUS", and needsConfirmation to true.
 Respond EXCLUSIVELY in JSON format with schema:
 {
-  "detectedDate": "YYYY-MM-DD or MM-YYYY or similar string, or empty string if not found",
+  "detectedDate": "ONLY one of: ${formatsList} (e.g. 15.10.2026, 2026-10-15, 10/2026, or 10.2026), or empty string if not found",
   "dateType": "EXP" | "MFG" | "BB" | "OTHER" | "AMBIGUOUS",
   "confidence": 0.0 to 1.0,
   "originalText": "Raw text found in image",
@@ -1365,13 +1376,52 @@ Respond EXCLUSIVELY in JSON format with schema:
       );
     }
 
+    const rawDetectedDate = typeof parsed.detectedDate === 'string' ? parsed.detectedDate.trim() : "";
+    const rawOriginalText = typeof parsed.originalText === 'string' ? parsed.originalText : "";
+    const rawConfidence = typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
+      ? parsed.confidence
+      : 0.5;
+    const rawDateType = typeof parsed.dateType === 'string' && parsed.dateType.trim()
+      ? parsed.dateType.trim()
+      : "AMBIGUOUS";
+    const rawExplanation = typeof parsed.explanation === 'string' && parsed.explanation.trim()
+      ? parsed.explanation
+      : (isKa ? "ვერ მოხერხდა თარიღის ზუსტი ამოცნობა." : "Could not reliably determine date.");
+    const rawNeedsConfirmation = parsed.needsConfirmation !== undefined ? !!parsed.needsConfirmation : true;
+
+    if (rawDetectedDate) {
+      const validation = validateExpiryDateInput(rawDetectedDate);
+      if (!validation.valid) {
+        const formatNote = isKa
+          ? ` (ამოცნობილი მნიშვნელობა "${rawDetectedDate}" არ შეესაბამება დაშვებულ ფორმატებს: ${formatsList}.)`
+          : ` (Detected value "${rawDetectedDate}" does not match supported valid formats: ${formatsList}.)`;
+        return {
+          detectedDate: "",
+          dateType: "AMBIGUOUS",
+          confidence: 0,
+          originalText: rawOriginalText || rawDetectedDate,
+          explanation: `${rawExplanation}${formatNote}`,
+          needsConfirmation: true
+        };
+      }
+
+      return {
+        detectedDate: validation.value,
+        dateType: rawDateType,
+        confidence: rawConfidence,
+        originalText: rawOriginalText,
+        explanation: rawExplanation,
+        needsConfirmation: rawDateType === "AMBIGUOUS" ? true : rawNeedsConfirmation
+      };
+    }
+
     return {
-      detectedDate: parsed.detectedDate || "",
-      dateType: parsed.dateType || "AMBIGUOUS",
-      confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.5,
-      originalText: parsed.originalText || "",
-      explanation: parsed.explanation || (isKa ? "ვერ მოხერხდა თარიღის ზუსტი ამოცნობა." : "Could not reliably determine date."),
-      needsConfirmation: parsed.needsConfirmation !== undefined ? !!parsed.needsConfirmation : true
+      detectedDate: "",
+      dateType: "AMBIGUOUS",
+      confidence: rawConfidence,
+      originalText: rawOriginalText,
+      explanation: rawExplanation,
+      needsConfirmation: true
     };
   } catch (error: any) {
     const errStr = error?.message || String(error);

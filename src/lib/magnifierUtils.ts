@@ -380,7 +380,14 @@ export function classifyCameraError(
   return getCameraErrorByCode('unknown', language);
 }
 
-export type ExpiryDateFormat = 'DD.MM.YYYY' | 'YYYY-MM-DD' | 'MM/YYYY';
+export const SUPPORTED_EXPIRY_DATE_FORMATS = [
+  'DD.MM.YYYY',
+  'YYYY-MM-DD',
+  'MM/YYYY',
+  'MM.YYYY',
+] as const;
+
+export type ExpiryDateFormat = (typeof SUPPORTED_EXPIRY_DATE_FORMATS)[number];
 
 export type ExpiryDateValidationResult =
   | {
@@ -408,7 +415,8 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
 
 /**
  * Validates expiry date strings against strictly supported formats:
- * DD.MM.YYYY, YYYY-MM-DD, and MM/YYYY, verifying real calendar dates.
+ * DD.MM.YYYY, YYYY-MM-DD, MM/YYYY, and MM.YYYY, verifying real calendar dates
+ * and never inventing a day for month/year-only formats.
  */
 export function validateExpiryDateInput(raw: string): ExpiryDateValidationResult {
   const trimmed = typeof raw === 'string' ? raw.trim() : '';
@@ -448,10 +456,10 @@ export function validateExpiryDateInput(raw: string): ExpiryDateValidationResult
     };
   }
 
-  const monthYearMatch = /^(\d{2})\/(\d{4})$/.exec(trimmed);
-  if (monthYearMatch) {
-    const month = Number(monthYearMatch[1]);
-    const year = Number(monthYearMatch[2]);
+  const monthYearSlashMatch = /^(\d{2})\/(\d{4})$/.exec(trimmed);
+  if (monthYearSlashMatch) {
+    const month = Number(monthYearSlashMatch[1]);
+    const year = Number(monthYearSlashMatch[2]);
     if (year < 1900 || year > 2100 || month < 1 || month > 12) {
       return { valid: false, reason: 'invalid' };
     }
@@ -459,7 +467,22 @@ export function validateExpiryDateInput(raw: string): ExpiryDateValidationResult
       valid: true,
       value: trimmed,
       format: 'MM/YYYY',
-      normalizedKey: `${monthYearMatch[2]}-${monthYearMatch[1]}`,
+      normalizedKey: `${monthYearSlashMatch[2]}-${monthYearSlashMatch[1]}`,
+    };
+  }
+
+  const monthYearDotMatch = /^(\d{2})\.(\d{4})$/.exec(trimmed);
+  if (monthYearDotMatch) {
+    const month = Number(monthYearDotMatch[1]);
+    const year = Number(monthYearDotMatch[2]);
+    if (year < 1900 || year > 2100 || month < 1 || month > 12) {
+      return { valid: false, reason: 'invalid' };
+    }
+    return {
+      valid: true,
+      value: trimmed,
+      format: 'MM.YYYY',
+      normalizedKey: `${monthYearDotMatch[2]}-${monthYearDotMatch[1]}`,
     };
   }
 
