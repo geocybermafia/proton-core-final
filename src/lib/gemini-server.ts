@@ -13,7 +13,7 @@ export class GeminiServiceError extends Error {
   statusCode: number;
   code: string;
 
-  constructor(message: string, statusCode: 502 | 503, code: string) {
+  constructor(message: string, statusCode: 429 | 500 | 502 | 503 | 504, code: string) {
     super(message);
     this.name = "GeminiServiceError";
     this.statusCode = statusCode;
@@ -1140,15 +1140,136 @@ export interface ExpiryAnalysisResult {
   needsConfirmation: boolean;
 }
 
+export function classifyExpiryAnalysisError(
+  error: any,
+  appLanguage: 'en' | 'ka' = 'ka'
+): GeminiServiceError {
+  if (error instanceof GeminiServiceError) {
+    return error;
+  }
+
+  const isKa = appLanguage === 'ka';
+  const status = error?.status ?? error?.statusCode ?? error?.code ?? error?.error?.code;
+  const errName = String(error?.name || '').trim();
+  const errStr = String(error?.message || error || '');
+  const lower = errStr.toLowerCase();
+
+  // Missing API key / uninitialized AI client
+  if (
+    lower.includes('gemini_api_key is missing') ||
+    lower.includes('ai engine not initialized')
+  ) {
+    return new GeminiServiceError(
+      isKa
+        ? "ვადის AI ანალიზის სერვისი დროებით მიუწვდომელია. სცადეთ მოგვიანებით."
+        : "AI expiry analysis service is temporarily unavailable. Please try again later.",
+      503,
+      "gemini/configuration-missing"
+    );
+  }
+
+  // Rate limit / quota exhaustion (429)
+  if (
+    status === 429 ||
+    status === '429' ||
+    status === 'RESOURCE_EXHAUSTED' ||
+    errStr.includes('429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit') ||
+    lower.includes('rate-limit') ||
+    lower.includes('ratelimit') ||
+    lower.includes('too many requests')
+  ) {
+    return new GeminiServiceError(
+      isKa
+        ? "AI მოთხოვნების ლიმიტი ამოიწურა. გთხოვთ სცადოთ მცირე ხნით მოგვიანებით."
+        : "AI request limit reached. Please wait a moment and try again.",
+      429,
+      "gemini/rate-limited"
+    );
+  }
+
+  // Timeout / aborted request
+  if (
+    errName === 'TimeoutError' ||
+    errName === 'AbortError' ||
+    status === 'ETIMEDOUT' ||
+    status === 'ABORT_ERR' ||
+    status === 'DEADLINE_EXCEEDED' ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    lower.includes('deadline exceeded') ||
+    lower.includes('aborted')
+  ) {
+    return new GeminiServiceError(
+      isKa
+        ? "ვადის ამოცნობამ დროზე მეტხანს გასტანა. გთხოვთ სცადოთ ხელახლა."
+        : "Expiry date recognition timed out. Please try again.",
+      504,
+      "gemini/timeout"
+    );
+  }
+
+  // Upstream temporary unavailability (503)
+  if (
+    status === 503 ||
+    status === '503' ||
+    status === 'UNAVAILABLE' ||
+    errStr.includes('503') ||
+    lower.includes('service unavailable') ||
+    lower.includes('unavailable') ||
+    lower.includes('overloaded')
+  ) {
+    return new GeminiServiceError(
+      isKa
+        ? "AI სერვისი დროებით მიუწვდომელია. გთხოვთ სცადოთ მოგვიანებით."
+        : "AI service is temporarily unavailable. Please try again later.",
+      503,
+      "gemini/service-unavailable"
+    );
+  }
+
+  // Invalid JSON response from AI
+  if (error instanceof SyntaxError || errName === 'SyntaxError') {
+    return new GeminiServiceError(
+      isKa
+        ? "AI პასუხის დამუშავება ვერ მოხერხდა. გთხოვთ სცადოთ ხელახლა."
+        : "Could not process the AI response. Please try again.",
+      502,
+      "gemini/invalid-response"
+    );
+  }
+
+  // Other upstream / server errors
+  return new GeminiServiceError(
+    isKa
+      ? "ვადის ამოცნობა ვერ შესრულდა. გთხოვთ სცადოთ ხელახლა."
+      : "Expiry date analysis failed. Please try again.",
+    502,
+    "gemini/expiry-analysis-failed"
+  );
+}
+
 export async function analyzeExpiryDate(
   imageBase64: string,
   appLanguage: 'en' | 'ka' = 'ka',
-  apiKeyOverride?: string
+  apiKeyOverride?: string,
+  deps?: { aiClient?: Pick<GoogleGenAI, 'models'> }
 ): Promise<ExpiryAnalysisResult> {
   const startTime = performance.now();
+  const isKa = appLanguage === 'ka';
   try {
-    const ai = getAi(apiKeyOverride);
-    if (!ai) throw new Error("AI engine not initialized (GEMINI_API_KEY is missing on server)");
+    const ai = deps?.aiClient ?? getAi(apiKeyOverride);
+    if (!ai) {
+      throw new GeminiServiceError(
+        isKa
+          ? "ვადის AI ანალიზის სერვისი დროებით მიუწვდომელია. სცადეთ მოგვიანებით."
+          : "AI expiry analysis service is temporarily unavailable. Please try again later.",
+        503,
+        "gemini/configuration-missing"
+      );
+    }
 
     const cleanBase64 = imageBase64.replace(/^data:image\/[a-z0-9]+;base64,/, "");
     const imagePart = {
@@ -1210,29 +1331,53 @@ Respond EXCLUSIVELY in JSON format with schema:
       }
     });
 
-    const text = response.text ? response.text.replace(/```json|```/g, '').trim() : "{}";
-    const parsed = JSON.parse(text);
+    const text = response.text ? response.text.replace(/```json|```/g, '').trim() : "";
+    if (!text) {
+      throw new GeminiServiceError(
+        isKa
+          ? "AI პასუხის დამუშავება ვერ მოხერხდა. გთხოვთ სცადოთ ხელახლა."
+          : "Could not process the AI response. Please try again.",
+        502,
+        "gemini/invalid-response"
+      );
+    }
+
+    let parsed: any;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new GeminiServiceError(
+        isKa
+          ? "AI პასუხის დამუშავება ვერ მოხერხდა. გთხოვთ სცადოთ ხელახლა."
+          : "Could not process the AI response. Please try again.",
+        502,
+        "gemini/invalid-response"
+      );
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new GeminiServiceError(
+        isKa
+          ? "AI პასუხის დამუშავება ვერ მოხერხდა. გთხოვთ სცადოთ ხელახლა."
+          : "Could not process the AI response. Please try again.",
+        502,
+        "gemini/invalid-response"
+      );
+    }
+
     return {
       detectedDate: parsed.detectedDate || "",
       dateType: parsed.dateType || "AMBIGUOUS",
       confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.5,
       originalText: parsed.originalText || "",
-      explanation: parsed.explanation || (appLanguage === 'ka' ? "ვერ მოხერხდა თარიღის ზუსტი ამოცნობა." : "Could not reliably determine date."),
+      explanation: parsed.explanation || (isKa ? "ვერ მოხერხდა თარიღის ზუსტი ამოცნობა." : "Could not reliably determine date."),
       needsConfirmation: parsed.needsConfirmation !== undefined ? !!parsed.needsConfirmation : true
     };
   } catch (error: any) {
     const errStr = error?.message || String(error);
-    console.warn(`[Gemini API] analyzeExpiryDate error: ${redactSensitive(errStr)}`);
-    return {
-      detectedDate: "",
-      dateType: "AMBIGUOUS",
-      confidence: 0,
-      originalText: "",
-      explanation: appLanguage === 'ka'
-        ? "AI ანალიზისას მოხდა შეცდომა ან სურათი არ იკითხება. სცადეთ ხელახლა."
-        : "AI analysis failed or image unreadable. Please retry.",
-      needsConfirmation: true
-    };
+    const classified = classifyExpiryAnalysisError(error, appLanguage);
+    console.warn(`[Gemini API] analyzeExpiryDate error [${classified.code}/${classified.statusCode}]: ${redactSensitive(errStr, [apiKeyOverride])}`);
+    throw classified;
   }
 }
 

@@ -985,16 +985,59 @@ export function createApiApp(options?: CreateApiAppOptions): express.Express {
   apiRouter.post("/gemini", geminiHandler);
 
   apiRouter.post("/gemini/analyze-expiry", async (req, res) => {
+    const lang: 'en' | 'ka' = req.body?.language === 'ka' ? 'ka' : 'en';
     try {
-      const { imageBase64, language, apiKeyOverride } = req.body || {};
+      const { imageBase64, apiKeyOverride } = req.body || {};
       if (!imageBase64 || typeof imageBase64 !== 'string') {
         return res.status(400).json({ error: "Missing or invalid imageBase64" });
       }
-      const lang = language === 'ka' ? 'ka' : 'en';
       const result = await analyzeExpiryDate(imageBase64, lang, apiKeyOverride);
       res.json(result);
     } catch (error: any) {
-      res.status(500).json({ error: error?.message || "Internal server error" });
+      const safeFallbackByCode: Record<string, { en: string; ka: string }> = {
+        "gemini/configuration-missing": {
+          en: "AI expiry analysis service is temporarily unavailable. Please try again later.",
+          ka: "ვადის AI ანალიზის სერვისი დროებით მიუწვდომელია. სცადეთ მოგვიანებით.",
+        },
+        "gemini/rate-limited": {
+          en: "AI request limit reached. Please wait a moment and try again.",
+          ka: "AI მოთხოვნების ლიმიტი ამოიწურა. გთხოვთ სცადოთ მცირე ხნით მოგვიანებით.",
+        },
+        "gemini/timeout": {
+          en: "Expiry date recognition timed out. Please try again.",
+          ka: "ვადის ამოცნობამ დროზე მეტხანს გასტანა. გთხოვთ სცადოთ ხელახლა.",
+        },
+        "gemini/service-unavailable": {
+          en: "AI service is temporarily unavailable. Please try again later.",
+          ka: "AI სერვისი დროებით მიუწვდომელია. გთხოვთ სცადოთ მოგვიანებით.",
+        },
+        "gemini/invalid-response": {
+          en: "Could not process the AI response. Please try again.",
+          ka: "AI პასუხის დამუშავება ვერ მოხერხდა. გთხოვთ სცადოთ ხელახლა.",
+        },
+        "gemini/expiry-analysis-failed": {
+          en: "Expiry date analysis failed. Please try again.",
+          ka: "ვადის ამოცნობა ვერ შესრულდა. გთხოვთ სცადოთ ხელახლა.",
+        },
+      };
+
+      if (error instanceof GeminiServiceError) {
+        const msgs = safeFallbackByCode[error.code] || safeFallbackByCode["gemini/expiry-analysis-failed"];
+        return res.status(error.statusCode).json({
+          error: lang === 'ka' ? msgs.ka : msgs.en,
+          code: error.code,
+          messageEn: msgs.en,
+          messageKa: msgs.ka,
+        });
+      }
+
+      const fallback = safeFallbackByCode["gemini/expiry-analysis-failed"];
+      return res.status(500).json({
+        error: lang === 'ka' ? fallback.ka : fallback.en,
+        code: "gemini/internal-error",
+        messageEn: fallback.en,
+        messageKa: fallback.ka,
+      });
     }
   });
 
