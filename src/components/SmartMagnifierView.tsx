@@ -60,6 +60,7 @@ import {
   computeAiTargetDimensions,
   computeReadingAreaSourceRect,
   hasActiveEnhancements,
+  optimizeAiImageForUpload,
   processPixelBuffer,
   resolveReadabilityParams,
   validateAiEncodedImageDataUrl,
@@ -307,8 +308,6 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       sourceCtx.putImageData(originalFrame, 0, 0);
 
       const cropCanvas = document.createElement('canvas');
-      cropCanvas.width = targetSize.width;
-      cropCanvas.height = targetSize.height;
       const cropCtx = cropCanvas.getContext('2d');
       if (!cropCtx) {
         setExpiryError(t.errCropFailed);
@@ -316,21 +315,38 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         return;
       }
 
-      cropCtx.imageSmoothingEnabled = true;
-      cropCtx.imageSmoothingQuality = 'high';
-      cropCtx.drawImage(
-        sourceCanvas,
-        cropRect.sx,
-        cropRect.sy,
-        cropRect.sw,
-        cropRect.sh,
-        0,
-        0,
-        targetSize.width,
-        targetSize.height
-      );
+      // Encode directly from sourceCanvas using EXP-02 cropRect so any fallback downscale
+      // preserves exact coordinates and avoids double-resampling blur on printed digits.
+      const optimized = optimizeAiImageForUpload(targetSize, (width, height, quality) => {
+        cropCanvas.width = width;
+        cropCanvas.height = height;
+        cropCtx.imageSmoothingEnabled = true;
+        cropCtx.imageSmoothingQuality = 'high';
+        cropCtx.drawImage(
+          sourceCanvas,
+          cropRect.sx,
+          cropRect.sy,
+          cropRect.sw,
+          cropRect.sh,
+          0,
+          0,
+          width,
+          height
+        );
+        return cropCanvas.toDataURL('image/jpeg', quality);
+      });
 
-      const base64 = cropCanvas.toDataURL('image/jpeg', 0.92);
+      if (!optimized.ok) {
+        setExpiryError(
+          optimized.reason === 'payload_too_large'
+            ? t.errImageTooLarge
+            : t.errCropFailed
+        );
+        setShowExpiryModal(false);
+        return;
+      }
+
+      const base64 = optimized.result.dataUrl;
       if (!validateAiEncodedImageDataUrl(base64)) {
         setExpiryError(t.errCropFailed);
         setShowExpiryModal(false);

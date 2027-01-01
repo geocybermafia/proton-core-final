@@ -1,4 +1,5 @@
 import type { Point2D, ViewportSize } from './magnifierUtils';
+import { GEMINI_LIMITS } from './geminiValidation';
 
 export type ReadabilityMode =
   | 'normal'
@@ -548,3 +549,156 @@ export function validateAiEncodedImageDataUrl(dataUrl: unknown): boolean {
   const base64Part = dataUrl.slice('data:image/jpeg;base64,'.length).trim();
   return base64Part.length >= AI_MIN_DATA_URL_LENGTH;
 }
+
+// Derived directly from server API limits (GEMINI_LIMITS.MAX_IMAGE_BASE64_CHARS = 1,500,000)
+// Target enforces a 20% safety margin (~1.2M chars / ~900 KB binary) rather than riding the hard ceiling.
+export const AI_HARD_MAX_DATA_URL_CHARS = GEMINI_LIMITS.MAX_IMAGE_BASE64_CHARS;
+export const AI_TARGET_MAX_DATA_URL_CHARS = Math.floor(AI_HARD_MAX_DATA_URL_CHARS * 0.8);
+export const AI_INITIAL_JPEG_QUALITY = 0.92;
+export const AI_HARD_MAX_DECODED_BYTES = Math.floor((AI_HARD_MAX_DATA_URL_CHARS * 3) / 4);
+
+const AI_SAME_SIZE_QUALITY_STEPS = [0.92, 0.85, 0.78, 0.72] as const;
+const AI_DOWNSCALE_MAX_SIDES = [1280, 1024, 800, 640] as const;
+const AI_DOWNSCALE_QUALITY_STEPS = [0.82, 0.74, 0.66] as const;
+
+export interface OptimizedAiImageResult {
+  dataUrl: string;
+  width: number;
+  height: number;
+  quality: number;
+  dataUrlLength: number;
+  estimatedBytes: number;
+  attempts: number;
+  compressed: boolean;
+  resized: boolean;
+}
+
+export type OptimizedAiImageOutcome =
+  | { ok: true; result: OptimizedAiImageResult }
+  | { ok: false; reason: 'invalid_dimensions' | 'invalid_encoded_image' | 'payload_too_large' };
+
+export function estimateJpegDataUrlBytes(dataUrl: string): number {
+  const prefix = 'data:image/jpeg;base64,';
+  if (!dataUrl.startsWith(prefix)) return 0;
+  const base64Part = dataUrl.slice(prefix.length).trim();
+  if (!base64Part) return 0;
+  const padding = base64Part.endsWith('==') ? 2 : base64Part.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((base64Part.length * 3) / 4) - padding);
+}
+
+/**
+ * Optimizes an already-cropped AI image so it reliably fits inside the Gemini API limit
+ * with safety headroom:
+ * 1. Tries native target dimensions at quality 0.92 first (no unnecessary loss on small images).
+ * 2. Steps JPEG quality gently before shrinking pixels to keep expiry digits sharp.
+ * 3. Progressively downscales preserving exact aspect ratio (never upscaling small crops).
+ * 4. Fails cleanly if output is corrupt, empty, or still exceeds the hard API limit.
+ */
+export function optimizeAiImageForUpload(
+  initialSize: ViewportSize,
+  encodeCandidate: (width: number, height: number, quality: number) => string,
+  options?: {
+    targetMaxChars?: number;
+    hardMaxChars?: number;
+    hardMaxDecodedBytes?: number;
+  }
+): OptimizedAiImageOutcome {
+  if (
+    !Number.isFinite(initialSize.width) ||
+    !Number.isFinite(initialSize.height) ||
+    initialSize.width <= 0 ||
+    initialSize.height <= 0
+  ) {
+    return { ok: false, reason: 'invalid_dimensions' };
+  }
+
+  const baseWidth = Math.max(1, Math.round(initialSize.width));
+  const baseHeight = Math.max(1, Math.round(initialSize.height));
+  const baseMaxSide = Math.max(baseWidth, baseHeight);
+
+  const hardMaxChars = options?.hardMaxChars ?? AI_HARD_MAX_DATA_URL_CHARS;
+  const targetMaxChars = Math.min(options?.targetMaxChars ?? AI_TARGET_MAX_DATA_URL_CHARS, hardMaxChars);
+  const hardMaxDecodedBytes = options?.hardMaxDecodedBytes ?? AI_HARD_MAX_DECODED_BYTES;
+
+  // Build ordered (width, height, quality) attempts: native size first, then smaller aspect-preserving sizes
+  const candidates: Array<{ width: number; height: number; quality: number; resized: boolean }> = [];
+
+  for (const quality of AI_SAME_SIZE_QUALITY_STEPS) {
+    candidates.push({ width: baseWidth, height: baseHeight, quality, resized: false });
+  }
+
+  for (const maxSide of AI_DOWNSCALE_MAX_SIDES) {
+    // Never upscale a smaller crop
+    if (maxSide >= baseMaxSide) continue;
+    const ratio = maxSide / baseMaxSide;
+    const width = Math.max(1, Math.round(baseWidth * ratio));
+    const height = Math.max(1, Math.round(baseHeight * ratio));
+    for (const quality of AI_DOWNSCALE_QUALITY_STEPS) {
+      candidates.push({ width, height, quality, resized: true });
+    }
+  }
+
+  let attempts = 0;
+  let lastValidWithinHardLimit: OptimizedAiImageResult | null = null;
+  let sawValidImage = false;
+
+  for (const candidate of candidates) {
+    let dataUrl: string;
+    try {
+      dataUrl = encodeCandidate(candidate.width, candidate.height, candidate.quality);
+    } catch {
+      return { ok: false, reason: 'invalid_encoded_image' };
+    }
+
+    attempts += 1;
+
+    if (!validateAiEncodedImageDataUrl(dataUrl)) {
+      continue;
+    }
+
+    sawValidImage = true;
+    const dataUrlLength = dataUrl.length;
+    const estimatedBytes = estimateJpegDataUrlBytes(dataUrl);
+
+    const fitsHardLimit =
+      dataUrlLength <= hardMaxChars && estimatedBytes <= hardMaxDecodedBytes;
+
+    const result: OptimizedAiImageResult = {
+      dataUrl,
+      width: candidate.width,
+      height: candidate.height,
+      quality: candidate.quality,
+      dataUrlLength,
+      estimatedBytes,
+      attempts,
+      compressed: attempts > 1,
+      resized: candidate.resized,
+    };
+
+    if (fitsHardLimit && dataUrlLength <= targetMaxChars) {
+      return { ok: true, result };
+    }
+
+    if (fitsHardLimit) {
+      if (!lastValidWithinHardLimit || result.dataUrlLength < lastValidWithinHardLimit.dataUrlLength) {
+        lastValidWithinHardLimit = result;
+      }
+    }
+  }
+
+  if (lastValidWithinHardLimit) {
+    return {
+      ok: true,
+      result: {
+        ...lastValidWithinHardLimit,
+        attempts,
+      },
+    };
+  }
+
+  return {
+    ok: false,
+    reason: sawValidImage ? 'payload_too_large' : 'invalid_encoded_image',
+  };
+}
+

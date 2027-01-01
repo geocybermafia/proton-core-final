@@ -639,7 +639,8 @@ export const translations = {
       errConfirmVerificationRequired: "Additional verification required. Inspect the package label carefully and check the confirmation box below.",
       manualVerifyTitleLowConfidence: "Low confidence result — please inspect the printed date on the package before confirming.",
       manualVerifyTitleNeedsConfirmation: "This result requires manual confirmation — verify the printed date on the package before saving.",
-      manualVerifyCheckbox: "I personally checked the printed date on the package and confirm it is an expiry date."
+      manualVerifyCheckbox: "I personally checked the printed date on the package and confirm it is an expiry date.",
+      errImageTooLarge: "The image is too large for AI analysis even after optimization. Zoom in closer or enable Reading Area and try again."
     }
   },
   ka: {
@@ -1282,7 +1283,8 @@ export const translations = {
       errConfirmVerificationRequired: "საჭიროა დამატებითი გადამოწმება. გადაამოწმეთ თარიღი შეფუთვაზე და მონიშნეთ დადასტურების უჯრა ქვემოთ.",
       manualVerifyTitleLowConfidence: "დაბალი სანდოობის შედეგი — დადასტურებამდე გადაამოწმეთ ეტიკეტზე დაბეჭდილი თარიღი.",
       manualVerifyTitleNeedsConfirmation: "ეს შედეგი საჭიროებს დამატებით გადამოწმებას — დადასტურებამდე შეამოწმეთ თარიღი შეფუთვაზე.",
-      manualVerifyCheckbox: "პირადად გადავამოწმე შეფუთვაზე დაბეჭდილი თარიღი და ვადასტურებ, რომ ეს ვარგისიანობის ვადაა."
+      manualVerifyCheckbox: "პირადად გადავამოწმე შეფუთვაზე დაბეჭდილი თარიღი და ვადასტურებ, რომ ეს ვარგისიანობის ვადაა.",
+      errImageTooLarge: "გამოსახულება ზედმეტად დიდია AI ანალიზისთვის ოპტიმიზაციის შემდეგაც კი. მიაახლოვეთ თარიღს ან ჩართეთ წაკითხვის ზონა და სცადეთ თავიდან."
     }
   }
 };
