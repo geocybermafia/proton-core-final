@@ -182,6 +182,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const [manualVerificationChecked, setManualVerificationChecked] = useState(false);
   const [showExpiryModal, setShowExpiryModal] = useState(false);
   const [showSavedChecks, setShowSavedChecks] = useState(false);
+  const [showModesMobile, setShowModesMobile] = useState(false);
   const [savedChecks, setSavedChecks] = useState<SavedExpiryCheck[]>(() =>
     loadSavedExpiryChecks(auth?.currentUser?.uid)
   );
@@ -1087,6 +1088,45 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     { id: 'sharp_text', label: t.modeSharpText },
   ];
 
+  const activeModeLabel =
+    readabilityMode === 'smart_readability'
+      ? t.smartReadability
+      : quickModes.find((m) => m.id === readabilityMode)?.label ?? t.modeNormal;
+
+  const toggleSavedChecks = () => {
+    setShowSavedChecks((prev) => {
+      const next = !prev;
+      if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setShowAdjustments(false);
+      }
+      return next;
+    });
+  };
+
+  const renderAiRecognizeButton = (className: string) => (
+    <button
+      type="button"
+      onClick={handleRecognizeExpiry}
+      disabled={isAnalyzingExpiry || controlsDisabled}
+      className={cn(
+        'h-11 sm:h-12 min-h-[44px] px-3 sm:px-4 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 shadow-lg transition-all active:scale-95 cursor-pointer disabled:opacity-50',
+        className
+      )}
+    >
+      {isAnalyzingExpiry ? (
+        <>
+          <Loader2 size={17} className="animate-spin shrink-0" />
+          <span className="truncate">{t.aiAnalyzingDate}</span>
+        </>
+      ) : (
+        <>
+          <Sparkles size={17} className="shrink-0" />
+          <span className="truncate">{t.recognizeExpiry}</span>
+        </>
+      )}
+    </button>
+  );
+
   const formatDateTypeLabel = (rawType: string): string => {
     switch (String(rawType || '').trim().toUpperCase()) {
       case 'EXP':
@@ -1627,11 +1667,11 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         )}
       </div>
 
-      {/* Non-Scrolling Accessible Tools & Readability Modes Dock */}
-      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 pt-1.5 pb-1 sm:px-6">
+      {/* Compact Unified Tools, Saved Checks & Readability Modes Dock */}
+      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2 py-1 sm:px-4 lg:px-6">
         <div className="max-w-4xl mx-auto space-y-1">
-          {/* Quick Preset & Inspection Tools — Always Visible Without Horizontal Scroll */}
-          <div className="grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center gap-1.5 sm:gap-2">
+          {/* Quick Preset, Inspection Tools & Compact Saved Checks Toggle */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
             {/* Smart Readability Quick Preset (High-contrast inverted ink style — distinct from Resume CTA) */}
             <button
               type="button"
@@ -1640,7 +1680,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               aria-pressed={readabilityMode === 'smart_readability'}
               title={t.smartReadabilityDesc}
               className={cn(
-                'inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3.5 py-1 rounded-xl text-[11px] sm:text-xs font-bold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
+                'flex-1 sm:flex-none min-w-0 inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-bold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
                 readabilityMode === 'smart_readability'
                   ? 'bg-proton-text text-proton-bg border-proton-text shadow-sm'
                   : 'bg-proton-bg text-proton-text border-proton-accent/55 hover:border-proton-accent'
@@ -1658,7 +1698,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               aria-pressed={readingAreaActive}
               title={t.readingArea}
               className={cn(
-                'inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
+                'flex-1 sm:flex-none min-w-0 inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
                 readingAreaActive
                   ? 'bg-proton-accent/15 text-proton-text border-proton-accent ring-1 ring-proton-accent/35 font-bold'
                   : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text hover:border-proton-accent/40'
@@ -1684,7 +1724,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               aria-expanded={showAdjustments}
               title={t.adjustments}
               className={cn(
-                'inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none relative',
+                'flex-1 sm:flex-none min-w-0 inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none relative',
                 showAdjustments || manualOverrideCount > 0
                   ? 'bg-proton-accent/15 text-proton-text border-proton-accent ring-1 ring-proton-accent/35 font-bold'
                   : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text hover:border-proton-accent/40'
@@ -1700,11 +1740,73 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               </span>
               <span className="truncate max-w-full">{t.adjustments}</span>
             </button>
+
+            {/* Compact Integrated Saved Checks Toggle (Replaces Dedicated Bottom Bar) */}
+            <button
+              type="button"
+              onClick={toggleSavedChecks}
+              aria-expanded={showSavedChecks}
+              aria-label={t.savedChecksTitle}
+              title={t.savedChecksTitle}
+              className={cn(
+                'shrink-0 sm:ml-auto min-w-[52px] min-h-[44px] px-2 sm:px-3 py-1 rounded-xl border inline-flex items-center justify-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors',
+                showSavedChecks
+                  ? 'bg-proton-accent/15 text-proton-text border-proton-accent ring-1 ring-proton-accent/35 font-bold'
+                  : 'bg-proton-bg text-proton-text border-proton-border hover:border-proton-accent/50'
+              )}
+            >
+              <History size={15} className="text-proton-accent shrink-0" />
+              <span className="hidden lg:inline truncate max-w-[140px]">
+                {t.savedChecksTitle}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-md bg-proton-card border border-proton-border text-[10px] sm:text-[11px] font-mono font-bold text-proton-muted leading-none shrink-0">
+                {savedChecks.length}
+              </span>
+              {showSavedChecks ? (
+                <ChevronDown size={14} className="hidden sm:inline text-proton-muted shrink-0" />
+              ) : (
+                <ChevronUp size={14} className="hidden sm:inline text-proton-muted shrink-0" />
+              )}
+            </button>
           </div>
 
-          {/* Core 5 Readability Modes — Wrapped Cleanly on Mobile, Zero Hidden Horizontal Scroll */}
+          {/* Mobile Single-Row Toggle for Readability Modes (Always Expanded Inline on sm+) */}
+          <div className="flex sm:hidden items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowModesMobile((prev) => !prev)}
+              disabled={controlsDisabled}
+              aria-expanded={showModesMobile}
+              aria-controls="magnifier-readability-modes"
+              className={cn(
+                'w-full min-h-[38px] px-2.5 py-1 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-40 disabled:pointer-events-none',
+                showModesMobile || readabilityMode !== 'normal'
+                  ? 'bg-proton-bg text-proton-text border-proton-accent/45'
+                  : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text'
+              )}
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <Contrast size={13} className="text-proton-accent shrink-0" />
+                <span className="truncate text-proton-text">{activeModeLabel}</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-proton-card border border-proton-border text-[10px] font-mono font-bold text-proton-muted leading-none shrink-0">
+                  {quickModes.length}
+                </span>
+              </span>
+              {showModesMobile ? (
+                <ChevronUp size={15} className="text-proton-muted shrink-0" />
+              ) : (
+                <ChevronDown size={15} className="text-proton-muted shrink-0" />
+              )}
+            </button>
+          </div>
+
+          {/* Core 5 Readability Modes — Collapsible on Mobile (< sm), Always Inline on sm+ */}
           <div
-            className="flex flex-wrap items-center gap-1.5 sm:gap-2"
+            id="magnifier-readability-modes"
+            className={cn(
+              'flex-wrap items-center gap-1.5 sm:gap-2',
+              showModesMobile ? 'flex pt-0.5' : 'hidden sm:flex'
+            )}
             role="group"
             aria-label={t.smartReadability}
           >
@@ -1718,7 +1820,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                   disabled={controlsDisabled}
                   aria-pressed={active}
                   className={cn(
-                    'inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-[42px] px-2.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
+                    'inline-flex items-center justify-center gap-1 min-h-[38px] sm:min-h-[36px] px-2.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
                     active
                       ? 'bg-proton-accent text-proton-on-accent border-proton-accent font-bold shadow-sm'
                       : 'bg-proton-bg text-proton-muted border-proton-border hover:text-proton-text hover:border-proton-accent/40'
@@ -1737,46 +1839,29 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       {expiryError && !showExpiryModal && (
         <div
           role="alert"
-          className="shrink-0 bg-rose-500/10 border-t border-rose-500/30 px-3 py-2 sm:px-6"
+          className="shrink-0 bg-rose-500/10 border-t border-rose-500/30 px-2.5 py-1 sm:px-4 lg:px-6"
         >
           <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 text-xs text-rose-500 font-medium">
             <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle size={16} className="shrink-0" />
+              <AlertCircle size={15} className="shrink-0" />
               <span className="leading-snug break-words">{expiryError}</span>
             </div>
             <button
               type="button"
               onClick={() => setExpiryError(null)}
               aria-label={t.dismissError}
-              className="min-w-[44px] min-h-[44px] rounded-xl border border-rose-500/30 hover:bg-rose-500/15 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              className="min-w-[40px] min-h-[40px] rounded-xl border border-rose-500/30 hover:bg-rose-500/15 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
-              <X size={16} />
+              <X size={15} />
             </button>
           </div>
         </div>
       )}
 
-      {/* AI Expiry Recognition Button when Frozen */}
+      {/* AI Expiry Recognition Button when Frozen (Mobile Row; Inline on sm+ Primary Bar) */}
       {isFrozen && (
-        <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-1.5 flex items-center justify-center">
-          <button
-            type="button"
-            onClick={handleRecognizeExpiry}
-            disabled={isAnalyzingExpiry || controlsDisabled}
-            className="w-full max-w-md h-11 min-h-[44px] px-4 rounded-xl bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer disabled:opacity-50"
-          >
-            {isAnalyzingExpiry ? (
-              <>
-                <Loader2 size={18} className="animate-spin shrink-0" />
-                <span>{t.aiAnalyzingDate}</span>
-              </>
-            ) : (
-              <>
-                <Sparkles size={18} className="shrink-0" />
-                <span>{t.recognizeExpiry}</span>
-              </>
-            )}
-          </button>
+        <div className="sm:hidden shrink-0 bg-proton-card border-t border-proton-border px-2 py-1 flex items-center justify-center">
+          {renderAiRecognizeButton('w-full max-w-md')}
         </div>
       )}
 
@@ -1786,9 +1871,9 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            className="bg-proton-card border border-proton-border rounded-2xl max-w-md w-full p-6 shadow-2xl text-proton-text flex flex-col gap-4"
+            className="bg-proton-card border border-proton-border rounded-2xl max-w-md w-full max-h-[90dvh] overflow-hidden p-6 shadow-2xl text-proton-text flex flex-col gap-4"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
                 <Sparkles className="text-proton-accent" size={22} />
                 <h3 className="text-lg font-bold">
@@ -1805,7 +1890,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               </button>
             </div>
 
-            <div className="flex flex-col gap-3 text-sm">
+            <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-3 text-sm">
               <div className="flex items-center justify-between bg-proton-bg p-3 rounded-xl border border-proton-border">
                 <span className="text-proton-muted text-xs font-medium">
                   {t.aiDateType}
@@ -1856,7 +1941,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                     setEditableDate(e.target.value);
                     if (expiryError) setExpiryError(null);
                   }}
-                  placeholder="DD.MM.YYYY, YYYY-MM-DD, MM/YYYY"
+                  placeholder="DD.MM.YYYY, YYYY-MM-DD, MM/YYYY, MM.YYYY"
                   className="w-full px-3.5 py-2.5 bg-proton-bg border border-proton-border rounded-xl text-proton-text placeholder:text-proton-muted font-mono text-sm focus:outline-none focus:border-proton-accent"
                 />
               </div>
@@ -1927,7 +2012,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 pt-2">
+            <div className="flex items-center gap-2 pt-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -1953,9 +2038,9 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         </div>
       )}
 
-      {/* Large Ergonomic Mobile Control Bar (Primary Zoom & Freeze/Resume) */}
-      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-1.5 sm:px-6 sm:py-2.5">
-        <div className="max-w-4xl mx-auto flex items-center gap-2 sm:gap-3">
+      {/* Large Ergonomic Mobile Control Bar (Primary Zoom, Freeze/Resume & Desktop AI Action) */}
+      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2 py-1.5 sm:px-4 lg:px-6 sm:py-2">
+        <div className="max-w-4xl mx-auto flex items-center gap-1.5 sm:gap-2.5">
           {/* Zoom Out */}
           <button
             type="button"
@@ -1963,9 +2048,9 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             disabled={controlsDisabled || !canZoomOut}
             aria-label={t.zoomOut}
             title={t.zoomOut}
-            className="w-14 h-14 min-w-[56px] min-h-[56px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 hover:text-proton-accent disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+            className="w-12 h-12 min-w-[48px] min-h-[48px] sm:w-[52px] sm:h-12 rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 hover:text-proton-accent disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
           >
-            <ZoomOut size={22} />
+            <ZoomOut size={20} />
           </button>
 
           {/* Zoom Level Indicator & Single Reset Zoom Control */}
@@ -1976,13 +2061,13 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             aria-label={t.resetZoom}
             title={t.resetZoom}
             className={cn(
-              'min-w-[74px] sm:min-w-[96px] h-14 min-h-[56px] px-2.5 rounded-xl bg-proton-bg border text-proton-text flex flex-col items-center justify-center gap-0.5 transition-colors disabled:opacity-75 disabled:cursor-default cursor-pointer shrink-0',
+              'min-w-[68px] sm:min-w-[88px] h-12 min-h-[48px] px-2 rounded-xl bg-proton-bg border text-proton-text flex flex-col items-center justify-center gap-0.5 transition-colors disabled:opacity-75 disabled:cursor-default cursor-pointer shrink-0',
               canResetZoom
                 ? 'border-proton-accent hover:bg-proton-accent/10'
                 : 'border-proton-border'
             )}
           >
-            <span className="font-mono tabular-nums text-sm font-bold leading-none">
+            <span className="font-mono tabular-nums text-xs sm:text-sm font-bold leading-none">
               {zoomDisplay}
             </span>
             <span
@@ -2003,10 +2088,13 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             disabled={controlsDisabled || zoom >= MAGNIFIER_MAX_ZOOM}
             aria-label={t.zoomIn}
             title={t.zoomIn}
-            className="w-14 h-14 min-w-[56px] min-h-[56px] rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 hover:text-proton-accent disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+            className="w-12 h-12 min-w-[48px] min-h-[48px] sm:w-[52px] sm:h-12 rounded-xl bg-proton-bg border border-proton-border text-proton-text hover:border-proton-accent/50 hover:text-proton-accent disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
           >
-            <ZoomIn size={22} />
+            <ZoomIn size={20} />
           </button>
+
+          {/* Inline AI Expiry Recognition Button on Tablet/Desktop when Frozen */}
+          {isFrozen && renderAiRecognizeButton('hidden sm:flex flex-1 min-w-0')}
 
           {/* Primary Freeze / Resume Button */}
           <button
@@ -2015,7 +2103,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
             disabled={controlsDisabled}
             aria-pressed={isFrozen}
             className={cn(
-              'flex-1 h-14 min-h-[56px] px-3 sm:px-5 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer disabled:opacity-40 disabled:pointer-events-none shadow-md',
+              'flex-1 min-w-0 h-12 min-h-[48px] px-3 sm:px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition-all active:scale-95 cursor-pointer disabled:opacity-40 disabled:pointer-events-none shadow-md',
               isFrozen
                 ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 border border-emerald-300/60'
                 : 'bg-proton-accent hover:bg-proton-accent-hover text-proton-on-accent'
@@ -2023,50 +2111,14 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
           >
             {isFrozen ? (
               <>
-                <Play size={20} className="shrink-0 fill-current" />
+                <Play size={18} className="shrink-0 fill-current" />
                 <span className="truncate">{t.resumeCamera}</span>
               </>
             ) : (
               <>
-                <Pause size={20} className="shrink-0 fill-current" />
+                <Pause size={18} className="shrink-0 fill-current" />
                 <span className="truncate">{t.freezeFrame}</span>
               </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Compact Collapsible Toggle Bar for Saved Expiry Checks */}
-      <div className="shrink-0 bg-proton-card border-t border-proton-border px-2.5 py-1 sm:px-6">
-        <div className="max-w-4xl mx-auto">
-          <button
-            type="button"
-            onClick={() => {
-              setShowSavedChecks((prev) => {
-                const next = !prev;
-                if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
-                  setShowAdjustments(false);
-                }
-                return next;
-              });
-            }}
-            aria-expanded={showSavedChecks}
-            aria-label={t.savedChecksTitle}
-            className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-proton-bg border border-proton-border hover:border-proton-accent/50 text-proton-text flex items-center justify-between gap-2 cursor-pointer transition-colors"
-          >
-            <span className="flex items-center gap-2 min-w-0">
-              <History size={15} className="text-proton-accent shrink-0" />
-              <span className="text-xs font-bold truncate">
-                {t.savedChecksTitle}
-              </span>
-              <span className="px-2 py-0.5 rounded-lg bg-proton-card border border-proton-border text-[11px] font-mono font-bold text-proton-muted shrink-0">
-                {savedChecks.length}
-              </span>
-            </span>
-            {showSavedChecks ? (
-              <ChevronDown size={18} className="text-proton-muted shrink-0" />
-            ) : (
-              <ChevronUp size={18} className="text-proton-muted shrink-0" />
             )}
           </button>
         </div>
