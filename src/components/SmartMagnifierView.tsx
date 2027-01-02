@@ -1678,6 +1678,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               onClick={() => handleSelectMode('smart_readability')}
               disabled={controlsDisabled}
               aria-pressed={readabilityMode === 'smart_readability'}
+              aria-label={t.smartReadability}
               title={t.smartReadabilityDesc}
               className={cn(
                 'flex-1 sm:flex-none min-w-0 inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-bold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
@@ -1687,7 +1688,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               )}
             >
               <Eye size={14} className={cn('shrink-0', readabilityMode === 'smart_readability' ? '' : 'text-proton-accent')} />
-              <span className="truncate max-w-full">{t.smartReadability}</span>
+              <span className="sm:hidden whitespace-nowrap leading-none">{t.smartReadabilityShort}</span>
+              <span className="hidden sm:inline whitespace-nowrap">{t.smartReadability}</span>
             </button>
 
             {/* Reading Area Toggle */}
@@ -1696,6 +1698,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               onClick={() => setReadingAreaActive((prev) => !prev)}
               disabled={controlsDisabled}
               aria-pressed={readingAreaActive}
+              aria-label={t.readingArea}
               title={t.readingArea}
               className={cn(
                 'flex-1 sm:flex-none min-w-0 inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
@@ -1705,7 +1708,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               )}
             >
               <Crop size={14} className={cn('shrink-0', readingAreaActive ? 'text-proton-accent' : '')} />
-              <span className="truncate max-w-full">{t.readingArea}</span>
+              <span className="sm:hidden whitespace-nowrap leading-none">{t.readingAreaShort}</span>
+              <span className="hidden sm:inline whitespace-nowrap">{t.readingArea}</span>
             </button>
 
             {/* Floating Bottom-Sheet Adjustments Toggle */}
@@ -1722,6 +1726,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
               }}
               disabled={controlsDisabled}
               aria-expanded={showAdjustments}
+              aria-label={t.adjustments}
               title={t.adjustments}
               className={cn(
                 'flex-1 sm:flex-none min-w-0 inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold leading-tight text-center border transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none relative',
@@ -1738,7 +1743,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                   </span>
                 )}
               </span>
-              <span className="truncate max-w-full">{t.adjustments}</span>
+              <span className="sm:hidden whitespace-nowrap leading-none">{t.adjustmentsShort}</span>
+              <span className="hidden sm:inline whitespace-nowrap">{t.adjustments}</span>
             </button>
 
             {/* Compact Integrated Saved Checks Toggle (Replaces Dedicated Bottom Bar) */}
