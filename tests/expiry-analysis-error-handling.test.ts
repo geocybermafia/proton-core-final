@@ -161,7 +161,7 @@ describe('EXP-01 — analyzeExpiryDate & /gemini/analyze-expiry error handling',
     assert.deepEqual(result, {
       detectedDate: '',
       dateType: 'AMBIGUOUS',
-      confidence: 0.25,
+      confidence: 0,
       originalText: '1? .08.202?',
       explanation: 'The printed date is smudged and cannot be confirmed.',
       needsConfirmation: true,

@@ -1379,10 +1379,10 @@ Respond EXCLUSIVELY in JSON format with schema:
     const rawDetectedDate = typeof parsed.detectedDate === 'string' ? parsed.detectedDate.trim() : "";
     const rawOriginalText = typeof parsed.originalText === 'string' ? parsed.originalText : "";
     const rawConfidence = typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
-      ? parsed.confidence
-      : 0.5;
+      ? Math.min(1, Math.max(0, parsed.confidence))
+      : 0;
     const rawDateType = typeof parsed.dateType === 'string' && parsed.dateType.trim()
-      ? parsed.dateType.trim()
+      ? parsed.dateType.trim().toUpperCase()
       : "AMBIGUOUS";
     const rawExplanation = typeof parsed.explanation === 'string' && parsed.explanation.trim()
       ? parsed.explanation
@@ -1418,7 +1418,7 @@ Respond EXCLUSIVELY in JSON format with schema:
     return {
       detectedDate: "",
       dateType: "AMBIGUOUS",
-      confidence: rawConfidence,
+      confidence: 0,
       originalText: rawOriginalText,
       explanation: rawExplanation,
       needsConfirmation: true

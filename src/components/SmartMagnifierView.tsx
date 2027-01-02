@@ -50,6 +50,7 @@ import {
   EXPIRY_CLIENT_TIMEOUT_MS,
   classifyClientExpiryFetchError,
   createExpiryRequestLifecycle,
+  formatExpiryHttpErrorMessage,
   type ExpiryConfirmationRejectionReason,
   type CameraErrorInfo,
   type HardwareZoomRange,
@@ -139,6 +140,9 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const processedImageDataRef = useRef<ImageData | null>(null);
   const expiryRequestRef = useRef(createExpiryRequestLifecycle());
   const isFrozenRef = useRef<boolean>(false);
+  const cameraSessionRef = useRef<number>(0);
+  const torchToggleInFlightRef = useRef<boolean>(false);
+  const isTorchOnRef = useRef<boolean>(false);
 
   // Gesture refs for pinch-to-zoom and frozen pan
   const pinchStateRef = useRef<{
@@ -159,6 +163,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const [zoom, setZoom] = useState<number>(MAGNIFIER_MIN_ZOOM);
   const [hwZoomRange, setHwZoomRange] = useState<HardwareZoomRange | null>(null);
   const [appliedHwZoom, setAppliedHwZoom] = useState<number | null>(null);
+  const [isTorchSupported, setIsTorchSupported] = useState<boolean>(false);
+  const [isTorchOn, setIsTorchOn] = useState<boolean>(false);
+  const [isTorchUpdating, setIsTorchUpdating] = useState<boolean>(false);
+  isTorchOnRef.current = isTorchOn;
 
   const [isFrozen, setIsFrozen] = useState<boolean>(false);
   isFrozenRef.current = isFrozen;
@@ -224,36 +232,12 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const formatExpiryHttpError = useCallback(
     (status: number, serverBodyText: string): string => {
       const lang = languageRef.current;
-      const mt = translations[lang].magnifier;
-      let parsedMessage = '';
-      if (serverBodyText) {
-        try {
-          const parsed = JSON.parse(serverBodyText);
-          parsedMessage =
-            (lang === 'ka' ? parsed?.messageKa : parsed?.messageEn) ||
-            parsed?.error ||
-            parsed?.message ||
-            '';
-        } catch {
-          parsedMessage = serverBodyText.slice(0, 160);
-        }
-      }
-
-      if (status === 401) {
-        return mt.errAuth401;
-      }
-      if (status === 429) {
-        return mt.errRateLimit429;
-      }
-      if (status === 502 || status === 503) {
-        return mt.errUnavailable.replace('{status}', String(status));
-      }
-      if (parsedMessage) {
-        return mt.errAnalysisFailed
-          .replace('{status}', String(status))
-          .replace('{message}', parsedMessage);
-      }
-      return mt.errServer.replace('{status}', String(status));
+      return formatExpiryHttpErrorMessage(
+        status,
+        serverBodyText,
+        lang,
+        translations[lang].magnifier
+      );
     },
     []
   );
@@ -565,7 +549,21 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const panOffsetRef = useRef<Point2D>(panOffset);
   panOffsetRef.current = panOffset;
 
+  const turnOffTorchBestEffort = useCallback((track: MediaStreamTrack | null) => {
+    if (!track || track.readyState !== 'live') return;
+    try {
+      if (getTorchCapability(track)) {
+        void setTorchEnabled(track, false).catch(() => {});
+      }
+    } catch {
+      // Never block camera teardown or state transitions
+    }
+  }, []);
+
   const stopCameraStream = useCallback(() => {
+    cameraSessionRef.current += 1;
+    torchToggleInFlightRef.current = false;
+
     if (hwZoomRafRef.current !== null) {
       cancelAnimationFrame(hwZoomRafRef.current);
       hwZoomRafRef.current = null;
@@ -577,6 +575,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     pendingHwZoomRef.current = null;
     originalFrozenImageDataRef.current = null;
     processedImageDataRef.current = null;
+
+    if (videoTrackRef.current && isTorchOnRef.current) {
+      turnOffTorchBestEffort(videoTrackRef.current);
+    }
 
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => {
@@ -594,7 +596,14 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
-  }, []);
+
+    isTorchOnRef.current = false;
+    if (isMountedRef.current) {
+      setIsTorchOn(false);
+      setIsTorchSupported(false);
+      setIsTorchUpdating(false);
+    }
+  }, [turnOffTorchBestEffort]);
 
   const applyHardwareZoom = useCallback((targetHwZoom: number) => {
     const track = videoTrackRef.current;
@@ -632,6 +641,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const startCamera = useCallback(async () => {
     stopCameraStream();
     if (!isMountedRef.current) return;
+    const sessionId = cameraSessionRef.current;
 
     setCameraStatus('initializing');
     setCameraError(null);
@@ -640,6 +650,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     setZoom(MAGNIFIER_MIN_ZOOM);
     setAppliedHwZoom(null);
     setHwZoomRange(null);
+    isTorchOnRef.current = false;
+    setIsTorchOn(false);
+    setIsTorchSupported(false);
+    setIsTorchUpdating(false);
 
     if (typeof window !== 'undefined' && !window.isSecureContext) {
       setCameraStatus('error');
@@ -675,7 +689,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       }
     }
 
-    if (!isMountedRef.current) {
+    if (!isMountedRef.current || sessionId !== cameraSessionRef.current) {
       if (acquiredStream) {
         acquiredStream.getTracks().forEach((t) => t.stop());
       }
@@ -694,7 +708,10 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
     if (primaryTrack) {
       primaryTrack.onended = () => {
-        if (!isMountedRef.current) return;
+        if (!isMountedRef.current || sessionId !== cameraSessionRef.current) return;
+        isTorchOnRef.current = false;
+        setIsTorchOn(false);
+        setIsTorchSupported(false);
         // Only surface an error if user isn't currently inspecting a frozen frame
         setIsFrozen((currentlyFrozen) => {
           if (!currentlyFrozen) {
@@ -718,6 +735,16 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       } catch {
         setHwZoomRange(null);
       }
+
+      try {
+        setIsTorchSupported(getTorchCapability(primaryTrack));
+        isTorchOnRef.current = false;
+        setIsTorchOn(false);
+      } catch {
+        setIsTorchSupported(false);
+        isTorchOnRef.current = false;
+        setIsTorchOn(false);
+      }
     }
 
     const videoEl = videoRef.current;
@@ -730,7 +757,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       }
     }
 
-    if (isMountedRef.current) {
+    if (isMountedRef.current && sessionId === cameraSessionRef.current) {
       setCameraStatus('ready');
     }
   }, [stopCameraStream]);
@@ -921,6 +948,51 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
     );
   }, [activeScale, isFrozen]);
 
+  const handleTorchToggle = useCallback(async () => {
+    if (cameraStatus !== 'ready' || isFrozen || isFrozenRef.current) return;
+    if (torchToggleInFlightRef.current) return;
+
+    const track = videoTrackRef.current;
+    if (!track || track.readyState !== 'live' || !isTorchSupported) return;
+
+    const nextEnabled = !isTorchOnRef.current;
+    const sessionId = cameraSessionRef.current;
+    torchToggleInFlightRef.current = true;
+    setIsTorchUpdating(true);
+
+    try {
+      const applied = await setTorchEnabled(track, nextEnabled);
+      const isStale =
+        !isMountedRef.current ||
+        sessionId !== cameraSessionRef.current ||
+        videoTrackRef.current !== track ||
+        isFrozenRef.current;
+
+      if (isStale) {
+        if (applied && nextEnabled && track.readyState === 'live') {
+          try {
+            void setTorchEnabled(track, false).catch(() => {});
+          } catch {
+            // Ignore teardown failures
+          }
+        }
+        return;
+      }
+
+      if (applied) {
+        isTorchOnRef.current = nextEnabled;
+        setIsTorchOn(nextEnabled);
+      }
+    } finally {
+      if (sessionId === cameraSessionRef.current) {
+        torchToggleInFlightRef.current = false;
+      }
+      if (isMountedRef.current && sessionId === cameraSessionRef.current) {
+        setIsTorchUpdating(false);
+      }
+    }
+  }, [cameraStatus, isFrozen, isTorchSupported]);
+
   const handleFreezeToggle = useCallback(async () => {
     if (cameraStatus !== 'ready' && !isFrozen) return;
 
@@ -930,6 +1002,12 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       if (!video || !canvas || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
         return;
       }
+
+      if (isTorchOnRef.current) {
+        turnOffTorchBestEffort(videoTrackRef.current);
+      }
+      isTorchOnRef.current = false;
+      setIsTorchOn(false);
 
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
@@ -963,6 +1041,11 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       if (expiryRequestRef.current.cancel('resume')) {
         setIsAnalyzingExpiry(false);
       }
+      if (isTorchOnRef.current) {
+        turnOffTorchBestEffort(videoTrackRef.current);
+      }
+      isTorchOnRef.current = false;
+      setIsTorchOn(false);
       originalFrozenImageDataRef.current = null;
       processedImageDataRef.current = null;
       setShowOriginalFrozen(false);
@@ -976,6 +1059,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         return;
       }
 
+      setIsTorchSupported(getTorchCapability(track));
+
       const video = videoRef.current;
       if (video && video.paused) {
         try {
@@ -985,7 +1070,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         }
       }
     }
-  }, [appliedHwZoom, cameraStatus, enhancementsActive, hwZoomRange, isFrozen, resolvedParams, startCamera]);
+  }, [appliedHwZoom, cameraStatus, enhancementsActive, hwZoomRange, isFrozen, resolvedParams, startCamera, turnOffTorchBestEffort]);
 
   const handleZoomIn = useCallback(() => {
     setZoom((prev) => stepZoom(prev, MAGNIFIER_ZOOM_STEP, activeMinZoom));
@@ -1375,6 +1460,26 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
                   />
                   <span>{isFrozen ? t.frozen : t.liveCamera}</span>
                 </div>
+
+                {/* Compact Torch / Flash Toggle (Shown Only When Supported & Live) */}
+                {isTorchSupported && cameraStatus === 'ready' && !isFrozen && (
+                  <button
+                    type="button"
+                    onClick={handleTorchToggle}
+                    disabled={isTorchUpdating}
+                    aria-label={isTorchOn ? t.flashOff : t.flashOn}
+                    title={isTorchOn ? t.flashOff : t.flashOn}
+                    aria-pressed={isTorchOn}
+                    className={cn(
+                      'pointer-events-auto w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center shrink-0 backdrop-blur-md shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-60',
+                      isTorchOn
+                        ? 'bg-amber-400 border-amber-200 text-slate-950'
+                        : 'bg-slate-950/80 border-white/20 text-slate-100 hover:border-amber-200/70'
+                    )}
+                  >
+                    <Zap size={18} className={cn('shrink-0', isTorchOn ? 'fill-current' : '')} />
+                  </button>
+                )}
 
                 {/* Compact Before/After Control in Frozen Enhanced Mode */}
                 {isFrozen && enhancementsActive && (

@@ -217,20 +217,27 @@ export function buildCameraConstraintAttempts(): MediaStreamConstraints[] {
 }
 
 export function getTorchCapability(track: MediaStreamTrack | null): boolean {
-  if (!track || typeof track.getCapabilities !== 'function') return false;
+  if (!track || track.readyState !== 'live' || typeof track.getCapabilities !== 'function') {
+    return false;
+  }
   try {
     const caps = track.getCapabilities() as Record<string, unknown>;
-    return Boolean(caps && caps.torch);
+    return Boolean(caps && caps.torch === true);
   } catch {
     return false;
   }
 }
 
 export async function setTorchEnabled(track: MediaStreamTrack | null, enabled: boolean): Promise<boolean> {
-  if (!track || typeof track.applyConstraints !== 'function') return false;
+  if (!track || track.readyState !== 'live' || typeof track.applyConstraints !== 'function') {
+    return false;
+  }
+  if (!getTorchCapability(track)) {
+    return false;
+  }
   try {
     await track.applyConstraints({
-      advanced: [{ torch: enabled } as MediaTrackConstraintSet],
+      advanced: [{ torch: Boolean(enabled) } as MediaTrackConstraintSet],
     });
     return true;
   } catch {
@@ -786,4 +793,84 @@ export function classifyClientExpiryFetchError(
     return 'cancelled';
   }
   return 'error';
+}
+
+export interface ExpiryHttpErrorTemplates {
+  errAuth401: string;
+  errRateLimit429: string;
+  errUnavailable: string;
+  errAnalysisFailed: string;
+  errServer: string;
+}
+
+const UNSAFE_ERROR_MESSAGE_PATTERNS: RegExp[] = [
+  /<\/?[a-z][\s\S]*>/i,
+  /<!doctype\s+html/i,
+  /\n\s*at\s+[^\n]+/,
+  /\bstack\s*trace\b/i,
+  /\bAIza[0-9A-Za-z_-]{10,}/,
+  /\bGEMINI_API_KEY\b/i,
+  /\bapi[_-]?key\s*[:=]/i,
+  /\bbearer\s+[A-Za-z0-9._-]{10,}/i,
+  /(?:\/srv\/|\/app\/|\/home\/|\/var\/|node_modules\/)/i,
+  /\b\w+\.(?:ts|js):\d+(?::\d+)?/,
+];
+
+function isSafeClientErrorMessage(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 300) return false;
+  return !UNSAFE_ERROR_MESSAGE_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+/**
+ * Formats HTTP error responses for the Smart Magnifier expiry analysis endpoint
+ * without ever exposing raw HTML, malformed JSON, stack traces, API keys, or
+ * internal server paths.
+ */
+export function formatExpiryHttpErrorMessage(
+  status: number,
+  serverBodyText: string,
+  lang: 'en' | 'ka',
+  templates: ExpiryHttpErrorTemplates
+): string {
+  if (status === 401) {
+    return templates.errAuth401;
+  }
+  if (status === 429) {
+    return templates.errRateLimit429;
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return templates.errUnavailable.replace('{status}', String(status));
+  }
+
+  let parsedMessage = '';
+  if (typeof serverBodyText === 'string' && serverBodyText.trim()) {
+    const trimmedBody = serverBodyText.trim();
+    if (!trimmedBody.startsWith('<')) {
+      try {
+        const parsed = JSON.parse(trimmedBody);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const candidate =
+            (lang === 'ka' ? (parsed as Record<string, unknown>).messageKa : (parsed as Record<string, unknown>).messageEn) ??
+            (parsed as Record<string, unknown>).error ??
+            (parsed as Record<string, unknown>).message;
+          if (isSafeClientErrorMessage(candidate)) {
+            parsedMessage = candidate.trim();
+          }
+        }
+      } catch {
+        // Malformed JSON / proxy plain-text or HTML body: never display raw text.
+        parsedMessage = '';
+      }
+    }
+  }
+
+  if (parsedMessage) {
+    return templates.errAnalysisFailed
+      .replace('{status}', String(status))
+      .replace('{message}', parsedMessage);
+  }
+
+  return templates.errServer.replace('{status}', String(status));
 }

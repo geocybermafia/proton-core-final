@@ -257,7 +257,7 @@ describe('EXP-03 — Gemini expiry date formats & validator alignment', () => {
     assert.deepEqual(r1, {
       detectedDate: '',
       dateType: 'AMBIGUOUS',
-      confidence: 0.25,
+      confidence: 0,
       originalText: '1?.0?.202?',
       explanation: 'Printed ink is faded.',
       needsConfirmation: true,
@@ -277,6 +277,7 @@ describe('EXP-03 — Gemini expiry date formats & validator alignment', () => {
     const r2 = await analyzeExpiryDate(SAMPLE_IMAGE, 'en', undefined, { aiClient: emptyClaimedExp });
     assert.equal(r2.detectedDate, '');
     assert.equal(r2.dateType, 'AMBIGUOUS');
+    assert.equal(r2.confidence, 0);
     assert.equal(r2.needsConfirmation, true);
   });
 });
