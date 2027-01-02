@@ -47,6 +47,9 @@ import {
   evaluateExpiryConfirmation,
   EXPIRY_HIGH_CONFIDENCE_THRESHOLD,
   EXPIRY_MEDIUM_CONFIDENCE_THRESHOLD,
+  EXPIRY_CLIENT_TIMEOUT_MS,
+  classifyClientExpiryFetchError,
+  createExpiryRequestLifecycle,
   type ExpiryConfirmationRejectionReason,
   type CameraErrorInfo,
   type HardwareZoomRange,
@@ -134,6 +137,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const processRafRef = useRef<number | null>(null);
   const originalFrozenImageDataRef = useRef<ImageData | null>(null);
   const processedImageDataRef = useRef<ImageData | null>(null);
+  const expiryRequestRef = useRef(createExpiryRequestLifecycle());
+  const isFrozenRef = useRef<boolean>(false);
 
   // Gesture refs for pinch-to-zoom and frozen pan
   const pinchStateRef = useRef<{
@@ -156,6 +161,7 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   const [appliedHwZoom, setAppliedHwZoom] = useState<number | null>(null);
 
   const [isFrozen, setIsFrozen] = useState<boolean>(false);
+  isFrozenRef.current = isFrozen;
   const [frozenBaseHwZoom, setFrozenBaseHwZoom] = useState<number>(1);
   const [panOffset, setPanOffset] = useState<Point2D>({ x: 0, y: 0 });
 
@@ -195,6 +201,13 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       setSavedChecks(loadSavedExpiryChecks(nextUid));
     });
     return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const lifecycle = expiryRequestRef.current;
+    return () => {
+      lifecycle.cancel('unmount');
+    };
   }, []);
 
   useEffect(() => {
@@ -246,7 +259,9 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
   );
 
   const handleRecognizeExpiry = async () => {
-    if (!isFrozen) return;
+    if (!isFrozen || !isFrozenRef.current) return;
+    if (expiryRequestRef.current.isActive()) return;
+
     setExpiryError(null);
 
     if (!originalFrozenImageDataRef.current || !stageRef.current) {
@@ -254,6 +269,15 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       setShowExpiryModal(false);
       return;
     }
+
+    const request = expiryRequestRef.current.start(EXPIRY_CLIENT_TIMEOUT_MS);
+    if (!request) return;
+
+    const canApplyUpdate = () =>
+      isMountedRef.current &&
+      isFrozenRef.current &&
+      request.isCurrent() &&
+      request.getAbortReason() === null;
 
     setIsAnalyzingExpiry(true);
 
@@ -265,6 +289,8 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         token = undefined;
       }
 
+      if (!canApplyUpdate()) return;
+
       if (!token) {
         setExpiryError(t.errSignInRequired);
         setShowExpiryModal(false);
@@ -273,6 +299,12 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
 
       const originalFrame = originalFrozenImageDataRef.current;
       const stage = stageRef.current;
+      if (!originalFrame || !stage) {
+        setExpiryError(t.errCropFailed);
+        setShowExpiryModal(false);
+        return;
+      }
+
       const activeCropScale = computeFrozenScale(zoomRef.current, frozenBaseHwZoom);
       const cropRect = computeAiCropSourceRect(
         { width: stage.clientWidth, height: stage.clientHeight },
@@ -380,36 +412,61 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
         method: 'POST',
         headers,
         body: payloadBody,
+        signal: request.signal,
       });
+
+      if (!canApplyUpdate()) return;
 
       if (resp.status === 401 && auth.currentUser) {
         try {
           const refreshedToken = await auth.currentUser.getIdToken(true);
+          if (!canApplyUpdate()) return;
           if (refreshedToken) {
             headers['Authorization'] = `Bearer ${refreshedToken}`;
             resp = await fetch('/api/gemini/analyze-expiry', {
               method: 'POST',
               headers,
               body: payloadBody,
+              signal: request.signal,
             });
+            if (!canApplyUpdate()) return;
           }
-        } catch {
+        } catch (retryErr) {
+          if (request.getAbortReason() === 'timeout') {
+            throw retryErr;
+          }
+          if (!canApplyUpdate()) return;
           // Keep original 401 response for user-facing error handling
         }
       }
 
       if (!resp.ok) {
         const errBodyText = await resp.text().catch(() => '');
+        if (!canApplyUpdate()) return;
         throw new Error(formatExpiryHttpError(resp.status, errBodyText));
       }
 
       const data = await resp.json();
+      if (!canApplyUpdate()) return;
+
       setExpiryError(null);
       setAiExpiryResult(data);
       setEditableDate(data.detectedDate || '');
       setManualVerificationChecked(false);
       setShowExpiryModal(true);
     } catch (err: any) {
+      const errorKind = classifyClientExpiryFetchError(err, request.getAbortReason());
+      if (errorKind === 'cancelled') {
+        return;
+      }
+      if (!isMountedRef.current || !isFrozenRef.current || !request.isCurrent()) {
+        return;
+      }
+      if (errorKind === 'timeout') {
+        setExpiryError(translations[languageRef.current].magnifier.errAnalysisTimeout);
+        setShowExpiryModal(false);
+        return;
+      }
       const fallbackMsg = t.errAnalysisFallback.replace(
         '{message}',
         err?.message || t.errNetwork
@@ -417,7 +474,11 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       setExpiryError(err?.message || fallbackMsg);
       setShowExpiryModal(false);
     } finally {
-      setIsAnalyzingExpiry(false);
+      const wasCurrent = request.isCurrent();
+      request.finish();
+      if (wasCurrent && isMountedRef.current) {
+        setIsAnalyzingExpiry(false);
+      }
     }
   };
 
@@ -899,6 +960,9 @@ export const SmartMagnifierView: React.FC<SmartMagnifierViewProps> = ({
       }
       setIsFrozen(true);
     } else {
+      if (expiryRequestRef.current.cancel('resume')) {
+        setIsAnalyzingExpiry(false);
+      }
       originalFrozenImageDataRef.current = null;
       processedImageDataRef.current = null;
       setShowOriginalFrozen(false);

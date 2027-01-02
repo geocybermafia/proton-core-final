@@ -652,4 +652,138 @@ export function evaluateExpiryConfirmation(
   };
 }
 
+/**
+ * Client-side timeout for POST /api/gemini/analyze-expiry (strictly above the
+ * untouched 45s server-side Gemini timeout so server timeouts can surface cleanly first).
+ */
+export const EXPIRY_CLIENT_TIMEOUT_MS = 50_000;
 
+export type AiExpiryAbortReason = 'manual' | 'resume' | 'unmount' | 'timeout' | null;
+
+export type ClientExpiryFetchErrorKind = 'cancelled' | 'timeout' | 'error';
+
+export interface ActiveExpiryRequestHandle {
+  readonly id: number;
+  readonly signal: AbortSignal;
+  isCurrent: () => boolean;
+  getAbortReason: () => AiExpiryAbortReason;
+  finish: () => void;
+}
+
+export interface ExpiryRequestLifecycle {
+  isActive: () => boolean;
+  getActiveId: () => number | null;
+  start: (timeoutMs?: number) => ActiveExpiryRequestHandle | null;
+  cancel: (reason: Exclude<AiExpiryAbortReason, null | 'timeout'>) => boolean;
+}
+
+/**
+ * Manages single-flight client-side AI expiry requests with isolated AbortControllers,
+ * automatic timeout cleanup, explicit cancellation reasons, and stale-request protection.
+ */
+export function createExpiryRequestLifecycle(): ExpiryRequestLifecycle {
+  let nextId = 0;
+  let activeId: number | null = null;
+  let activeController: AbortController | null = null;
+  let activeTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  let activeCancelHandler: ((reason: Exclude<AiExpiryAbortReason, null>) => void) | null = null;
+
+  const clearTimer = () => {
+    if (activeTimeoutId !== null) {
+      clearTimeout(activeTimeoutId);
+      activeTimeoutId = null;
+    }
+  };
+
+  return {
+    isActive: () => activeId !== null,
+    getActiveId: () => activeId,
+    start: (timeoutMs: number = EXPIRY_CLIENT_TIMEOUT_MS) => {
+      if (activeId !== null) {
+        return null;
+      }
+
+      const id = ++nextId;
+      const controller = new AbortController();
+      let abortReason: AiExpiryAbortReason = null;
+
+      activeId = id;
+      activeController = controller;
+
+      const handleAbortFromLifecycle = (reason: Exclude<AiExpiryAbortReason, null>) => {
+        if (abortReason === null) {
+          abortReason = reason;
+        }
+        clearTimer();
+        if (!controller.signal.aborted) {
+          controller.abort();
+        }
+      };
+
+      activeCancelHandler = handleAbortFromLifecycle;
+
+      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        activeTimeoutId = setTimeout(() => {
+          if (activeId !== id) return;
+          handleAbortFromLifecycle('timeout');
+        }, timeoutMs);
+      }
+
+      return {
+        id,
+        signal: controller.signal,
+        isCurrent: () => activeId === id,
+        getAbortReason: () => abortReason,
+        finish: () => {
+          if (activeId === id) {
+            clearTimer();
+            activeId = null;
+            activeController = null;
+            activeCancelHandler = null;
+          }
+        },
+      };
+    },
+    cancel: (reason) => {
+      if (activeId === null) {
+        return false;
+      }
+      const cancelHandler = activeCancelHandler;
+      const controller = activeController;
+      clearTimer();
+      activeId = null;
+      activeController = null;
+      activeCancelHandler = null;
+
+      if (cancelHandler) {
+        cancelHandler(reason);
+      } else if (controller && !controller.signal.aborted) {
+        controller.abort();
+      }
+      return true;
+    },
+  };
+}
+
+/**
+ * Classifies a caught client fetch error without ever surfacing AbortError or stack traces.
+ */
+export function classifyClientExpiryFetchError(
+  error: unknown,
+  abortReason: AiExpiryAbortReason
+): ClientExpiryFetchErrorKind {
+  if (abortReason === 'manual' || abortReason === 'resume' || abortReason === 'unmount') {
+    return 'cancelled';
+  }
+  if (abortReason === 'timeout') {
+    return 'timeout';
+  }
+  const errName = (error as { name?: string } | null)?.name;
+  if (errName === 'TimeoutError') {
+    return 'timeout';
+  }
+  if (errName === 'AbortError') {
+    return 'cancelled';
+  }
+  return 'error';
+}
